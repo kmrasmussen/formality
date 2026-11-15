@@ -1,0 +1,87 @@
+# The Formality Project — v0.1.0
+
+Lean 4 libraries where the guarantees are theorems: total parsers, standards
+implemented clause by clause with the clauses as kernel-checked statements,
+and codecs whose laws are proved rather than tested. This repository is the
+public mirror of the packages released so far; each directory is one Lake
+package, and each package's README states its guarantees (with theorem names),
+the axioms they rest on, and — as plainly — what is not proved.
+
+| package | what it is | test suites |
+|---|---|---|
+| [`formality-core`](formality-core/README.md) | The method's vocabulary: `Formality.Spec` (a property with a counter-implementation it provably rejects), `Check` (the suite harness), `#mints`, `#forbid_imports`, `#lean_free_at_runtime`. | `coretest` |
+| [`formality-rfc4648`](formality-rfc4648/README.md) | RFC 4648: base64, base64url, base32, base32hex, base16 — one implementation, strict and canonical decoding, proved. | `rfc4648test` |
+| [`formality-rfc3986`](formality-rfc3986/README.md) | RFC 3986: URI generic syntax — Appendix A as data, typed URIs parsed once, percent-encoding, reference resolution and normalization, proved. | `rfc3986test` |
+| [`formality-rfc8949`](formality-rfc8949/README.md) | RFC 8949 CBOR: a total decoder for exactly the well-formed encodings, its encoder, deterministic encoding decided and produced, CTAP2's profile. | `rfc8949test` |
+| [`formality-cose`](formality-cose/README.md) | RFC 9052/9053 COSE keys on that CBOR: the COSE_Key, EC2 public keys on P-256 decoded by a decoder proved equal to its specification, ES256 admission. | `cosetest` |
+| [`formality-parse`](formality-parse/README.md) | Total, proof-carrying parser combinators (no `partial def`): the parser type indexed by consumption, its theory, the round-trip vocabulary, and the byte and text layers the standards packages are built on. | `parsetest` |
+| [`formality-rfc8259`](formality-rfc8259/README.md) | RFC 8259 JSON: a Lean-free value, a parser proved to accept exactly the grammar, compact and pretty printers whose output provably reads back, fast paths proved equal. | `rfc8259test`, `slimjson` |
+| [`formality-rfc6901`](formality-rfc6901/README.md) | RFC 6901 JSON Pointer over that value: a reader proved to accept exactly the grammar, evaluation with every error a typed refusal, the URI fragment form, the RFC's tables by the kernel. |  |
+| [`formality-json`](formality-json/README.md) | Typed JSON codecs over formality-rfc8259's value: `Encode`/`Decode`, their laws, a `deriving` handler; no `Lean*` module at run time. | `jsontest` |
+| [`formality-json-schema`](formality-json-schema/README.md) | JSON Schema 2020-12 over the same value: a total validator proved sound and complete, and derived schemas every encoded value provably validates against. | `jsonschematest` |
+
+## Using a package
+
+Require it with Lake's `git` source and the package's directory as `subDir`,
+at the tag `v0.1.0`; each package's README has the exact lines. The packages
+require one another by relative path inside this repository, so a tag pins
+all of them together. Requiring several, give every `require` the same tag.
+
+## The umbrella package
+
+The repository's root is itself a Lake package, `formality`
+(`lakefile.toml`, `lake-manifest.json`, `lean-toolchain` and
+`Formality.lean` here, all generated). It requires every package
+above by path and has one module, `Formality`, importing each
+package's public roots, so `lake build` at the root builds the whole release
+— that is what Lean's package index, Reservoir, builds and lists. To take
+everything at once:
+
+```toml
+[[require]]
+name = "formality"
+git = "https://github.com/kmrasmussen/formality"
+rev = "v0.1.0"
+```
+
+and `import Formality`. Requiring one package by `subDir` is the
+narrower dependency, and the usual one: you build only what you import.
+
+## Building and testing
+
+With [elan](https://github.com/leanprover/elan) installed (the toolchain,
+`leanprover/lean4:v4.35.0`, is pinned by each package's `lean-toolchain` and the
+root's):
+
+```sh
+lake build                     # every package, through the umbrella
+cd formality-json
+lake build
+FL_SCRATCH=$(mktemp -d) lake exe jsontest
+```
+
+Every suite reads a fresh scratch directory from `FL_SCRATCH` and refuses to
+run without one. Building an executable needs a C toolchain (`cc`), as for
+any Lean executable; `formality-core`'s `coretest` also runs `bash`,
+`python3` and GNU `stat` (its mutation-driver suite), so it runs on Linux.
+
+`.github/workflows/ci.yml` runs every package's build and suites, in
+dependency order, on each push and pull request: the same checks the release
+tool runs on a clean clone before a release, generated from the same list.
+
+## Licence
+
+Apache License 2.0 (`LICENSE`, `NOTICE`); every source file carries an SPDX
+header, and `REUSE.toml` covers the files that cannot. `formality-json-schema`
+contains portions ported from Predictable Machines' lean4-json-schema under
+the MIT licence (`formality-json-schema/LICENSE-MIT`); those files are
+`Apache-2.0 AND MIT`.
+
+## Provenance
+
+This tree is exported from the Formality Project's workspace (revision
+`7073f4199e09e7981fbe02920e31584ca07aa411`) by its release tool, which copies exactly the files an
+explicit allow-list names, adds the licence material above, and refuses to
+write the tree if a scan for secrets, host names, personal paths or addresses
+finds anything. Contributions are welcome as issues and pull requests here;
+they are applied in the workspace and appear in the next release.

@@ -1,0 +1,36 @@
+name = "formality-rfc4648"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 4648 base16, base32 and base64: one encoder and one strict, canonical decoder, proved; imports only Lean core"
+# formality-rfc4648 — RFC 4648, The Base16, Base32, and Base64 Data Encodings:
+# all five encodings (base64 §4, base64url §5, base32 §6, base32hex §7,
+# base16 §8), one implementation, strict and canonical decoding, proved.
+# NOTES.md is the account; formality-standards/RFC4648-MATRIX.md is the
+# requirement-by-requirement evidence.
+#
+# THE LIBRARY IMPORTS NOTHING BUT LEAN CORE (Kasper, 2026-10-23): a standalone
+# verified library, the foundation rung every encoding user in the tree sits
+# on. The one `require` below is for the TEST SUITE only — `Check`, the
+# harness every suite reports to the gate through. Lake's requires are
+# package-wide, so a dependent resolves formality-core too (every package in
+# this tree already does); no `Rfc4648` module imports it.
+defaultTargets = ["Rfc4648", "rfc4648test"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[lean_lib]]
+name = "Rfc4648"
+
+# Root named after the package, not `Test`: on a shared LEAN_PATH one
+# package's `Test` shadows another's.
+[[lean_exe]]
+name = "rfc4648test"
+root = "Rfc4648Test"
+srcDir = "test"

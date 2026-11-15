@@ -1,0 +1,111 @@
+name = "formality-core"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "The Formality method: Spec, the Check suite harness, #mints, #forbid_imports and ModuleView; requires only Lean"
+# formality-core — the Formality method: the vocabulary and checks every
+# package uses to state and verify its guarantees. `Formality.Spec` (a property
+# with a counter-implementation it provably rejects), `Check` (the suite
+# harness and its typed outcome to the gate), `#mints` (who can construct a
+# type), `#forbid_imports` (a layering rule as a build fact), `ModuleView`
+# (whether an environment sees every body — the rule the other three rest on)
+# and `#lean_free_at_runtime` (a module's initializer does not link libLean).
+#
+# REQUIRES NOTHING: Lean and Std only. That is the package's whole point. Every
+# runtime package depends on it, so anything it requires is in every package's
+# dependency closure and every verdict-cache key. It was split out of
+# formality-lake (the CI gate) for exactly that reason (FP-xqkrtx0d): a gate
+# edit re-keyed every cached verdict in the tree. See NOTES.md for what may and
+# may not be added here.
+defaultTargets = ["Spec", "Check", "ModuleView", "Mints", "ImportGuard", "KernelDecide", "LeanFree", "BlockOn", "DiscardedWait", "CoreAll", "coretest"]
+
+# The proof-side counterpart to Check: a property plus evidence it has teeth.
+# `Spec.Yields`: what an `IO` action's successes satisfy, by how it is built
+# (moved from formality-tls, 2026-11-11). Globbed so this package's own build
+# produces it, not only an importer's (modlint's NOT BUILT).
+[[lean_lib]]
+name = "Spec"
+globs = ["Spec", "Spec.+"]
+
+# `kernel_decide`: `decide +kernel` without the elaborator-side failure
+# diagnosis, which is unbounded in memory (Lean 4.35; NOTES.md). Used where a
+# kernel decision is meant to fail on some inputs (a checked literal).
+[[lean_lib]]
+name = "KernelDecide"
+globs = ["KernelDecide", "KernelDecide.+"]
+
+# `#lean_free_at_runtime`: a module whose initializer must not call
+# `lean_initialize()` (which links all of libLean into every executable that
+# reaches it) says so, and the compiler's own rule is checked in it
+# (FP-vpemghft). Globbed so the fixtures that pin it failing, passing and its
+# per-module limit are built.
+[[lean_lib]]
+name = "LeanFree"
+globs = ["LeanFree", "LeanFree.+"]
+
+# `Formality.blockOn` and siblings: wait for a `Std.Async` computation with
+# `IO.wait`, an effect the compiler cannot delete. The remedy the check below
+# names, here because the check judges every package (FP-jj8f20rr).
+[[lean_lib]]
+name = "BlockOn"
+
+# `#forbid_discarded_waits` and its analysis: a `Std.Async` wait (`block`,
+# `wait`) whose result and error are both discarded loses its wait, since it
+# waits with the pure `Task.get` (FP-jj8f20rr). fl-audit's `--waits` runs the
+# analysis over every module a build produced. Globbed so the self-test, which
+# pins it reporting, not reporting and its stated gap, is built.
+[[lean_lib]]
+name = "DiscardedWait"
+globs = ["DiscardedWait", "DiscardedWait.+"]
+
+# The suite harness, and `Check.Outcome`: the one channel by which a suite
+# speaks to the gate (FL_SUITE_RESULT). `Check.Scratch`: the per-invocation
+# scratch directory a suite writes to (FP-149).
+[[lean_lib]]
+name = "Check"
+globs = ["Check", "Check.+"]
+
+# Does an environment see every body and every import? `ModuleView.seesEverything`
+# is the one reading of `header.isModule` (FP-196): `#mints`, `#uses` and
+# `#forbid_imports` refuse inside a `module`, and fl-audit/fl-vacuity refuse an
+# environment they built at the exported level. Globbed so the `module` fixtures
+# the negative controls run against, and the self-test, are built.
+[[lean_lib]]
+name = "ModuleView"
+globs = ["ModuleView", "ModuleView.+"]
+
+# Who can construct a value of a type, read from the kernel's terms. `#mints T`
+# pins a type's mint set; `crossModule` is fl-audit's check that no package
+# applies another module's PRIVATE constructor (a `constructor`-tactic or
+# `extends` bypass of `private mk ::`). Globbed so the planted control and its
+# self-test are built, not merely importable. `Mints.ControlForge` is ALSO
+# fl-audit's runtime negative control (`Formality.Audit.controlModules` in
+# formality-lake): the gate imports it beside every package it audits, which is
+# why formality-lake's tooling build builds this package's default targets.
+[[lean_lib]]
+name = "Mints"
+globs = ["Mints", "Mints.+"]
+
+# A layering rule as a build-time fact: `#forbid_imports R` fails a module whose
+# import closure contains anything under root `R`. Package roots use it to pin
+# their place in the DAG (formality-oauth/SPLIT.md). Globbed so the self-test,
+# which pins it failing and passing, is built.
+[[lean_lib]]
+name = "ImportGuard"
+globs = ["ImportGuard", "ImportGuard.+"]
+
+# The package's run-time pin (FP-vqdaxvrk): `#forbid_runtime_imports … : Lean
+# Lake` from every module an executable reaches at run time. A plain file
+# (the command refuses inside a `module`, FP-196) that nothing imports, so it
+# is its own library and a default target.
+[[lean_lib]]
+name = "CoreAll"
+
+# The harness's own suites: reporting, rejection discrimination, byte
+# comparison, the suite-result channel. Root named `CoreTest`, not `Test`: on a
+# shared LEAN_PATH one package's `Test` shadows another's.
+[[lean_exe]]
+name = "coretest"
+root = "CoreTest"
+srcDir = "test"

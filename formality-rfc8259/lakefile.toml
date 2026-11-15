@@ -1,0 +1,74 @@
+name = "formality-rfc8259"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 8259 JSON on formality-parse: a total parser accepting exactly the grammar, its printers, proved round trips"
+# formality-rfc8259 — RFC 8259, The JavaScript Object Notation (JSON) Data
+# Interchange Format: the Lean-free value `JsonValue`, a total parser proved
+# sound and complete against the RFC's grammar (stated as data), the compact
+# and pretty printers with their round trips, the member-list view that keeps
+# repeated names, and the `Lean.Json` bridge outside the umbrella. NOTES.md is
+# the account; formality-standards/RFC8259-MATRIX.md is the requirement-by-
+# requirement evidence.
+#
+# Split out of formality-parse on 2026-11-14 (slice S1 of FP-ntxf3cpe): the
+# parser combinators and their theory stay there; this package is one
+# standard on top of them.
+#
+# formality-core is required by the LIBRARY, not only the suite: `Spec`
+# (`printerSpec`, `readsBackSpec`) and `KernelDecide` are imported by modules
+# here: the standards packages may import formality-core's proof vocabulary,
+# a declared exception decided with the split's design.
+defaultTargets = ["Rfc8259", "rfc8259test", "slimjson"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+# `Rfc8259` is the Lean-free umbrella; `Rfc8259.All` the census root, which
+# also imports the plain grammar and kernel-vector files a module cannot.
+[[lean_lib]]
+name = "Rfc8259"
+roots = ["Rfc8259", "Rfc8259.All"]
+
+# Root named after the package, not `Test`: on a shared LEAN_PATH one
+# package's `Test` shadows another's.
+[[lean_exe]]
+name = "rfc8259test"
+root = "Rfc8259Test"
+srcDir = "test"
+
+# The Lean-free JSON value in an executable that links no libLean
+# (FP-3zqf1b9n criterion (a)): its root imports only `Rfc8259.ValueFastEq`
+# and `Check`. Checks a parse, the repeat detector and the round trip at run
+# time; exits non-zero on failure.
+[[lean_exe]]
+name = "slimjson"
+root = "SlimJson"
+srcDir = "test"
+
+# JSONTestSuite conformance and the differential oracle against `Lean.Json`.
+# Takes the path to a `test_parsing/` directory; the corpus is NOT vendored
+# (a separate repository with its own licence), so this is not a default
+# target and not in the gate:
+#   git clone --depth 1 https://github.com/nst/JSONTestSuite /tmp/JSONTestSuite
+#   lake exe conformance /tmp/JSONTestSuite/test_parsing
+[[lean_exe]]
+name = "conformance"
+root = "Rfc8259Conformance"
+srcDir = "test"
+
+# Throughput against `Lean.Json`. Not a default target and not in the gate: a
+# timing is not a check.
+[[lean_exe]]
+name = "rfc8259bench"
+root = "Rfc8259Bench"
+srcDir = "test"

@@ -1,0 +1,46 @@
+name = "formality-rfc6901"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 6901 JSON Pointer over formality-rfc8259's value: parse, print, evaluate, and the URI fragment form, proved"
+# formality-rfc6901 — RFC 6901, JavaScript Object Notation (JSON) Pointer: the
+# pointer as a list of reference tokens, its JSON-string syntax (§3, §4) with
+# the escape round trip, evaluation over `Rfc8259.JsonValue` (§4) with every
+# error condition a typed refusal, and the URI fragment identifier form (§6)
+# through formality-rfc3986's percent codec. NOTES.md is the account;
+# formality-standards/RFC6901-MATRIX.md is the requirement-by-requirement
+# evidence.
+#
+# Split out of formality-parse on 2026-11-14 (slice S1 of FP-ntxf3cpe), where
+# it was `Parse.Rfc6901`.
+#
+# formality-core is required by the LIBRARY: `Rfc6901` states its escape rule
+# as a `Formality.Spec`: the standards packages may import formality-core's
+# proof vocabulary, a declared exception decided with the split's design.
+defaultTargets = ["Rfc6901"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+[[require]]
+name = "formality-rfc3986"
+path = "../formality-rfc3986"
+
+[[require]]
+name = "formality-rfc8259"
+path = "../formality-rfc8259"
+
+# `Rfc6901` is the library; `Rfc6901.All` the census root, which also imports
+# the plain kernel-vector file a module cannot.
+[[lean_lib]]
+name = "Rfc6901"
+roots = ["Rfc6901", "Rfc6901.All"]

@@ -1,0 +1,43 @@
+name = "formality-rfc8949"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 8949 CBOR: a total decoder for exactly the well-formed encodings, its encoder, deterministic and CTAP2 forms"
+# formality-rfc8949 — RFC 8949, Concise Binary Object Representation (CBOR):
+# a total decoder that accepts exactly the well-formed encodings (§3), the
+# encoder it inverts, the generic data model (§2) with validity (§5.3) as a
+# separate predicate, and deterministic encoding (§4.2.1) as a decided
+# predicate with an encoder proved to produce it. NOTES.md is the account;
+# formality-standards/RFC8949-MATRIX.md is the requirement-by-requirement
+# evidence. The first rung of the formality-webauthn ladder (FP-cy29yfxw).
+#
+# THE LIBRARY IMPORTS NOTHING BUT LEAN CORE, as formality-rfc4648's: a
+# standalone verified library. The one `require` below is for the TEST SUITE
+# only — `Check` and `Formality.Spec`, through which every suite reports to
+# the gate. No `Rfc8949` module imports it.
+defaultTargets = ["Rfc8949", "rfc8949test"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[lean_lib]]
+name = "Rfc8949"
+
+# Root named after the package, not `Test`: on a shared LEAN_PATH one
+# package's `Test` shadows another's.
+[[lean_exe]]
+name = "rfc8949test"
+root = "Rfc8949Test"
+srcDir = "test"
+
+# Not a default target and not in the gate: a timing is not a check. The
+# numbers in NOTES.md ("ByteArray path") come from `lake exe rfc8949bench`.
+[[lean_exe]]
+name = "rfc8949bench"
+root = "Rfc8949Bench"
+srcDir = "test"

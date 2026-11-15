@@ -1,0 +1,810 @@
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+
+# mutation-driver.sh — the one driver every package's hand-mutation table runs on.
+#
+# SOURCED, never run. A package's `tool/mutations*.sh` is a DATA TABLE plus
+# one call:
+#
+#   #!/usr/bin/env bash
+#   MUT_LIBS=(Authz AuthzExample)          # what `lake build` must build
+#   mutations() {
+#     mutate "G1 PEP lets a call through without deciding its need" Authz/Prog.lean \
+#       "  if NeedHeld g ctx d e then" "  if True then" breaks
+#     retire "G9 …" "why the property no longer exists, and since when"
+#   }
+#   . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
+#   mutation_main "$@"
+#
+# Each `mutate NAME FILE OLD NEW EXPECT` is a plausible wrong implementation:
+# replace the one occurrence of OLD in FILE (relative to the package) by NEW,
+# build MUT_LIBS, restore. EXPECT is one of
+#
+#   breaks           a PROPERTY must refuse it: a theorem, a `#guard`, a
+#                    `#guard_msgs`/`#mints`/`#uses` check, a proof the mutant owes
+#   breaks:KILLER    the same, and KILLER (a declaration name, a suffix of its
+#                    full name) must be among what refused it; otherwise the run
+#                    says KILLED ELSEWHERE (informational, not a failure). The
+#                    preflight checks KILLER is still declared somewhere.
+#   unrepresentable  the TYPE refuses it at its own site (TheoDD's "made
+#                    unrepresentable": a missing proof field, a private
+#                    constructor). A claim the reader must check, like `builds`.
+#   builds           on purpose: an IO wall, a negative control — say why.
+#   suite:EXE        the build must SUCCEED, and the test executable EXE (a
+#                    `lean_exe` of the package that builds) must then FAIL.
+#
+# WHAT REFUSED IT (FP-xa4dy8v9, 2026-11-11). A failed build is no longer a
+# kill by itself. `mutation-classify.py`, beside this file, reads every located
+# error and decides KILLED or VACUOUS — the mutant was never a well-formed
+# program (an unknown identifier, a parse error, a type error at the edit), or
+# nothing located refused it (an OOM, a link error). Its header is THE RULE and
+# where it can misclassify. Measured on its first day: formality-oauth-as H1
+# "broke" on an unknown identifier and was counted a kill (FP-peaswj83).
+#
+# SUITE MODE. For a property only a test can see — a call site in an `IO`
+# driver (FP-82pj7syn's Queue/Run.lean). The suite runs from THIS build only:
+# its binary must have been written after the build started, and must differ
+# from the baseline's (else the mutation never reached it, and the suite would
+# run unmutated code: FP-7bnnrpty ran an old fqtest after the library build had
+# failed elsewhere). Each suite named is built and must PASS at the baseline.
+# It runs from its package directory with a fresh FL_SCRATCH, bounded by
+# MUT_SUITE_TIMEOUT (default 900 s); a timeout or signal is not a kill.
+#
+# An entry may take a SIXTH argument, a BUILD TARGET `DIR:LIB[,LIB…]` — the
+# package directory (relative to this package) and the libraries to build
+# there instead of MUT_LIBS. For a theorem stated in a library this package
+# does not import: formality-mcp's table pins formality-auth's `Auth.Flow`,
+# which no MCP library imports, so building MUT_LIBS would report every such
+# mutant as a survivor. Every target an entry names is built at the baseline
+# too, so its `breaks` cannot be vacuous. (Added 2026-11-10,
+# agent-auth-client-followups.)
+#
+# `retire NAME REASON` keeps a mutation whose property was REDESIGNED AWAY in
+# the table, with the reason, instead of deleting it: it is printed on every
+# run and counted, and never applied.
+#
+# `equivalent FILE OLD NEW REASON` declares a mutation NO property can refuse
+# (the mutant computes the same function), for the mutation scan
+# (mutation-scan.py, FP-esz6zspk) to skip. Never applied; a stale one is
+# informational. See `equivalent()` below. The scan's confirmation stage is
+# this driver's PROBE MODE, at the end of this file.
+#
+#   tool/mutations.sh           preflight, baseline build, every mutation
+#   tool/mutations.sh --check   preflight only: every pattern applies (seconds, no build)
+#   tool/mutations.sh --equivalents   the `equivalent` entries as JSON lines (the scan's reader)
+#   ONLY=B1 tool/mutations.sh   just the entries whose name starts with B1
+#   ONLY=@3f2a91c0 tool/…       just the entry with that content id (below)
+#
+# AN ENTRY'S IDENTITY IS ITS CONTENT; ITS LABEL IS A NOTE (2026-11-11).
+# The first word of NAME ("G1", "R1") is the entry's LABEL: what NOTES tables
+# cite and what `ONLY=` selects by. Labels are chosen by hand, one branch at a
+# time, so two branches that each add the next free label pick THE SAME ONE —
+# on 2026-11-11 two branches each added `R1` to formality-parse's table. Each
+# was fine alone; merged, this driver called the duplicate STALE, exit 2,
+# "nothing was tested", and the merge gate went red over a table whose every
+# pattern still applied.
+#
+# So the entry's identity is its CONTENT ID: `@` and the first 8 hex digits of
+# SHA-256 over FILE, OLD, NEW and the build target, NUL-separated — the
+# mutation itself, which two branches cannot pick by accident. It is printed
+# beside the label on every line, and `ONLY=@<id>` selects exactly one entry.
+# A label that two entries share is then a fact about naming, not about what
+# is tested: the preflight prints SHARED LABEL with both entries' table lines
+# and the commit that wrote each (`git blame`), both entries run, and the exit
+# code is unaffected. Rename one when convenient; NOTES that cite the label
+# keep working, and can cite the content id when a label is ambiguous.
+# What is still STALE: the SAME mutation twice with CONTRADICTING
+# expectations (one says `breaks`, the other `builds`) — two claims about one
+# edit, of which one is false. The same mutation twice with the same
+# expectation is reported (SAME MUTATION) and run twice; harmless.
+#
+# TheoDD-comment-required: made unrepresentable — two entries cannot share an
+#   identity by accident, because the identity is the mutation's content, not
+#   a hand-picked label; a shared label no longer has a failure mode to rule
+#   out. The R1/R1 merge is reproduced by formality-lake's fltest
+#   ("mutation driver: the R1/R1 merge"), against a real git merge.
+#
+# EXIT STATUS — three outcomes, kept apart on purpose (the gate reads them:
+# formality-lake's `fl-mutations`, `Mutations.Preflight.ofExit`):
+#   0  every mutation did what it is expected to (killed, or built where marked);
+#      VACUOUS entries are REPORTED but do not change the code, unless
+#      MUT_VACUOUS=fail (below)
+#   1  a MUTANT SURVIVED (or an expected-to-build edit broke): a theorem lost its
+#      teeth — or, under MUT_VACUOUS=fail, an entry was VACUOUS: its theorem was
+#      never shown to have any
+#   2  the SCRIPT IS STALE, or could not be judged: a pattern no longer occurs
+#      exactly once in its file, an entry is malformed, a named killer or suite
+#      no longer exists, or the unmutated tree (or a named suite) does not
+#      build or pass. NOTHING WAS TESTED.
+#
+# MUT_VACUOUS=report (the default) | fail. Report-only is a policy choice, not
+# a judgement that vacuous entries are fine: the tables carried them unseen
+# until 2026-11-11, and failing every full run on the day the classifier
+# arrived would block the tables that still hold them. Proposed for Kasper:
+# `fail` as the default once each table is clean (formality-core/NOTES.md,
+# "What refused a mutant"). The gate runs only `--check`, which builds
+# nothing and so cannot see vacuity at all; the flag governs full runs.
+#
+# WHY IT EXISTS (FP-bjh9xc6c, 2026-11-10). Three packages carried a copy of the
+# same driver, word for word, and in each a pattern that no longer matched
+# printed one line among forty and the run went on. Measured that day: 6 of
+# formality-mcp's entries, 7 of formality-authz's 36 and 10 of
+# formality-oauth-as's 51 had silently stopped checking anything when their
+# code moved. A stale entry is a defect of the TABLE, not a surviving mutant,
+# so it is reported before any build, with its own exit code. A pattern must
+# occur EXACTLY once: two occurrences would mutate whichever comes first, which
+# may not be the code the entry names. And the baseline must build, or every
+# `breaks` would pass vacuously.
+#
+# The driver came from formality-mcp's improved copy (agent-mcp-mutations-scopes,
+# 586e29db); this is the only copy. NOTES: formality-core/NOTES.md, "The
+# mutation driver".
+#
+# TheoDD-comment-required: regression check added — the preflight (exit 2 on a
+#   pattern that does not occur exactly once) is run by formality-lake's gate
+#   for every declared script (`fl-mutations`, phase 0d), which first runs a
+#   planted stale table (formality-core/test/mutation-control) and refuses to
+#   judge anything if that control does not fail. Not a theorem: "this text
+#   still names the code a theorem pins" is a fact about two files' bytes, not
+#   a Lean proposition.
+
+set -u
+
+# This driver's own directory (its classifier sits beside it), before the cd.
+_mut_driver_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The package directory is the parent of the calling script's directory, or
+# MUT_PACKAGE_DIR when the caller says so (a probe table generated outside the
+# package by mutation-scan.py; see PROBE MODE).
+cd "${MUT_PACKAGE_DIR:-$(dirname "$0")/..}" || { echo "mutation-driver: cannot enter the package directory" >&2; exit 2; }
+MUT_SCRIPT="$(basename "$0")"
+
+_mut_mode=run
+_mut_stale=0 _mut_survived=0 _mut_ran=0 _mut_retired=0 _mut_entries=0 _mut_shared=0
+_mut_vacuous=0 _mut_elsewhere=0
+_mut_equivalents=0 _mut_eq_stale=0
+_mut_suites=""    # newline-separated distinct DIR<TAB>EXE named by `suite:` entries
+declare -A _mut_suite_hash=()   # DIR<TAB>EXE -> the baseline binary's SHA-256
+# Preflight's record of every entry seen, one per line, TAB-separated:
+#   LABEL  CONTENT-ID-or-"retired"  EXPECT  TABLE-LINE
+_mut_seen=""
+_mut_targets=""   # newline-separated distinct DIR:LIBS targets named by entries
+_mut_pending=""
+_mut_restore() {
+  if [ -n "$_mut_pending" ] && [ -f "$_mut_pending.mutbak" ]; then
+    mv "$_mut_pending.mutbak" "$_mut_pending"
+  fi
+  _mut_pending=""
+}
+trap '_mut_restore' EXIT
+trap '_mut_restore; exit 130' INT TERM
+
+_mut_occurrences() {
+  python3 -I -c '
+import sys
+print(open(sys.argv[1], encoding="utf-8").read().count(sys.argv[2]))' "$1" "$2"
+}
+
+# `_mut_selected NAME [CONTENT-ID]`: by label prefix, or `ONLY=@<id prefix>`.
+_mut_selected() {
+  [ -z "${ONLY:-}" ] && return 0
+  case "$ONLY" in
+    @*) [ -n "${2:-}" ] && [[ "$2" == "${ONLY#@}"* ]] ;;
+    *) [[ "$1" == "$ONLY"* ]] ;;
+  esac
+}
+
+# The content id of `mutate NAME FILE OLD NEW EXPECT [TARGET]`: 8 hex digits
+# of SHA-256 over FILE, OLD, NEW, TARGET, NUL-separated. Not EXPECT: the same
+# edit with two expectations is ONE mutation claimed two ways (see the header).
+_mut_cid() {
+  printf '%s\0%s\0%s\0%s' "$1" "$2" "$3" "$4" | sha256sum | cut -c1-8
+}
+
+# What an EXPECT word claims about the BUILD: `breaks`, `breaks:KILLER` and
+# `unrepresentable` say it fails; `builds` and `suite:EXE` say it succeeds.
+# Two entries for one mutation contradict when these differ.
+_mut_claim() {
+  case "$1" in
+    breaks|breaks:*|unrepresentable) echo fails ;;
+    *) echo succeeds ;;
+  esac
+}
+
+# Where a table line came from: `tool/<table>:<line>`, and the commit that
+# last wrote it when git can say (best effort — provenance, never a verdict).
+_mut_where() {
+  local line=$1 c
+  c=$(git blame -L "$line,$line" --porcelain -- "tool/$MUT_SCRIPT" 2>/dev/null |
+      awk 'NR==1 { sha=substr($1,1,10) } /^summary / { sub(/^summary /,""); print sha " " $0; exit }')
+  case "$c" in
+    0000000000*) c="not committed yet" ;;
+  esac
+  echo "tool/$MUT_SCRIPT:$line${c:+ ($c)}"
+}
+
+# Record one entry in the preflight; report a shared label or a repeated
+# mutation against every entry seen before it. A label is the name's first
+# word ("G1", "A14").
+_mut_note() {   # _mut_note NAME CID-or-retired EXPECT LINE
+  local label=${1%% *} cid=$2 expect=$3 line=$4 l c e n
+  while IFS=$'\t' read -r l c e n; do
+    [ -n "$l" ] || continue
+    if [ "$cid" != retired ] && [ "$c" = "$cid" ]; then
+      if [ "$(_mut_claim "$e")" != "$(_mut_claim "$expect")" ]; then
+        echo "STALE $1: the same mutation @$cid as $(_mut_where "$n") ('$l'), which expects $e — one of the two claims is false"
+        _mut_stale=$((_mut_stale+1))
+      else
+        echo "SAME MUTATION @$cid — $(_mut_where "$line") ('$label') and $(_mut_where "$n") ('$l'): run twice, harmless; delete one"
+      fi
+    elif [ "$l" = "$label" ]; then
+      echo "SHARED LABEL $label — $(_mut_where "$n") and $(_mut_where "$line"): two entries, both run (@$c, @$cid); rename one when convenient"
+      _mut_shared=$((_mut_shared+1))
+    fi
+  done <<< "$_mut_seen"
+  _mut_seen="$_mut_seen$label"$'\t'"$cid"$'\t'"$expect"$'\t'"$line"$'\n'
+}
+
+# Build MUT_LIBS here, or a `DIR:LIB,LIB` target; any further arguments are
+# more targets to build in the same invocation (a suite's executable).
+_mut_build() {
+  local target=${1:-}; shift
+  if [ -z "$target" ]; then lake build "${MUT_LIBS[@]}" "$@"; return; fi
+  local dir=${target%%:*} libs=${target#*:}
+  ( cd "$dir" && IFS=, && set -- $libs "$@" && unset IFS && lake build "$@" )
+}
+
+# The directory a target builds in: the package, or a target's DIR.
+_mut_dir() { if [ -z "${1:-}" ]; then echo .; else echo "${1%%:*}"; fi; }
+
+_mut_classifier() { echo "$_mut_driver_dir/mutation-classify.py"; }
+
+# `_mut_suite_bin DIR EXE`: the executable's path, as Lake reports it (it is
+# built already; `lake query` builds nothing new then).
+_mut_suite_bin() {
+  ( cd "$1" && lake query "$2" 2>/dev/null | tail -n1 )
+}
+
+_mut_hash() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
+
+# `_mut_suite_run DIR BIN`: run a suite binary from its package directory,
+# with its own fresh scratch directory (Check.Scratch refuses to run without
+# one, CI.md §13) and a bound (MUT_SUITE_TIMEOUT seconds, default 900).
+# Prints nothing; returns the suite's exit code (124: the bound).
+# `ONLY` is this driver's selector, not the suite's: unset for the suite, or a
+# suite that itself runs a mutation table (coretest's driver checks) selects
+# nothing under `ONLY=B` and fails on the unmutated tree (seen 2026-11-12).
+_mut_suite_run() {
+  local scratch rc
+  scratch=$(mktemp -d) || return 125
+  ( cd "$1" && env -u ONLY FL_SCRATCH="$scratch" timeout "${MUT_SUITE_TIMEOUT:-900}" "$2" ) >/dev/null 2>&1
+  rc=$?
+  rm -rf "$scratch"
+  return $rc
+}
+
+# A target is well formed: `DIR:LIBS`, DIR a Lake package, LIBS non-empty.
+_mut_target_ok() {
+  local dir=${1%%:*} libs=${1#*:}
+  [ "$dir" != "$1" ] && [ -n "$dir" ] && [ -n "$libs" ] &&
+    { [ -f "$dir/lakefile.lean" ] || [ -f "$dir/lakefile.toml" ]; }
+}
+
+# `_mut_apply FILE OLD NEW`: back FILE up (restored by the trap, or by
+# `_mut_restore`), replace the one occurrence of OLD by NEW, and set
+# `_mut_first`/`_mut_last` to the lines of the mutated file the EDIT occupies — the part of NEW that differs
+# from OLD, their common prefix and suffix left out, since a pattern often
+# carries context to be unique: errors there are the mutant's own (the
+# classifier's REGION `site`).
+# Called in THIS shell, never in `$(…)`: the backup's name must reach the
+# trap, and a subshell's `_mut_pending` dies with it (the file then stays
+# mutated — seen once, in this refactor's first run).
+_mut_apply() {
+  cp "$1" "$1.mutbak"; _mut_pending=$1
+  local span
+  span=$(python3 -I -c 'import sys
+f, o, n = sys.argv[1], sys.argv[2], sys.argv[3]
+s = open(f, encoding="utf-8").read()
+at = s.index(o)
+open(f, "w", encoding="utf-8").write(s.replace(o, n, 1))
+p = 0
+while p < min(len(o), len(n)) and o[p] == n[p]:
+    p += 1
+q = 0
+while q < min(len(o), len(n)) - p and o[-1 - q] == n[-1 - q]:
+    q += 1
+changed_end = max(p, len(n) - q)
+first = s[:at].count("\n") + n[:p].count("\n") + 1
+last = s[:at].count("\n") + n[:changed_end].count("\n") + 1
+if changed_end > p and n[changed_end - 1] == "\n":
+    last -= 1
+print(first, max(first, last))' "$1" "$2" "$3")
+  read -r _mut_first _mut_last <<< "$span"
+}
+
+mutate() {
+  if [ $# -ne 5 ] && [ $# -ne 6 ]; then
+    echo "STALE ${1:-?}: mutate takes NAME FILE OLD NEW EXPECT [DIR:LIBS], got $# argument(s)"; _mut_stale=$((_mut_stale+1)); return
+  fi
+  [ "$_mut_mode" = equivalents ] && return 0
+  local name=$1 f=$2 old=$3 new=$4 expect=$5 target=${6:-} line=${BASH_LINENO[0]}
+  local cid; cid=$(_mut_cid "$f" "$old" "$new" "$target")
+  _mut_selected "$name" "$cid" || return 0
+  local dir; dir=$(_mut_dir "$target")
+  if [ "$_mut_mode" = preflight ]; then
+    _mut_entries=$((_mut_entries+1))
+    case "$expect" in
+      breaks|builds|unrepresentable) ;;
+      breaks:?*)
+        # The named killer must still exist: a renamed theorem would make
+        # every run of this entry "killed elsewhere", silently.
+        if ! python3 -I "$(_mut_classifier)" find-decl "${expect#breaks:}" . "$dir" "$f"; then
+          echo "STALE $name: its killer '${expect#breaks:}' is declared in no .lean file of this package, its target or the mutated file's package"
+          _mut_stale=$((_mut_stale+1)); return
+        fi ;;
+      suite:?*)
+        local exe=${expect#suite:}
+        if ! grep -Eq "(name[[:space:]]*=[[:space:]]*\"$exe\"|lean_exe[[:space:]]+«?$exe»?([[:space:]]|$))" "$dir"/lakefile.* 2>/dev/null; then
+          echo "STALE $name: suite '$exe' is not a lean_exe of $dir's lakefile"; _mut_stale=$((_mut_stale+1)); return
+        fi
+        case $'\n'"$_mut_suites"$'\n' in
+          *$'\n'"$dir"$'\t'"$exe"$'\n'*) ;;
+          *) _mut_suites="$_mut_suites${_mut_suites:+$'\n'}$dir"$'\t'"$exe" ;;
+        esac ;;
+      *) echo "STALE $name: expectation '$expect' is none of breaks, breaks:KILLER, unrepresentable, builds, suite:EXE"; _mut_stale=$((_mut_stale+1)); return ;;
+    esac
+    _mut_note "$name" "$cid" "$expect" "$line"
+    if [ -n "$target" ]; then
+      if ! _mut_target_ok "$target"; then
+        echo "STALE $name: build target '$target' is not DIR:LIBS with DIR a Lake package"; _mut_stale=$((_mut_stale+1)); return
+      fi
+      case $'\n'"$_mut_targets"$'\n' in
+        *$'\n'"$target"$'\n'*) ;;
+        *) _mut_targets="$_mut_targets${_mut_targets:+$'\n'}$target" ;;
+      esac
+    fi
+    if [ "$old" = "$new" ]; then
+      echo "STALE $name: the mutation changes nothing"; _mut_stale=$((_mut_stale+1)); return
+    fi
+    if [ ! -f "$f" ]; then
+      echo "STALE $name: $f does not exist"; _mut_stale=$((_mut_stale+1)); return
+    fi
+    local n
+    n=$(_mut_occurrences "$f" "$old") || { echo "STALE $name: could not read $f"; _mut_stale=$((_mut_stale+1)); return; }
+    if [ "$n" != 1 ]; then
+      echo "STALE $name: pattern occurs $n times in $f (must be exactly 1)"; _mut_stale=$((_mut_stale+1))
+    fi
+    return 0
+  fi
+  # --- run ---
+  local exe="" mode=breaks killer=""
+  case "$expect" in
+    suite:*) exe=${expect#suite:} ;;
+    breaks:*) killer=${expect#breaks:} ;;
+    unrepresentable) mode=unrepresentable ;;
+  esac
+  _mut_apply "$f" "$old" "$new"
+  local first=$_mut_first last=$_mut_last
+  local log rc t0
+  t0=$(date +%s%N)
+  if [ -n "$exe" ]; then log=$(_mut_build "$target" "$exe" 2>&1); rc=$?
+  else log=$(_mut_build "$target" 2>&1); rc=$?; fi
+  local verdict="" detail=""
+  if [ $rc -ne 0 ]; then
+    IFS=$'\t' read -r verdict detail < <(printf '%s\n' "$log" |
+      python3 -I "$(_mut_classifier)" classify "$dir" "$f" "$first" "$last" "$mode" "$killer")
+    [ -n "$verdict" ] || { verdict=VACUOUS; detail="the classifier gave no verdict"; }
+  fi
+  # A suite's binary must come from THIS build and carry the mutation: built
+  # after the build started, and different from the baseline's binary. Else
+  # the suite would run code the mutation never reached (FP-7bnnrpty: an old
+  # fqtest ran after the library build failed elsewhere).
+  local bin="" fresh=""
+  if [ -n "$exe" ] && [ $rc -eq 0 ]; then
+    bin=$(_mut_suite_bin "$dir" "$exe")
+    if [ -z "$bin" ] || [ ! -x "$bin" ]; then fresh="Lake names no executable for $exe"
+    elif [ "$(stat -c %.9Y "$bin" | tr -d .)" -lt "$t0" ]; then fresh="$exe's binary predates this build: the mutation does not reach it"
+    elif [ "$(_mut_hash "$bin")" = "${_mut_suite_hash[$dir$'\t'$exe]:-}" ]; then fresh="$exe's binary is byte-identical to the baseline's: the mutation does not reach it"
+    fi
+  fi
+  _mut_restore
+  _mut_ran=$((_mut_ran+1))
+  local tag="$name @$cid"
+  if [ -n "$exe" ]; then
+    if [ $rc -ne 0 ]; then
+      case "$verdict" in
+        VACUOUS) echo "VACUOUS $tag: the build failed before suite $exe could run — $detail"; _mut_vacuous=$((_mut_vacuous+1)) ;;
+        *) echo "ok   $tag (killed at the build, before suite $exe — stronger than declared; make it \`breaks\`) — $detail" ;;
+      esac
+    elif [ -n "$fresh" ]; then
+      echo "VACUOUS $tag: $fresh"; _mut_vacuous=$((_mut_vacuous+1))
+    else
+      local src
+      _mut_suite_run "$dir" "$bin"; src=$?
+      case $src in
+        0) echo "FAIL $tag: expected suite $exe to fail, it passed (SURVIVED)"; _mut_survived=$((_mut_survived+1)) ;;
+        124|125|126|127|13[0-9]|14[0-9])
+           echo "VACUOUS $tag: suite $exe did not finish (exit $src: timeout, signal or not runnable) — not judged"; _mut_vacuous=$((_mut_vacuous+1)) ;;
+        *) echo "ok   $tag (killed by suite $exe, exit $src, from this build's binary)" ;;
+      esac
+    fi
+    return 0
+  fi
+  if [ "$expect" = builds ]; then
+    if [ $rc -eq 0 ]; then echo "ok   $tag (builds, as declared)"
+    else echo "FAIL $tag: expected builds, got breaks ($verdict) — $detail"; _mut_survived=$((_mut_survived+1)); fi
+    return 0
+  fi
+  if [ $rc -eq 0 ]; then
+    echo "FAIL $tag: expected $expect, got builds (SURVIVED)"; _mut_survived=$((_mut_survived+1)); return 0
+  fi
+  case "$verdict" in
+    KILLED) echo "ok   $tag (killed $detail)" ;;
+    ELSEWHERE) echo "ok   $tag (KILLED ELSEWHERE: $detail)"; _mut_elsewhere=$((_mut_elsewhere+1)) ;;
+    *) echo "VACUOUS $tag: $detail"; _mut_vacuous=$((_mut_vacuous+1)) ;;
+  esac
+}
+
+# `equivalent FILE OLD NEW REASON`: a mutation that NO property can refuse,
+# because the mutant computes the same function (an `n * 1` for `n`, a bound
+# the type already enforces), with the reason. The mutation scan
+# (mutation-scan.py, FP-esz6zspk) reads these and does not report the mutant
+# as a gap; nothing else does anything with it. It is never applied.
+#
+# Keyed by CONTENT: the entry's content id is the one a `mutate` entry with the
+# same FILE, OLD and NEW has (`_mut_cid`), which is how the scan matches a
+# survivor to it. So a `mutate … breaks` and an `equivalent` of the same edit
+# contradict each other (one says a property refuses it, the other that none
+# can), and the preflight says STALE. A pattern that no longer occurs exactly
+# once is reported, `stale equivalent (informational)`, and NEVER fails a run:
+# it can only make the scan report a mutant it would otherwise have skipped,
+# which is the permissive-for-nobody direction (a reviewer reads it again).
+equivalent() {
+  if [ $# -ne 4 ] || [ -z "$4" ]; then
+    echo "STALE ${2:-?}: equivalent takes FILE OLD NEW and a non-empty REASON, got $# argument(s)"
+    _mut_stale=$((_mut_stale+1)); return
+  fi
+  local f=$1 old=$2 new=$3 reason=$4 line=${BASH_LINENO[0]}
+  local cid; cid=$(_mut_cid "$f" "$old" "$new" "")
+  local n=0
+  [ -f "$f" ] && n=$(_mut_occurrences "$f" "$old")
+  case "$_mut_mode" in
+    preflight)
+      [ -z "${ONLY:-}" ] || return 0
+      _mut_equivalents=$((_mut_equivalents+1))
+      if [ "$old" = "$new" ]; then
+        echo "STALE equivalent @$cid ($(_mut_where "$line")): the mutation changes nothing"; _mut_stale=$((_mut_stale+1)); return
+      fi
+      _mut_note "equivalent@$line" "$cid" equivalent "$line"
+      if [ "$n" != 1 ]; then
+        echo "stale equivalent (informational) @$cid — $(_mut_where "$line"): pattern occurs $n time(s) in $f; it matches no mutant until re-targeted"
+        _mut_eq_stale=$((_mut_eq_stale+1))
+      fi ;;
+    equivalents)
+      python3 -I -c '
+import json, sys
+f, old, new, reason, cid, n, where = sys.argv[1:8]
+print(json.dumps({"cid": cid, "file": f, "old": old, "new": new, "reason": reason,
+                  "applies": n == "1", "where": where}, ensure_ascii=False))' \
+        "$f" "$old" "$new" "$reason" "$cid" "$n" "$(_mut_where "$line")" ;;
+  esac
+  return 0
+}
+
+retire() {
+  if [ $# -ne 2 ] || [ -z "$2" ]; then
+    echo "STALE ${1:-?}: retire takes NAME and a non-empty REASON"; _mut_stale=$((_mut_stale+1)); return
+  fi
+  _mut_selected "$1" || return 0
+  if [ "$_mut_mode" = preflight ]; then
+    _mut_note "$1" retired retired "${BASH_LINENO[0]}"
+    _mut_retired=$((_mut_retired+1))
+    echo "retired $1 — $2"
+  fi
+  return 0
+}
+
+mutation_main() {
+  case "${1:-}" in
+    "") ;;
+    --check) ;;
+    --equivalents)
+      # The scan's reader: one JSON line per `equivalent` entry, nothing built.
+      declare -F mutations >/dev/null || exit 0
+      _mut_mode=equivalents
+      mutations
+      exit 0 ;;
+    *) echo "usage: $MUT_SCRIPT [--check | --equivalents]   (ONLY=<label prefix> or ONLY=@<content id prefix> selects entries)" >&2; exit 2 ;;
+  esac
+  if ! declare -F mutations >/dev/null; then
+    echo "$MUT_SCRIPT: defines no \`mutations\` table — nothing to check." >&2; exit 2
+  fi
+  if [ "${MUT_LIBS+set}" != set ] || [ ${#MUT_LIBS[@]} -eq 0 ]; then
+    echo "$MUT_SCRIPT: MUT_LIBS names no library to build — every verdict would be vacuous." >&2; exit 2
+  fi
+  # 1. Preflight: every entry applies, before anything is built.
+  _mut_mode=preflight
+  mutations
+  if [ $_mut_entries -eq 0 ] && { [ -n "${ONLY:-}" ] || [ $_mut_equivalents -eq 0 ]; }; then
+    echo "$MUT_SCRIPT: no entry selected${ONLY:+ by ONLY=$ONLY} — nothing would be tested." >&2; exit 2
+  fi
+  if [ $_mut_stale -gt 0 ]; then
+    echo "$MUT_SCRIPT: SCRIPT STALE — $_mut_stale entr$([ $_mut_stale = 1 ] && echo "y no longer applies" || echo "ies no longer apply"); nothing was tested. Re-target them at the code where the property now lives." >&2
+    exit 2
+  fi
+  echo "preflight: $_mut_entries entr$([ $_mut_entries = 1 ] && echo y || echo ies), every pattern occurs exactly once; $_mut_retired retired$([ $_mut_shared -gt 0 ] && echo "; $_mut_shared SHARED LABEL(S), reported above (not a failure)")$([ $_mut_equivalents -gt 0 ] && echo "; $_mut_equivalents equivalent(s)$([ $_mut_eq_stale -gt 0 ] && echo ", $_mut_eq_stale stale (informational)")")"
+  [ "${1:-}" = --check ] && exit 0
+  if [ $_mut_entries -eq 0 ]; then
+    echo "$MUT_SCRIPT: no \`mutate\` entry, only equivalents — nothing to build."; exit 0
+  fi
+  # 2. Baseline: the unmutated tree builds, so a `breaks` means the mutation broke it.
+  local blog
+  if ! blog=$(lake build "${MUT_LIBS[@]}" 2>&1); then
+    echo "$MUT_SCRIPT: the UNMUTATED tree does not build — every 'breaks' would be vacuous; nothing was tested." >&2
+    printf '%s\n' "$blog" | grep -m3 '^error' >&2
+    exit 2
+  fi
+  local t
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    if ! blog=$(_mut_build "$t" 2>&1); then
+      echo "$MUT_SCRIPT: the UNMUTATED target $t does not build — its entries' 'breaks' would be vacuous; nothing was tested." >&2
+      printf '%s\n' "$blog" | grep -m3 '^error' >&2
+      exit 2
+    fi
+  done <<< "$_mut_targets"
+  # Each suite an entry names: built, and PASSING on the unmutated tree, or
+  # every suite kill would be vacuous. Its binary's hash is what a mutant's
+  # binary must differ from.
+  local d e bin src
+  while IFS=$'\t' read -r d e; do
+    [ -n "$e" ] || continue
+    if ! blog=$( (cd "$d" && lake build "$e") 2>&1); then
+      echo "$MUT_SCRIPT: suite $e does not build on the UNMUTATED tree; nothing was tested." >&2
+      printf '%s\n' "$blog" | grep -m3 '^error' >&2
+      exit 2
+    fi
+    bin=$(_mut_suite_bin "$d" "$e")
+    if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+      echo "$MUT_SCRIPT: Lake names no executable for suite $e in $d; nothing was tested." >&2; exit 2
+    fi
+    _mut_suite_run "$d" "$bin"; src=$?
+    if [ $src -ne 0 ]; then
+      echo "$MUT_SCRIPT: suite $e FAILS on the UNMUTATED tree (exit $src) — every suite kill would be vacuous; nothing was tested." >&2
+      exit 2
+    fi
+    _mut_suite_hash[$d$'\t'$e]=$(_mut_hash "$bin")
+  done <<< "$_mut_suites"
+  echo "baseline: builds${_mut_targets:+ (and $(printf '%s\n' "$_mut_targets" | grep -c .) other target(s))}${_mut_suites:+; $(printf '%s\n' "$_mut_suites" | grep -c .) suite(s) pass}"
+  # 3. The mutations.
+  _mut_mode=run
+  mutations
+  local ok=$((_mut_ran-_mut_survived-_mut_vacuous))
+  echo "$MUT_SCRIPT: $_mut_ran run — $ok as expected ($_mut_elsewhere of them killed elsewhere than named), $_mut_survived not, $_mut_vacuous VACUOUS; $_mut_retired retired"
+  [ $_mut_survived -eq 0 ] || exit 1
+  if [ $_mut_vacuous -gt 0 ]; then
+    case "${MUT_VACUOUS:-report}" in
+      fail) echo "$MUT_SCRIPT: MUT_VACUOUS=fail — $_mut_vacuous vacuous entr$([ $_mut_vacuous = 1 ] && echo y || echo ies) count as unpinned." >&2; exit 1 ;;
+      *) echo "$MUT_SCRIPT: $_mut_vacuous VACUOUS entr$([ $_mut_vacuous = 1 ] && echo y || echo ies) reported, not failed (MUT_VACUOUS=fail makes them fail)." ;;
+    esac
+  fi
+  exit 0
+}
+
+# ---------------------------------------------------------------------------
+# PROBE MODE (FP-esz6zspk, 2026-11-14) — the mutation scan's confirmation stage.
+#
+# A table entry is a CLAIM ("this mutant must die"); a probe is a QUESTION:
+# what, if anything, notices this mutant? The mutation scan
+# (mutation-scan.py, beside this file) finds candidate survivors fast with
+# Mutate.lean, which elaborates one concatenated, non-module source in
+# process; each candidate is then asked here, against the real tree: the real
+# file edited, the real `lake build` of every package named, the real test
+# executables run. A probe table is GENERATED by the scan, never written by
+# hand, and is never a gate: its exit code says only whether it could judge.
+#
+#   MUT_PACKAGE_DIR=/abs/pkg           the package the FILEs are relative to
+#   MUT_PROBE_BUILDS=(DIR…)            `lake build` (default targets) in each,
+#                                      in order — the THEOREM phase
+#   MUT_PROBE_SUITES=(DIR:EXE…)        test executables — the TEST phase
+#   probes() { probe FILE OLD NEW; … }
+#   . …/mutation-driver.sh; probe_main
+#
+# Each probe prints one line, `PROBE <TAB> @CID <TAB> VERDICT <TAB> SECONDS
+# <TAB> DETAIL`, VERDICT one of
+#   theorem    a build failed and the classifier calls it KILLED: a theorem,
+#              `#guard`, `#guard_msgs` or proof obligation refused it
+#   test       every build passed, and a suite whose binary the mutation
+#              reached (it differs from the baseline's) failed
+#   survived   every build passed, every reached suite passed
+#   stillborn  a build failed and the classifier calls it VACUOUS: the mutant
+#              is not a well-formed program here (the fast stage's
+#              concatenated, non-module source accepted it; the module system
+#              did not), so it says nothing about any property
+#   unjudged   no verdict: a build or suite exceeded its bound or its memory
+#              cap, the deadline passed, or no build compiled the mutated file
+#              (a file in no library the builds reach — "survived" would be
+#              a lie about code that never ran)
+# The theorem phase runs every build before any suite, so `test` means NO
+# theorem in any build refused it: the theorem candidate.
+#
+# Bounds, all optional: MUT_BUILD_TIMEOUT (seconds per build), MUT_SUITE_TIMEOUT
+# (as above), MUT_PROBE_DEADLINE (epoch seconds; later probes are unjudged),
+# MUT_BUILD_WRAP (an array prefixed to each build: the nightly passes
+# formality-lake's `memcap --run …`).
+#
+# TheoDD-comment-required: not provable — what a build and a test binary do
+#   with a mutant is the behaviour of Lake, Lean and a process, which no Lean
+#   proposition here describes. Covered by coretest's "mutation driver: probe"
+#   controls (a scratch package with one mutant of each verdict, run through
+#   this driver for real) and by mutation-scan.py's `control`, which every
+#   night runs first and refuses to judge anything unless it sees each verdict.
+
+_mut_nsuites() { if [ "${MUT_PROBE_SUITES+set}" = set ]; then echo ${#MUT_PROBE_SUITES[@]}; else echo 0; fi; }
+
+_mut_probe_suites_of() {   # the EXEs MUT_PROBE_SUITES names in DIR, one per line
+  local s
+  for s in ${MUT_PROBE_SUITES[@]+"${MUT_PROBE_SUITES[@]}"}; do
+    [ "${s%%:*}" = "$1" ] && echo "${s#*:}"
+  done
+  return 0
+}
+
+# `_mut_probe_build DIR`: the default targets, then DIR's suites, bounded.
+_mut_probe_build() {
+  local d=$1 exes
+  mapfile -t exes < <(_mut_probe_suites_of "$d")
+  local bound=()
+  [ -n "${MUT_BUILD_TIMEOUT:-}" ] && bound=(timeout --kill-after=60 "$MUT_BUILD_TIMEOUT")
+  ( cd "$d" && ${MUT_BUILD_WRAP[@]+"${MUT_BUILD_WRAP[@]}"} ${bound[@]+"${bound[@]}"} \
+      bash -c 'set -o pipefail; lake build && { [ $# -eq 0 ] || lake build "$@"; }' _ \
+      ${exes[@]+"${exes[@]}"} )
+}
+
+# `_mut_module_built FILE T0NS`: some build output of FILE's module was
+# written after T0NS (nanoseconds since the epoch). Lake writes a module's
+# `.olean`/`.ilean`/`.trace` under its package's `.lake/build/lib/lean/` at
+# the module's path below its source directory, so every suffix of FILE's path
+# is tried. The artifact cache is off in probe builds (probe_main), so a
+# rebuilt module is always WRITTEN, never restored with an old time.
+_mut_module_built() {
+  python3 -I -c '
+import os, sys
+f, t0 = os.path.realpath(sys.argv[1]), int(sys.argv[2])
+d = os.path.dirname(f)
+while d != "/" and not any(os.path.exists(os.path.join(d, x)) for x in ("lakefile.toml", "lakefile.lean")):
+    d = os.path.dirname(d)
+rel = os.path.relpath(f, d)[:-len(".lean")].split(os.sep)
+out = os.path.join(d, ".lake", "build", "lib", "lean")
+for i in range(len(rel)):
+    stem = os.path.join(out, *rel[i:])
+    for ext in (".olean", ".ilean", ".trace"):
+        try:
+            if os.stat(stem + ext).st_mtime_ns >= t0:
+                sys.exit(0)
+        except OSError:
+            pass
+sys.exit(1)' "$1" "$2"
+}
+
+probe() {
+  local f=${1:-} old=${2:-} new=${3:-}
+  local cid; cid=$(_mut_cid "$f" "$old" "$new" "")
+  if [ "$_mut_mode" = preflight ]; then
+    _mut_entries=$((_mut_entries+1))
+    if [ $# -ne 3 ]; then echo "STALE probe @$cid: probe takes FILE OLD NEW, got $# argument(s)"; _mut_stale=$((_mut_stale+1)); return 0; fi
+    if [ "$old" = "$new" ]; then echo "STALE probe @$cid: the mutation changes nothing"; _mut_stale=$((_mut_stale+1)); return 0; fi
+    if [ ! -f "$f" ]; then echo "STALE probe @$cid: $f does not exist"; _mut_stale=$((_mut_stale+1)); return 0; fi
+    local n; n=$(_mut_occurrences "$f" "$old")
+    [ "$n" = 1 ] || { echo "STALE probe @$cid: pattern occurs $n times in $f (must be exactly 1)"; _mut_stale=$((_mut_stale+1)); }
+    return 0
+  fi
+  local start; start=$(date +%s)
+  if [ -n "${MUT_PROBE_DEADLINE:-}" ] && [ "$start" -ge "$MUT_PROBE_DEADLINE" ]; then
+    printf 'PROBE\t@%s\tunjudged\t0\tthe deadline passed before this probe ran\n' "$cid"; return 0
+  fi
+  _mut_apply "$f" "$old" "$new"
+  local first=$_mut_first last=$_mut_last
+  local t0 verdict="" detail="" d log rc v why
+  t0=$(date +%s%N)
+  # 1. Theorems: every build, in order; the first refusal decides.
+  for d in "${MUT_PROBE_BUILDS[@]}"; do
+    log=$(_mut_probe_build "$d" 2>&1); rc=$?
+    [ $rc -eq 0 ] && continue
+    if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
+      verdict=unjudged; detail="the build in $d exceeded its bound (exit $rc, MUT_BUILD_TIMEOUT=${MUT_BUILD_TIMEOUT:-none})"
+    elif printf '%s\n' "$log" | grep -q 'exceeded the memory cap\|BELOW its memory cap'; then
+      verdict=unjudged; detail="the build in $d was killed at a memory cap"
+    else
+      IFS=$'\t' read -r v why < <(printf '%s\n' "$log" |
+        python3 -I "$(_mut_classifier)" classify "$d" "$f" "$first" "$last" breaks "")
+      case "$v" in
+        KILLED) verdict=theorem; detail="$why (building $d)" ;;
+        *) verdict=stillborn; detail="${why:-the classifier gave no verdict} (building $d)" ;;
+      esac
+    fi
+    break
+  done
+  if [ -z "$verdict" ] && ! _mut_module_built "$f" "$t0"; then
+    verdict=unjudged; detail="no build compiled $f: it is in no library the probe builds reach"
+  fi
+  # 2. Tests: every suite the mutation reached; the first failure decides.
+  if [ -z "$verdict" ]; then
+    local s exe bin src reached=0 unfinished=""
+    for s in ${MUT_PROBE_SUITES[@]+"${MUT_PROBE_SUITES[@]}"}; do
+      d=${s%%:*}; exe=${s#*:}
+      bin=$(_mut_suite_bin "$d" "$exe")
+      [ -n "$bin" ] && [ -x "$bin" ] || { unfinished="Lake names no executable for $exe in $d"; continue; }
+      # Byte-identical to the baseline's: the mutation does not reach it.
+      [ "$(_mut_hash "$bin")" = "${_mut_suite_hash[$d$'\t'$exe]:-}" ] && continue
+      reached=$((reached+1))
+      _mut_suite_run "$d" "$bin"; src=$?
+      case $src in
+        0) ;;
+        124|125|126|127|13[0-9]|14[0-9]) unfinished="suite $exe ($d) did not finish (exit $src)" ;;
+        *) verdict=test; detail="suite $exe ($d) failed, exit $src, from this build's binary"; break ;;
+      esac
+    done
+    if [ -z "$verdict" ]; then
+      if [ -n "$unfinished" ]; then verdict=unjudged; detail=$unfinished
+      else verdict=survived; detail="${#MUT_PROBE_BUILDS[@]} build(s) passed; $reached of $(_mut_nsuites) suite(s) reached by the mutation, all passed"
+      fi
+    fi
+  fi
+  _mut_restore
+  _mut_ran=$((_mut_ran+1))
+  printf 'PROBE\t@%s\t%s\t%s\t%s\n' "$cid" "$verdict" "$(( $(date +%s) - start ))" "${detail//$'\n'/ }"
+  return 0
+}
+
+probe_main() {
+  if ! declare -F probes >/dev/null; then echo "$MUT_SCRIPT: defines no \`probes\` table" >&2; exit 2; fi
+  if [ "${MUT_PROBE_BUILDS+set}" != set ] || [ ${#MUT_PROBE_BUILDS[@]} -eq 0 ]; then
+    echo "$MUT_SCRIPT: MUT_PROBE_BUILDS names no package to build" >&2; exit 2
+  fi
+  # Probe builds never read or write Lake's artifact cache: a mutant's
+  # artifacts are garbage to every later build, and a module RESTORED from a
+  # cache keeps the cache file's time, which `_mut_module_built` would misread.
+  export LAKE_ARTIFACT_CACHE=false
+  unset LAKE_RESTORE_ARTIFACTS
+  _mut_mode=preflight
+  probes
+  [ $_mut_entries -gt 0 ] || { echo "$MUT_SCRIPT: no probe — nothing to judge" >&2; exit 2; }
+  if [ $_mut_stale -gt 0 ]; then echo "$MUT_SCRIPT: $_mut_stale probe(s) do not apply; nothing was judged" >&2; exit 2; fi
+  # Baseline: every build and suite must pass unmutated, or its failure would
+  # be read as the mutant's. The build of the mutated package itself must; a
+  # DEPENDENT whose build or suite already fails (a broken package elsewhere,
+  # a suite that needs a service this machine lacks) is EXCLUDED, printed
+  # `EXCLUDED <TAB> build|suite <TAB> WHAT <TAB> WHY`, and the probes run
+  # without it: one broken dependent of fifty-five must not leave every probe
+  # unjudged, and an exclusion that is printed is one the reader can weigh
+  # (a survivor's "nothing noticed" did not ask it).
+  local d s exe bin src blog own keep=() keeps=()
+  own=$(pwd -P)
+  for d in "${MUT_PROBE_BUILDS[@]}"; do
+    if blog=$(_mut_probe_build "$d" 2>&1); then keep+=("$d"); continue; fi
+    if [ "$(cd "$d" && pwd -P)" = "$own" ]; then
+      echo "$MUT_SCRIPT: the UNMUTATED build of the mutated package ($d) fails; nothing was judged." >&2
+      printf '%s\n' "$blog" | grep -m3 'error' >&2
+      exit 2
+    fi
+    printf 'EXCLUDED\tbuild\t%s\t%s\n' "$d" "$(printf '%s\n' "$blog" | grep -m1 'error' | cut -c1-200)"
+  done
+  [ ${#keep[@]} -gt 0 ] || { echo "$MUT_SCRIPT: no build passes unmutated; nothing was judged." >&2; exit 2; }
+  for s in ${MUT_PROBE_SUITES[@]+"${MUT_PROBE_SUITES[@]}"}; do
+    d=${s%%:*}; exe=${s#*:}
+    case " ${keep[*]} " in *" $d "*) ;; *) printf 'EXCLUDED\tsuite\t%s\t%s\n' "$s" "its package's build is excluded"; continue ;; esac
+    bin=$(_mut_suite_bin "$d" "$exe")
+    if [ -z "$bin" ] || [ ! -x "$bin" ]; then printf 'EXCLUDED\tsuite\t%s\t%s\n' "$s" "Lake names no executable for it"; continue; fi
+    _mut_suite_run "$d" "$bin"; src=$?
+    if [ $src -ne 0 ]; then printf 'EXCLUDED\tsuite\t%s\t%s\n' "$s" "fails on the UNMUTATED tree (exit $src)"; continue; fi
+    _mut_suite_hash[$d$'\t'$exe]=$(_mut_hash "$bin")
+    keeps+=("$s")
+  done
+  MUT_PROBE_BUILDS=("${keep[@]}")
+  MUT_PROBE_SUITES=(${keeps[@]+"${keeps[@]}"})
+  echo "baseline: ${#MUT_PROBE_BUILDS[@]} build(s) pass; $(_mut_nsuites) suite(s) pass"
+  _mut_mode=run
+  probes
+  echo "$MUT_SCRIPT: $_mut_ran probe(s) judged"
+  exit 0
+}

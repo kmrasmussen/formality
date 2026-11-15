@@ -1,0 +1,13 @@
+formality-json-schema
+Copyright 2026 The Formality Project authors
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use these files except in compliance with the License. A copy is in LICENSE,
+and at https://www.apache.org/licenses/LICENSE-2.0
+
+formality-json-schema contains portions ported from lean4-json-schema
+(https://github.com/predictable-machines/lean4-json-schema),
+Copyright (c) 2026 Predictable Machines, licensed under the MIT License.
+The MIT copyright and permission notice is reproduced in LICENSE-MIT; the files
+carrying those portions say so in their headers: their SPDX licence
+expression is "Apache-2.0 AND MIT".

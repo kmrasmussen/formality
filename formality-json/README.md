@@ -1,0 +1,293 @@
+# formality-json
+
+Typed JSON codecs for Lean 4, whose round trip is a theorem.
+
+## What it is
+
+`Json.Encode α` and `Json.Decode α` turn values of `α` into, and out of,
+formality-rfc8259's JSON value `Rfc8259.JsonValue` (objects as member
+lists in document order, numbers as exact decimals). Around those two
+classes the package provides:
+
+* **the law as a class**: `Json.LawfulCodec α` says `decode (encode a) = .ok a`
+  for every `a`; every base instance proves it;
+* **base codecs** for `Bool`, `String`, `Decimal`, `Nat`, `Int`, the fixed-width
+  integers, `List`, `Array`, `Option`, `α × β`, `α ⊕ β`, `JsonValue` itself and
+  `Json.Raw` (a value carried exactly as received);
+* **a deriving handler**, `deriving Json.Encode, Json.Decode, Json.LawfulCodec`,
+  for structures and inductive types, including recursive, nested and mutual
+  ones. The third clause generates the round-trip *proof*, assembled from
+  lemmas proved once in this package, so a derived type is lawful by
+  construction rather than by testing;
+* **a text layer**: `Json.encodeText : α → Option String` and
+  `Json.decodeText : String → Except Json.ReadError α`, joined to
+  formality-parse's printer and parser and their round-trip theorem;
+* **located refusals**: a `Json.DecodeError` carries a path, rendered as an
+  RFC 6901 JSON Pointer, and a reason from a closed set;
+* **a transitional bridge** to Lean's `Lean.ToJson` / `Lean.FromJson`
+  (`Json.LeanBridge`), for code migrating one type at a time.
+
+The wire form follows Lean's own `deriving ToJson` convention: a structure is
+an object with one member per field in field order; a constructor without
+fields is its name as a string (`"red"`); a constructor with named fields is
+`{"rgb": {"r": 1, "g": 2, "b": 3}}`. A `none` field is an absent member; on
+decode, a member reads `none` from absence and from `null`. `UInt64` and
+`Int64` are written as strings holding the number (RFC 7493 §2.2), as Lean
+does. A number whose *value* is an integer (`1`, `1.0`, `1E+03`) is accepted
+as an integer and a fraction is refused, which is what JSON Schema's `integer`
+admits (Lean's `FromJson Nat` refuses `1.0`; this difference is deliberate).
+Unknown members are ignored by a derived decoder, as Lean's are: closing the
+world is the schema's job (formality-json-schema).
+
+**One strengthening is declared.** RFC 8259 §4 says object member names
+"SHOULD be unique" and leaves a repeated name's meaning "unpredictable". This
+package refuses it: `Json.decodeObject` refuses an object that names a member
+twice before reading any member, and `Decode JsonValue` refuses a repeat
+anywhere inside the value. The attack it blocks is the parser differential:
+`{"role":"user","user":"u","role":"admin"}` is `user` to a first-wins reader
+and `admin` to a last-wins one (JavaScript's `JSON.parse`), so two components
+disagree about what was sent. I-JSON (RFC 7493 §2.3) makes uniqueness a MUST.
+The cost is that a conforming peer which sends repeats is refused. The opt-out
+is explicit and names its reading: `Json.decodeObjectWith .firstWins` or
+`.lastWins`, or `Json.Raw` for a value carried as-is. That this only *narrows*
+RFC 8259 is proved (see Guarantees).
+
+**Requirements.** Lean `v4.35.0`, formality-parse, and formality-core (for the
+`#lean_free_at_runtime` check and, in the test suite, its `Check` and
+`Formality.Spec`).
+
+**No `Lean*` module at run time.** Every run-time module (`Json.Error`,
+`Json.Codec`, `Json.Object`, `Json.Tagged`, `Json.Instances`,
+`Json.Recursive`, `Json.Text`, `Json.Derive`) carries `#lean_free_at_runtime`,
+a compile-time check from formality-core that fails the build if a `Lean*`
+module enters the module's run-time closure. The deriving handler's
+`Lean.Elab` imports are `meta`, and `Json.Attr` (which registers
+`@[json_snake_case]` and imports `Lean.EnvExtension`) is imported only `meta`,
+so deriving costs an executable nothing at run time. The test executable
+`jsontest`, which links derived codecs, the parser and the printer, does not
+link Lean's compiler library: its emitted C calls
+`lean_initialize_runtime_module()` and never `lean_initialize()` (3.0 MB,
+measured on aarch64). Three modules are outside that run-time library and are
+built only through the audit root `Json.All`: `Json.All` itself,
+`Json.Refinement` (a plain file, see The honest wall) and `Json.LeanBridge`,
+which imports `Lean.Data.Json` at run time by design.
+
+### Field names
+
+`@[json_snake_case]` on a type renames every field's member name to snake
+case. The member name is computed in one function, which the codec, the
+generated proof and formality-json-schema's derived schema all use, so they
+rename together. Two fields mapping to one member name are a compile error.
+
+## Guarantees
+
+All proofs are free of `sorry` and `native_decide`.
+
+| guarantee | theorem / Spec | file |
+|---|---|---|
+| Decoding what was encoded gives it back, for every value of a lawful type | `Json.LawfulCodec` (class, field `decode_encode`) | `Json/Codec.lean` |
+| A derived structure decodes from its own members: the three rules a generated proof is assembled from conclude here | `Json.Agree.decodeObject` | `Json/Object.lean` |
+| A derived constructor with fields decodes from its tagged object | `Json.decodeTagged_fields` | `Json/Tagged.lean` |
+| The text round trip: what `encodeText` writes, `decodeText` reads back | `Json.decodeText_encodeText` | `Json/Text.lean` |
+| Every object the default decoder accepts names each member once | `Json.decodeObject_ok_nodup` | `Json/Object.lean` |
+| On such an object the first-wins and last-wins reading of every name agree | `Json.decodeObject_ok_unambiguous`, `Json.member?_reverse_of_nodup` | `Json/Object.lean` |
+| The strengthening refines RFC 8259: a text a derived structure accepts is an RFC 8259 JSON text (formality-parse's §2 grammar), its value an object with distinct names, read identically under both readings | `Json.decodeText_object_refines` | `Json/Refinement.lean` |
+| Every text any decoder here accepts is an RFC 8259 JSON text | `Json.decodeText_grammatical` | `Json/Refinement.lean` |
+| `Decode JsonValue` accepts no value with a repeated name anywhere, and returns it unchanged | `Json.decode_jsonValue_ok` | `Json/Instances.lean` |
+| What `decodeText` decoded is at most `defaultMaxDepth` (512) deep, so the decoders' recursion on untrusted text is bounded by the parser's | `Json.decodeText_depth` | `Json/Text.lean` |
+| A tagged value is a string or a one-member object: never two candidate constructors | `Json.decodeTagged_ok_shape` | `Json/Tagged.lean` |
+| A `none` field is an absent member, never `"k": null` | `Json.memberOf_none` | `Json/Object.lean` |
+| An integer type refuses a fraction (the round trip cannot see a decoder that truncates) | `Json.decode_nat_fraction`, `Json.decode_nat_negative`, `Json.decode_int64_overflow` | `Json/Instances.lean` |
+| A recursive type's object reader is the flat one when handed the flat codec, so recursive fields are written and refused exactly as flat ones | `Json.Rec.decodeObjectLe_coherent`, `Json.Rec.decodeTaggedLe_coherent` | `Json/Recursive.lean` |
+| A refusal's location reads back as its path (RFC 6901 §3) | `Json.DecodeError.pointer_parse` | `Json/Error.lean` |
+| The unique-names property has teeth: it accepts the derived decoder and refutes, in the kernel, the last-wins decoder on the escalation document above (which reads `admin`) | `JsonTest.uniqueNamesSpec` (a `Formality.Spec`) | `test/JsonTest.lean` |
+
+Every base instance's `LawfulCodec` is proved in `Json/Instances.lean`, with
+one deliberate exception: `JsonValue`'s decoder refuses repeated names, so its
+round trip holds exactly on values without them
+(`Json.decode_encode_jsonValue`), and a `LawfulCodec JsonValue` instance would
+be false. `Option α` is lawful only when `α`'s encoder never writes `null`
+(`Json.NeverNull`); `Option (Option β)` is ambiguous on the wire and has no
+lawful instance, and a derived type with such a field cannot derive
+`LawfulCodec` (pinned by `#guard_msgs` in the suite).
+
+## Axioms
+
+`#print axioms`, run on the exported tree of the first release (Lean v4.35.0) from a plain file importing Json.All:
+
+```
+'Json.decodeObject_ok_nodup' depends on axioms: [propext]
+'Json.decodeText_encodeText' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Json.decodeText_object_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Json.decodeText_depth' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Json.Rec.decodeObjectLe_coherent' depends on axioms: [propext, Quot.sound]
+```
+
+`propext`, `Classical.choice` and `Quot.sound` are Lean's three standard axioms; nothing here rests on `sorryAx`, on `Lean.ofReduceBool` (`native_decide`) or on an axiom of the package's own.
+
+**Trust surface.** The package declares no `axiom`, no `@[extern]` and no
+`partial` definition; recursion is structural or well-founded throughout
+(including `Json.LeanBridge.ofLean`, well-founded on `sizeOf` rather than
+`partial`). It has exactly one opaque constant: `Json.snakeCaseExt`, the
+environment extension that `@[json_snake_case]` registers. An `initialize`
+declaration is opaque by construction. It is used only at compile time, by
+the deriving handler (`Json.Derive` imports `Json.Attr` `meta`), and no
+theorem depends on it.
+
+## The honest wall
+
+What is not proved, what is only tested, and what is trusted.
+
+* **The derived proof says the decoder inverts the encoder, not that the wire
+  form is the one you expect.** Any injective encoding round-trips. The shapes
+  (Lean's `ToJson` convention) are pinned separately: by `rfl` examples
+  (`point_wire`, `color_wire_nullary`, `color_wire_fields` in the suite), by
+  `simp` for recursive types (`tree_wire`; a well-founded definition does not
+  reduce by `rfl`), and by the compiled suite's exact-text checks.
+* **What the round trip cannot see is pinned theorem by theorem**, not by one
+  general statement: integer refusals, `Option` absence and `null`, the tagged
+  value's shape, the unique-names refusal. A mistake the round trip cannot see
+  and no named theorem covers would go unnoticed except by the test suite.
+* **Only one direction is stated.** `decode ∘ encode = ok`. There is no
+  statement that every value `decode` accepts is the encoding of what it
+  returned (`decode` accepts `1.0` for `1`, `null` for an absent `Option`
+  member, and ignores unknown members, so `encode ∘ decode` is not the
+  identity on accepted inputs, by design).
+* **Recursive types: three container shapes only.** A recursive occurrence
+  must be the type itself, at its own parameters, directly or under `List`,
+  `Array` and `Option`. Under any other container (`Nat × T`, a user structure
+  holding `T`, a non-uniform `T (List α)`), `Option` directly under `Option`,
+  or a recursive structure that `extends` another, the handler refuses with a
+  message naming the field. A general answer needs a class of traversable
+  containers with a bounded codec each; that is a design, not yet done.
+* **Constructors with unnamed fields are refused.** Lean writes them as
+  `{"c": x}` / `{"c": [x, y]}`; supporting them needs a positional reader with
+  its own rules.
+* **Stack depth is measured, not proved.** The decoders set no depth limit of
+  their own: untrusted input arrives as text, and the parser refuses nesting
+  beyond 512 levels, which `Json.decodeText_depth` carries to the decoder.
+  How much stack a 512-deep decode uses is a property of the compiled code and
+  the thread's stack size, outside the logic. Measured on an 8 MB stack: a
+  binary-tree spine of depth 10^6 (2·10^6 JSON levels) built in-process
+  encodes and decodes; a `JsonValue` built in-process at about 2·10^6 levels
+  and beyond overflows the stack. The suite pins the text boundary (a spine of
+  255 round-trips through text, 256 does not print) and a spine of 100000
+  round-tripping as a value.
+* **`Nat` and `Int` beyond 2^53 are written as exact numbers.** RFC 7493 §2.2
+  says an I-JSON message SHOULD NOT carry them, since a peer that reads numbers
+  as doubles rounds them. The fixed-width 64-bit types are strings; the
+  unbounded ones are not, because that would change the shape of every id and
+  count. A string codec for unbounded integers does not exist yet.
+* **No `Float` codec.** Floats would be a lossy codec and should be named so.
+  `-0.0` is not a `Decimal` distinct from `0.0`; an IEEE codec would have to
+  say so.
+* **A `Decimal` with a huge exponent is costly to test for integrality**
+  (`10 ^ exponent` is computed). The parser bounds exponents in received
+  text; a value built in code is not bounded. Not an attack surface on
+  untrusted input today.
+* **The refinement theorems live in a plain (non-`module`) file**,
+  `Json.Refinement`, because formality-rfc8259's grammar development
+  (`Grammar`, `Accept`, `Complete`, `Sound`) is not yet a `module`, and a
+  module cannot import a plain file. Nothing at run time needs them; they are
+  built through `Json.All`.
+* **The Lean bridge (`Json.LeanBridge`) is transitional and claims no law.**
+  It exists so code can move from `Lean.Json` to `JsonValue` one type at a time,
+  and is to be deleted when that migration is done. It imports
+  `Lean.Data.Json` at run time, is not part of the `Json` umbrella, and nothing
+  else in the package imports it. Its bridges are four named `def`s, not
+  instances, so no type silently picks up Lean's encoding. `Lean.Json` is a
+  sorted map: member order is lost and a repeated name keeps its last value,
+  so `decodeOfFromJson` refuses a repeated name before Lean sees it
+  (`Json.LeanBridge.decodeOfFromJson_ok_noRepeat`). There is **no round-trip
+  law** across the bridge, and none can be stated as an equation: `Lean.Json`'s
+  equality is structural on a balanced tree, so `toLean (ofLean j) = j` fails
+  for two trees with the same contents shaped differently (formality-parse
+  documents such counterexamples). `ofLean` is total and well-founded; the two
+  `sizeOf` membership lemmas it needs for `Std.TreeMap` are proved here, as
+  Lean core does not provide them.
+* **The `#lean_free_at_runtime` check and the 3.0 MB size are about this build.**
+  That `jsontest` never calls `lean_initialize()` was checked in its emitted C;
+  a downstream executable's closure is its own.
+
+## Standards
+
+* **RFC 8259, The JavaScript Object Notation (JSON) Data Interchange Format**
+  (https://www.rfc-editor.org/rfc/rfc8259). The value, its parser and its
+  printer are formality-parse's; this package reads and writes typed values
+  over them. §4's "names SHOULD be unique" is strengthened to a refusal, and
+  that the strengthening refines RFC 8259 is proved
+  (`Json.decodeText_object_refines`, `Json.decodeText_grammatical`).
+* **RFC 7493, The I-JSON Message Format**
+  (https://www.rfc-editor.org/rfc/rfc7493). §2.3 (names MUST be unique) is
+  what the decoder enforces; §2.2 is why 64-bit integers are strings. Its
+  advice on large unbounded integers is not followed (The honest wall).
+* **RFC 6901, JavaScript Object Notation (JSON) Pointer**
+  (https://www.rfc-editor.org/rfc/rfc6901). A refusal's location is a JSON
+  Pointer, printed by formality-parse's `Rfc6901`, and
+  `Json.DecodeError.pointer_parse` proves it reads back as the path. In the
+  RFC 6901 requirement matrix this package is an *application* of JSON
+  Pointer: it prints pointers and never evaluates one. §5 (a pointer inside a
+  JSON string is escaped as a JSON string) is proved through formality-parse's
+  printer. §7 ("an application SHOULD specify the impact and handling of each
+  type of error") is graded *residue*: the handling is a stated, proved
+  refusal, but "specify" is met by documentation. The requirement-by-requirement
+  matrix is maintained (and mechanically checked by `matrixcheck`) in the
+  Formality workspace and is not yet part of this mirror.
+
+## Building and testing
+
+```
+lake build              # the library (Json, Json.All) and jsontest
+lake exe jsontest       # the compiled suite
+```
+
+`lake build` checks every proof, the `#lean_free_at_runtime` checks, and the
+suite module's compile-time pins: the wire forms (`rfl`), the derived
+`LawfulCodec` instances of its recursive, nested and mutual types (`Tree`,
+`Rose`, `Expr`/`Stmt`, and others), `uniqueNamesSpec`, and the handler's
+refusals (`#guard_msgs`: `Option (Option β)`, unsupported recursive shapes,
+two fields on one member name).
+
+`jsontest` runs the **compiled** code on concrete documents: the round trip
+of every derived type through text (one type exercising every field shape at
+once; `UInt64` max, `Int64` min, a negative `Decimal`, string escapes); the
+exact printed text, matching Lean's `ToJson` form; every refusal with its
+exact JSON Pointer (a repeat at the root, in a nested object, in a
+constructor payload and deep inside a `JsonValue`; a missing member; a
+fraction; a negative `Nat`; `UInt8` out of range three levels down; wrong
+kind; unknown tag; a two-member tagged object; a bare tag for a constructor
+with fields; pair arity; `UInt64` as a number and beyond its range; a list
+element); RFC 6901 escaping; and the recursive types' round trips, exact
+text, located refusals and the depth boundary.
+
+`tool/mutations.sh` (driven by formality-core's `tool/mutation-driver.sh`)
+applies plausible wrong implementations one at a time (the default decoder
+reading first-wins, a `none` written as `null`, an integer truncating a
+fraction, a recursive list written in reverse, and twenty more) and checks
+that each breaks the build at the theorem that states the rule. It rebuilds
+the package once per mutant.
+
+## Depending on it
+
+`formality-json` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.1.0`
+(Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
+
+```toml
+[[require]]
+name = "formality-json"
+git = "https://github.com/kmrasmussen/formality"
+rev = "v0.1.0"
+subDir = "formality-json"
+```
+
+or in a `lakefile.lean`:
+
+```lean
+require «formality-json» from git "https://github.com/kmrasmussen/formality" @ "v0.1.0" / "formality-json"
+```
+
+It requires `formality-parse`, `formality-rfc8259`, `formality-rfc6901`, `formality-core`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same
+tag: each is a clone of its own, and Lake takes a package's siblings from
+whichever clone it resolves first, so two tags would mix two releases.
+
+Licence: Apache-2.0 (`LICENSE`, `NOTICE`).

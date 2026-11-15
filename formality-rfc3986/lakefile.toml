@@ -1,0 +1,35 @@
+name = "formality-rfc3986"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 3986 URIs as typed values: Appendix A's grammar as data, a parser proved to accept exactly it, resolution"
+# formality-rfc3986 — RFC 3986, Uniform Resource Identifier (URI): Generic
+# Syntax. The grammar of Appendix A as data (one source), typed URI values
+# parsed once, percent-encoding (§2.1), reference resolution (§5.2) and
+# recomposition (§5.3), syntax-based normalization (§6.2.2) — proved.
+# NOTES.md is the account; formality-standards/RFC3986-MATRIX.md is the
+# requirement-by-requirement evidence.
+#
+# THE LIBRARY IMPORTS NOTHING BUT LEAN CORE (Kasper, 2026-10-23: the
+# standards ladder's rungs are standalone verified libraries). The one
+# `require` below is for the TEST SUITE only — `Check` and `Formality.Spec`;
+# no `Rfc3986` module imports it.
+defaultTargets = ["Rfc3986", "rfc3986test"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[lean_lib]]
+name = "Rfc3986"
+
+# Root named after the package, not `Test`: on a shared LEAN_PATH one
+# package's `Test` shadows another's.
+[[lean_exe]]
+name = "rfc3986test"
+root = "Rfc3986Test"
+srcDir = "test"

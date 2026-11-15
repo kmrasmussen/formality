@@ -1,0 +1,79 @@
+name = "formality-json"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Typed JSON codecs over formality-rfc8259's JSON value, with derived codecs whose round trip is a theorem"
+# formality-json — typed codecs over the stack's own JSON value
+# (`Rfc8259.JsonValue`, formality-rfc8259): `Json.Encode` / `Json.Decode`,
+# their laws (`Json.LawfulCodec`: decode ∘ encode = ok), the base instances, a
+# META-ONLY `deriving Encode, Decode, LawfulCodec` handler, and a transitional
+# bridge to `Lean.ToJson` / `Lean.FromJson`. NOTES.md is the account.
+# FP-bfnd30ya, under goal FP-vpemghft ("JSON without `import Lean`");
+# Kasper's decision FP-1y3bafv6 (2026-11-12) put the value, parser and printer
+# in formality-parse and the codecs, deriving and bridge here.
+#
+# THE RUN-TIME LIBRARY IMPORTS formality-parse AND LEAN CORE, NOTHING ELSE,
+# and no `Lean*` module at run time: every run-time module carries
+# `#lean_free_at_runtime` (formality-core's `LeanFree`, a compile-time check).
+# The deriving handler's `Lean.Elab` imports are `meta`. The one module that
+# imports `Lean.Data.Json` at run time is the bridge, `Json.LeanBridge`, which
+# is not a root of `Json` and which no run-time module imports.
+defaultTargets = ["Json", "jsontest", "LeanPrettyLayoutDiff", "JsonDeriveClient"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+[[require]]
+name = "formality-rfc8259"
+path = "../formality-rfc8259"
+
+[[require]]
+name = "formality-rfc6901"
+path = "../formality-rfc6901"
+
+# `LeanFree` (`#lean_free_at_runtime`, meta-imported) and, for the suite,
+# `Check` and `Formality.Spec`.
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[lean_lib]]
+name = "Json"
+# `Json` is the run-time library and the handler; `Json.All` adds the
+# grammar refinement (a legacy module: formality-rfc8259's grammar
+# development is not yet a `module`, NOTES.md) and the Lean bridge.
+roots = ["Json", "Json.All"]
+
+# The suite, and the slim witness: its root imports `Json` (derived codecs at
+# run time) and `Check`, nothing that reaches a `Lean*` module at run time, so
+# its emitted C calls `lean_initialize_runtime_module()` and never
+# `lean_initialize()`. Declared slim in formality-lake's `BuildGraph/Tree.lean`
+# row, so the gate's SlimCheck keeps it so. Root named after the package, not
+# `Test`: on a shared LEAN_PATH one package's `Test` shadows another's.
+[[lean_exe]]
+name = "jsontest"
+root = "JsonTest"
+srcDir = "test"
+
+# `Json.LeanPrettyLayout.render` against `Lean.Json.pretty`, run at build time
+# (moved from formality-migrate's `JsonFileLean`, FP-zbdz2qe8): recorded files
+# (fpm's issue store, the migration records) must keep their bytes, and
+# `Std.Format.pretty` is `partial`, so this is a differential, not a theorem.
+# A default target imported by nothing: `Lean.Data.Json` lives here only, and
+# no executable links it.
+[[lean_lib]]
+name = "LeanPrettyLayoutDiff"
+srcDir = "test"
+
+# A client of the package, built with it (FP-3xbcfa5m): derives the codecs
+# from a module that imports `Json` WITHOUT `import all`, so an exposure the
+# derive handler's generated proofs need cannot go missing unnoticed (the
+# suite imports every module with `import all` and would not notice).
+[[lean_lib]]
+name = "JsonDeriveClient"
+srcDir = "test"
