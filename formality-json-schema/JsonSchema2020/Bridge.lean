@@ -10,9 +10,9 @@ formality-rfc8259's `JsonValue`; README.md, "Provenance and licence", lists ever
 module
 
 public import JsonSchema2020.Soundness
--- `import all` (FP-y3fs7909): the package's own proofs reason about the
--- validator's body, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: the package's own proofs reason about the
+-- validator's body, which no other package sees (README.md, "What is
+-- exposed, and why").
 import all JsonSchema2020.Validate
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
@@ -24,9 +24,9 @@ public section
 /-!
 # The bridge: an object validates when its members do
 
-`validateJson_obj_object` is the fork's `validateJson_mkObj_objectSchema`. The
-fork's version went through `Lean.Json.mkObj`, a `TreeMap` built by
-`insertMany`, so it needed seven private lemmas about the tree's internals
+`validateJson_obj_object` is the fork's `JsonSchema.validateJson_mkObj_objectSchema`.
+The fork's version went through `Lean.Json.mkObj`, a `TreeMap` built by
+`Std.TreeMap.insertMany`, so it needed seven private lemmas about the tree's internals
 (and named an internal Std API that "may break across Lean/Std updates"). An
 object here is its member list, so the lemma is about the list.
 
@@ -225,8 +225,8 @@ theorem appendNamed {p₁ p₂ : List (String × Schema)} {r₁ r₂ : List Stri
     Fits (p₁ ++ p₂) (r₁ ++ r₂) (m₁ ++ m₂) :=
   append h₁ h₂ (by subst e₁ e₂; exact hd)
 
-/-- **A tagged value** — `{"tag": v}`, a constructor with a payload in Lean's
-`ToJson` form — validates against the one-property object requiring `tag`
+/-- **A tagged value** — `{"tag": v}`, a constructor with a payload in
+`Lean.ToJson`'s form — validates against the one-property object requiring `tag`
 when its payload validates. -/
 theorem tagged (tag : String) (s : Schema) (v : JsonValue) (h : validateJson s v = .ok ()) :
     validateJson (Schema.object [(tag, s)] [tag]) (.obj [(tag, v)]) = .ok () :=

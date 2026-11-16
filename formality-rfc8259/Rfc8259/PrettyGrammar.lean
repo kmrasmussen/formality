@@ -13,8 +13,8 @@ it; `Rfc8259/PrettyRoundTrip.lean` proves that whatever it writes reads back.
 Neither pins the *bytes*: the read-back holds of any layout that puts
 whitespace only where RFC 8259 §2 allows it, and the equality would hold of
 two printers changed together. The examples here are those bytes — the layout
-every Ndugueo document (`/openapi.json`, committed API surfaces, skilltree's
-`web/openapi.json`) is served and committed in — evaluated by the kernel.
+a web framework's documents (a served `/openapi.json`, committed API
+surfaces) are served and committed in — evaluated by the kernel.
 
 A plain file, as `ValueGrammar.lean` is: `kernel_decide` (formality-core)
 imports the elaborator at run time.

@@ -4,8 +4,8 @@
 module
 
 public import JsonSchema2020.Read
--- `import all` (FP-y3fs7909): the round trip reasons about the emitter's and
--- the reader's bodies, which no other package sees (NOTES.md, "What is
+-- `import all`: the round trip reasons about the emitter's and
+-- the reader's bodies, which no other package sees (README.md, "What is
 -- exposed, and why").
 import all JsonSchema2020.Keywords
 import all JsonSchema2020.Vocabulary
@@ -24,20 +24,20 @@ public section
 * **Refusal of unknown keywords, everywhere** — `ofValueWith_refuses_unknown`:
   a document holding, at any schema position (`DocReaches`), an object member
   whose name is no `Keyword` is refused. The `Formality.Spec` giving it teeth
-  (`jsonschematest`, `unknownKeywordSpec`) has as its counter the reader 2020-12
+  (`JsonSchemaTest.unknownKeywordSpec`) has as its counter the reader 2020-12
   itself recommends — unknown keywords ignored.
 * **Refusal of foreign dialects** — `ofValueWith_refuses_dialect`: a `$schema`
-  string other than 2020-12's is refused with `unsupportedDialect`, naming it.
+  string other than 2020-12's is refused with `SchemaError.Reason.unsupportedDialect`, naming it.
 * **Only local references** — `refDefinition_local`: a `$ref` the reader
   follows is a fragment whose RFC 6901 pointer is `/$defs/<name>`;
   `refDefinition_remote`: one that is not a fragment is refused as remote;
   `refDefinition_refTarget`: what the emitter writes for any name reads back
   as that name.
 * **The round trip** — `ofValueWith_toValue`: `ofValueWith b (toValue s) = .ok s`
-  for every schema `s` that is `canonical` within `b.maxDepth` levels: the
+  for every schema `s` that is `canonical` within `Bounds.maxDepth b` levels: the
   schemas the reader can produce at all (a `Json.Schema` value can hold
   forms no 2020-12 document means, such as a `string` with an `anyOf`, which
-  the validator ignores); every derived schema is one (`jsonschematest`).
+  the validator ignores); every derived schema is one (checked by `lake exe jsonschematest`).
 -/
 
 namespace Json.Schema
@@ -469,7 +469,7 @@ private theorem child_rootless {ms : List (String × JsonValue)} {c : JsonValue}
 
 /-- **`ofValueWith` refuses an unknown keyword at any schema position of the
 document** — its root schema, every subschema, every definition in `$defs`
-(referenced or not). The guardrail of `Read`'s docstring: a keyword the
+(referenced or not). The guardrail of `JsonSchema2020.Read`'s docstring: a keyword the
 validator does not implement is never ignored. -/
 theorem ofValueWith_refuses_unknown (b : Bounds) {doc : JsonValue}
     {ms : List (String × JsonValue)} (hr : DocReaches doc (.obj ms)) {k : String} {x : JsonValue}
@@ -529,7 +529,7 @@ theorem ofValueWith_refuses_unknown (b : Bounds) {doc : JsonValue}
 /-! ## The dialect -/
 
 /-- **A `$schema` naming another dialect is refused, as such**: whatever else
-the document holds, `ofValueWith` answers `unsupportedDialect`, naming a
+the document holds, `ofValueWith` answers `SchemaError.Reason.unsupportedDialect`, naming a
 `$schema` value of the document that is not 2020-12's (MCP: "an appropriate
 error indicating the dialect is not supported"). -/
 theorem ofValueWith_refuses_dialect (b : Bounds) {ms : List (String × JsonValue)} {u : String}
@@ -624,7 +624,7 @@ theorem refDefinition_refTarget (name : String) : refDefinition (.str (refTarget
 specification — `read_toValueCore` and `ofValueWith_toValue` are stated
 through `canonical`, so its body is its meaning, and a client discharges it
 by `decide` on its own schema. The lemmas between here and the round trip
-are its steps, private (FP-y3fs7909). -/
+are its steps, private. -/
 
 /-- No keyword that constrains one type, no `enum`: what an `any`, `anyOf` or
 `oneOf` node must be for the reader to produce it. -/
@@ -643,15 +643,15 @@ it, or because it means the same as another value:
 * a name twice in `properties` or `required` (refused on reading);
 * `enum` on a kind other than `string` (the validator consults it only there);
 * an empty `prefixItems`, `anyOf` or `oneOf` (not a 2020-12 schema:
-  `schemaArray` has `minItems: 1`);
+  `#/$defs/schemaArray` has `minItems: 1`);
 * an `anyOf`, a `oneOf` or a type-specific keyword beside a kind they are not
   read with (the validator ignores them there; the reader refuses the
   combination). -/
 @[expose] def nodeCanonical (s : Schema) : Bool :=
   s.refName.isNone &&
   (s.properties.isSome || !s.additionalProperties) &&
-  (s.properties.all fun ps => (Parse.firstRepeated (ps.map (·.1))).isNone) &&
-  (Parse.firstRepeated s.required).isNone &&
+  (s.properties.all fun ps => decide (ps.map (·.1)).Nodup) &&
+  decide s.required.Nodup &&
   (s.enum.isNone || s.kind == .string) &&
   (s.prefixItems.all (!·.isEmpty)) && (s.anyOf.all (!·.isEmpty)) &&
   (s.oneOf.all (!·.isEmpty)) &&
@@ -790,14 +790,13 @@ private theorem strings_map (k : Keyword) (l : List String) : strings k (l.map .
   | nil => rfl
   | cons x xs ih => simp only [List.map_cons, strings, ih]; rfl
 
-private theorem readRequired_emit (r : List String) (hr : (Parse.firstRepeated r).isNone = true) :
+private theorem readRequired_emit (r : List String) (hr : r.Nodup) :
     readRequired (if r.isEmpty then none else some (.arr (r.map .str))) = .ok r := by
   cases r with
   | nil => rfl
   | cons x xs =>
     simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false, readRequired, strings_map]
-    simp only [Option.isNone_iff_eq_none] at hr
-    simp only [bind, Except.bind, hr]
+    simp only [bind, Except.bind, (Parse.firstRepeated_eq_none_iff _).mpr hr]
 
 private theorem readTypes_emit (k : Kind) :
     readTypes (k.typeName?.map .str) = .ok (k.typeName?.map fun _ => [k]) := by
@@ -860,7 +859,7 @@ private theorem assemble_emit (s : Schema) (hc : s.nodeCanonical = true) :
   unfold assemble
   simp only [get_emitMap, keywordValue, written, Option.map_map, Function.comp_def,
     optString_map, optNumber_map, optCount_map, readTypes_emit, readEnum_emit,
-    readRequired_emit _ hreq, optBool_map, bind, Except.bind]
+    readRequired_emit _ (of_decide_eq_true hreq), optBool_map, bind, Except.bind]
   simp only [written] at hcons
   rw [objectWorld_emit s hworld]
   cases s with
@@ -969,7 +968,8 @@ private theorem readChildren_emit (s : Schema) (r : JsonValue → ReadM Schema)
     | none => rfl
     | some ps =>
       rw [hps] at hprops
-      simp only [Option.all_some, Option.isNone_iff_eq_none] at hprops
+      simp only [Option.all_some, decide_eq_true_eq] at hprops
+      replace hprops := (Parse.firstRepeated_eq_none_iff _).mpr hprops
       simp only [Option.map_some, readProperties, List.map_map]
       have : ((fun x : String × JsonValue => x.1) ∘ fun p : String × Schema => (p.1, toValueCore p.2))
           = fun p => p.1 := rfl

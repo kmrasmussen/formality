@@ -5,41 +5,36 @@ module
 
 public import Check.Outcome
 public import Check.Scratch
--- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk
--- (FP-vqdaxvrk), not by `#lean_free_at_runtime` here. That guard's
--- `meta import LeanFree` would put `Lean` in the closure of every legacy
--- (non-`module`) importer, which holds its imports at every phase, so
--- that importer's initializer would call `lean_initialize()`
--- (formality-core/NOTES.md, "A legacy root is never slim").
+-- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk,
+-- not by `#lean_free_at_runtime` here. That guard's `meta import LeanFree`
+-- would put `Lean` in the closure of every legacy (non-`module`) importer,
+-- which holds its imports at every phase, so that importer's initializer
+-- would call `lean_initialize()`: a legacy root is never slim.
 
 /-!
 # `Check` — the shared test harness
 
-Nine packages in this tree independently wrote the same thing: a `lake exe`
-that counts passes and failures and exits non-zero. This is that thing, once.
+A test suite here is a `lake exe` that counts passes and failures and exits
+non-zero on a failure. Every package of the project once wrote its own; this
+is that thing, once. A test harness is an ordinary Lean library used by
+ordinary test modules: a package requires formality-core and imports `Check`.
 
-Unlike `Nix.lean` (which cannot be a library — see its header for why a
-lakefile can never import a required package), a *test* harness is an ordinary
-Lean library used by ordinary test modules, so `require formality-core from
-"../formality-core"` works normally and no copying is involved. (It lived in
-`formality-lake`, the gate, until FP-xqkrtx0d; see `formality-core/NOTES.md`.)
+## What it is built from
 
-## What was kept from the existing nine
+Two of the harnesses it replaced were genuinely good and had different
+strengths; this is the union, not a lowest common denominator.
 
-Two of them are genuinely good and had different strengths; this is the union,
-not a lowest common denominator.
-
-* **`formality-parse/test/Harness.lean`** contributed `selfCheck` — a negative
-  control that runs deliberately-failing assertions and confirms the harness
-  *noticed*. It also contributed `checkRejectedAt`, which exists because of a
-  real defect it names: `WebTest.lean:97` in the Ndugueo tree asserted "CR/LF in
-  a cookie is rejected" with an input that was actually rejected for containing
-  a space. The test passed for the wrong reason and would have kept passing with
-  the CRLF check deleted. Asserting *rejection* is not enough; assert **why**.
-* **`formality-git/test/Harness.lean`** contributed the `quietRef` trick (the
-  negative control's deliberate failures must not print, or the log teaches
-  readers to ignore FAIL lines) and `checkBytes` with truncated hex diffing (a
-  differing 4 MiB blob must not print 8 MiB of hex).
+* `selfCheck` — a negative control that runs deliberately-failing assertions
+  and confirms the harness *noticed*.
+* `checkRejectedAt`, which exists because of a real defect: a web framework's
+  test asserted "CR/LF in a cookie is rejected" with an input that was
+  actually rejected for containing a space. The test passed for the wrong
+  reason and would have kept passing with the CRLF check deleted. Asserting
+  *rejection* is not enough; assert **why**.
+* The `quietRef` trick (the negative control's deliberate failures must not
+  print, or the log teaches readers to ignore FAIL lines), and `checkBytes`
+  with truncated hex diffing (a differing 4 MiB blob must not print 8 MiB of
+  hex).
 
 Failure messages are collected as strings rather than only counted, because a
 count tells you a suite is broken and a message tells you where.

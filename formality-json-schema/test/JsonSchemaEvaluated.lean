@@ -1,19 +1,17 @@
 -- SPDX-FileCopyrightText: 2026 The Formality Project authors
 -- SPDX-License-Identifier: Apache-2.0
 
-module
-
 import JsonSchema2020
 import Spec
--- `import all` (FP-y3fs7909): these facts are the kernel EVALUATING the reader
--- on closed documents — leaf examples nothing cites — so they need its body,
--- which no client sees (NOTES.md, "What is exposed, and why"). Kept apart from
--- `JsonSchemaTest`, whose derived instances must see only what a client sees.
-import all JsonSchema2020.Vocabulary
-import all JsonSchema2020.Read
-meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
-#lean_free_at_runtime
+-- PLAIN, not a `module`: these facts are the kernel EVALUATING the reader on
+-- closed documents — leaf examples nothing cites — so they need its body and
+-- the bodies it runs on, formality-parse's repeat detector among them, which no
+-- client sees (README.md, "What is exposed, and why"). A plain file imports
+-- every body; no module may import it, so it is a library of its own, built by
+-- default, and `JsonSchemaTest` — whose derived instances must see only what a
+-- client sees — does not import it. Nothing here runs: the run-time witness
+-- (`#lean_free_at_runtime`) is `JsonSchemaTest`'s.
 
 /-!
 # The reader, evaluated by the kernel

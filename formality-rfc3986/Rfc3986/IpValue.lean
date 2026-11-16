@@ -4,7 +4,7 @@
 module
 
 public import Rfc3986.Dereference
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Dereference
 
 /-!
@@ -15,11 +15,11 @@ import all Rfc3986.Dereference
 `ipv6Value` (those, read in base 2¹⁶). Its docstring calls them "32-bit" and
 "128-bit". Until 2026-11-15 nothing proved either word; a three-spelling
 example and one test vector stood for the claim that distinct addresses get
-distinct numbers. The mutation experiment of FP-esz6zspk found what that cost:
+distinct numbers. A mutation scan of the package found what that cost:
 `h16 = 1*5HEXDIG` (one digit too many) survived every theorem and test, and
 with it a five-digit group became a "word" ≥ 2¹⁶ — which `ipv6Value` then
 carries into the neighbouring word, so two different addresses could compare
-equal (FP-a17z60qq). The `::`-expansion count (`8 - …`) could be changed six
+equal. The `::`-expansion count (`8 - …`) could be changed six
 ways, and `cutDouble` emptied, killed only by the vector `[2001:db8::7]`.
 
 ## What is proved, for every string of the grammar
@@ -46,7 +46,8 @@ right *shape* (eight, 16-bit, injective into the value); that, say, `1::2`
 means `1:0:0:0:0:0:0:2` is still shown by kernel examples
 (`Dereference.ipv6_loopback_spellings`, `Dereference.ip_values`) and the
 suite's vectors, not by a theorem. Stating it needs an independent reading of
-RFC 4291 §2.2 to compare against — see NOTES.md.
+RFC 4291 §2.2 to compare against (the eight words as data, and a printer
+from them — an RFC 5952 canonical printer would be that reading).
 -/
 
 public section

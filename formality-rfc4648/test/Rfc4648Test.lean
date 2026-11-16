@@ -4,7 +4,7 @@
 module
 
 import Rfc4648
--- `import all` (FP-npwac33f): both `Spec`s' `rejects` are the kernel
+-- `import all`: both `Spec`s' `rejects` are the kernel
 -- EVALUATING the codec on closed data, and the codec's bodies are not exposed
 -- (exposure means interface). This package's own suite sees its own bodies.
 import all Rfc4648.Digits
@@ -28,8 +28,8 @@ which live here because the library imports nothing but Lean core.
   MIME does and as `predictable-machines/lean4-base64` does (considered and
   declined on 2026-10-23 for this reason, among others).
 * `basicSpec` — "the encoder's output decodes as §4 base64". Counter:
-  base64url without padding — exactly what `Oauth.basicAuthHeader` sent as
-  `"client_secret_basic"` credentials until 2026-09-27.
+  base64url without padding — exactly what an OAuth client once sent as its
+  client_secret_basic credentials.
 -/
 
 open Rfc4648 Check

@@ -23,7 +23,7 @@ Behavioural coverage for the JSON parser and printers, complementing the
 `#guard` vectors compiled into the modules and the kernel-checked vectors
 (`Rfc8259/KernelChecked.lean`): these can report *why* a case failed and
 assert the rejection *position*. Moved from formality-parse's `parsetest`
-with the package (slice S1 of the parse split, FP-q4qxw1zn), unchanged.
+when RFC 8259 became its own package, unchanged.
 
 The corpus-driven conformance run is `lake exe conformance`, because
 JSONTestSuite is a separate repository and is deliberately not vendored here.

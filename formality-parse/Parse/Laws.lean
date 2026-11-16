@@ -19,7 +19,7 @@ combinator **computes**: for every combinator in `Parse.Core`, the result of
 the specification a client proves against, so that no client needs to unfold
 `manyAux`, `bytesAux`, `takeWhileAux` or `parseComplete` — and, once the clients
 have migrated, so that those bodies can stop being exported at all
-(`NOTES.md`, "What is exposed, and why").
+(`Parse.Core`'s header, "What is exposed").
 
 ## The vocabulary: the remaining input as a list
 
@@ -72,7 +72,7 @@ has a constructor for exactly that (`stall`), so the characterisation holds for
 *every* parser; `ManyRun.stops` shows it cannot fire for a parser that
 `Advances`, which is every parser built from this library
 (`Advances.of_consuming`). The same gap — `Preserves` is not enforced by the
-type (NOTES.md, honest wall 3) — shows in `parseComplete`, whose law is stated
+type (README.md, "The honest wall") — shows in `parseComplete`, whose law is stated
 with `r.pos = b.size` (what it checks) and, for a parser that keeps its input,
 with `r.rest = []` (what it means).
 -/

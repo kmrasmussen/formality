@@ -7,16 +7,15 @@ import Check
 /-!
 # `slimjson` — the Lean-free JSON value, in an executable that links no libLean
 
-FP-3zqf1b9n criterion (a), as something that runs. This root imports
-`Rfc8259.ValueFastEq` and formality-core's `Check` (the gate's
-report channel, itself Lean-free) and nothing else — `ValueFastEq` so that
-`JsonValue.parse` compiles to the fast parser (`@[csimp] parse_eq_fast`,
-FP-5b0sbx72) — so its run-time closure is `ValueFastEq`, `ValueFast`,
+The claim that a JSON consumer need not link libLean, as something that
+runs. This root imports `Rfc8259.ValueFastEq` and formality-core's `Check`
+(the suites' report channel, itself Lean-free) and nothing else —
+`ValueFastEq` so that `JsonValue.parse` compiles to the fast parser
+(`@[csimp] parse_eq_fast`) — so its run-time closure is `ValueFastEq`, `ValueFast`,
 `Value`, `Lexical`, `Parse.Theory`, `Parse.Core`, `Parse.Distinct`, `Check`
 and `Init`: no `Lean*` module. Its emitted C therefore calls
 `lean_initialize_runtime_module()`, not
-`lean_initialize()`, and the link drops libLean (NOTES.md, "A Lean-free JSON
-value", for the measurement with the study's `survey.py`).
+`lean_initialize()`, and the link drops libLean.
 
 It also checks, at run time, the facts the theorems state: a document parses
 to the expected `JsonValue` (members in order, a repeat kept, exact
@@ -65,6 +64,6 @@ def main : IO UInt32 := do
     (match JsonValue.parse (String.ofList (List.replicate 10000 '[')) with
      | .ok _ => false | .error _ => true)
   let r ← t.get
-  -- Reported on the gate's Check channel (formality-core's `Check`, itself
-  -- Lean-free at run time), since `slimjson` is a gate suite (FP-8666cwt3).
+  -- Reported through formality-core's `Check` (itself Lean-free at run time),
+  -- like every suite in this package.
   Check.reportCounts "slimjson" r.passed r.failed.size r.failed

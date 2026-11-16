@@ -4,9 +4,9 @@
 module
 
 public import Cose.Registry
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Cose.Rfc9052.Key
 
 /-!
@@ -40,8 +40,8 @@ The key WebAuthn's ES256 credentials carry (WebAuthn L3 §6.5.1.1):
   CTAP2's key order is bytewise order — `Rfc8949.Ctap2.ctap2Lt_eq_lexLt`).
 
 **Unknown labels are refused** (`Error.unknownLabel`), as the declared
-strengthening `cose-unknown-labels` (NOTES.md). RFC 9052 §7's grammar has
-`* label => values`, and COSE has *no criticality mechanism for keys* (`crit`
+strengthening `cose-unknown-labels` (README.md, "Declared strengthenings").
+RFC 9052 §7's grammar has `* label => values`, and COSE has *no criticality mechanism for keys* (`crit`
 is a header parameter, §3.1, and §3 says the header buckets are "available
 for use in all of the structures except for keys"). So a label a reader does
 not understand may change the key's meaning — a future key-type parameter
@@ -54,7 +54,7 @@ here: Table 4's `kty`, `kid`, `alg`, `key_ops`, `Base IV` and Table 19's
 reader that stores what it is given would store it.
 
 **Not here, deliberately.** Whether `(x, y)` is a point on P-256 is an
-elliptic-curve computation: rung 3 (ES256 in `formality-crypto`, through
+elliptic-curve computation, for the ES256 layer above this package (through
 OpenSSL's point decoding — never hand-rolled). `ofValue` proves the bytes
 have the shape SEC1 requires and nothing about the point. A compressed `y`
 (a CBOR boolean, §7.1.1's sign bit) is refused (`compressedPoint`): decompressing

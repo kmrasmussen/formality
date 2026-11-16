@@ -24,7 +24,8 @@ accepted `[1,]`, `[1 2]` and `{"a":1,}` (each checked by `decide +kernel`
 before deletion), which `parse` rejects (`trailing_comma_array_rejected`
 below). The decide facts were true of a parser nobody ran. The stand-ins and
 `Parse.Kernel` are deleted; the facts are restated here on the real code
-(FP-s0a0wmxf, the model-vs-real audit).
+(an audit of theorems stated about stand-ins rather than the code that
+runs).
 
 ## Why the real parser reduces
 
@@ -194,8 +195,9 @@ theorem roundTrip_num_frac :
   decide +kernel
 
 /-- The precision case. `printNumber ⟨1, 3⟩` is `"0.001"`, and no `Float`
-appears anywhere in that path — `Float.toString 1e-300` returns `"0.000000"` on
-this machine, so a Float-mediated printer would lose this value entirely. -/
+appears anywhere in that path — Lean's `Float.toString` prints six digits after
+the point (`1e-300` is `"0.000000"`, Lean 4.35), so a Float-mediated printer
+would lose this value entirely. -/
 theorem roundTrip_num_small :
     (number.parseComplete (printNumber ⟨1, 3⟩).toUTF8).toOption = some ⟨1, 3⟩ := by
   decide +kernel

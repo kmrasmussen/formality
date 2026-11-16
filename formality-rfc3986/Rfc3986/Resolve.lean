@@ -5,7 +5,7 @@ module
 
 public import Rfc3986.Path
 public import Rfc3986.Reference
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Reference
 import all Rfc3986.Path
 
@@ -49,15 +49,14 @@ namespace Rfc3986
 
 /-! ## §5.2.4 Remove Dot Segments
 
-**Exposed: an RFC procedure, its reference implementation** (FP-3xbcfa5m).
+**Exposed: an RFC procedure, its reference implementation.**
 §5.2.4 is pseudo-code; `rdsLoop` is its step 2 rule for rule (A–E), and
 `removeDotSegments` its initialisation. There is no faster version to hide.
 They are exposed because clients evaluate path normalization in the kernel:
-`ndugueo-project`'s `Ndugueo.PathNorm` (`Ndugueo.dispatchPath_examples`,
-`Ndugueo.pathNonNormal_examples`, `Ndugueo.dispatchPathSpec`) and
-`formality-oauth`'s `Oauth.Rfc.Rfc9449.Specs` (the `"htu"` comparison
-through `Normalize.normPath`). Measured by hiding them and rebuilding the
-dependents.
+a server dispatching on the normalized path (its examples, and the
+counter-implementation its specification refutes) and DPoP's `"htu"`
+comparison (RFC 9449 §4.3, through `Normalize.normPath`). Measured by hiding
+them and rebuilding the dependents.
 
 Hidden in this file (no client needs their bodies; measured): §5.2.2
 resolution — `merge`, `Components.resolve`, `AbsoluteUri.resolve?`,
@@ -634,9 +633,9 @@ theorem removeDotSegments_idem (p : List Char) :
 
 `dotStart`, `noDotsFrom`, `noDots` are `@[expose]`d as the decisions of the
 specifications above (`dotStart_iff`, `noDots_iff`), which a client evaluates
-on a closed path: `ndugueo-project`'s `Ndugueo.PathNorm`
-(`Ndugueo.mcp_encoded_no_dotSegment`, `Ndugueo.pathNonNormal_examples`)
-reaches them through `Normalize.hasDotSegment` by `by kernel_decide`. -/
+on a closed path: a server refusing request paths that hold an encoded
+dot-segment reaches them through `Normalize.hasDotSegment`
+`by kernel_decide`. -/
 
 /-- The buffer begins with a dot-segment: decides `DotStart`. -/
 @[expose] def dotStart : List Char → Bool

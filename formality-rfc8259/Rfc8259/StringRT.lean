@@ -38,8 +38,9 @@ public import Rfc8259.Lexical
 import Parse.Bytes.Utf8
 public import Parse.RoundTrip
 import Parse.Laws
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 
 public section

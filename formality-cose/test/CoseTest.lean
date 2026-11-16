@@ -4,10 +4,10 @@
 module
 
 import Cose
--- `import all` (FP-ptjentba): the `Spec`s' `rejects` and the refusal
+-- `import all`: the `Spec`s' `rejects` and the refusal
 -- checks are the kernel evaluating the package's own readers on closed
 -- values, which needs their bodies; the owner's suite sees them, no client
--- does (NOTES.md, "What is exposed, and why").
+-- does (a client sees a body only where it is interface).
 import all Cose.Rfc9053.Ec2
 import all Cose.Use
 import Spec
@@ -74,7 +74,7 @@ def dropUnknown : Value → Value
   | .map kvs => .map (kvs.filter fun kv => (labelOf kv).all known)
   | v => v
 
-/-- RFC 9052 §7 / NOTES.md `cose-unknown-labels`: an unknown label is refused. -/
+/-- RFC 9052 §7 / the declared strengthening `cose-unknown-labels`: an unknown label is refused. -/
 def unknownSpec : Formality.Spec (Value → Bool) where
   prop f := ∀ kvs kv l, kv ∈ kvs → labelOf kv = some l → known l = false → f (.map kvs) = false
   impl := accepts

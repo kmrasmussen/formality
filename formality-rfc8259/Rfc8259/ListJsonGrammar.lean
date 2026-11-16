@@ -405,7 +405,7 @@ theorem parse_string {t : Text} {cs : List Char} (h : StringDenotes t cs) (d : N
 
 `kernel_decide` (formality-core), not `decide +kernel`: a false instance here
 is a compile error that costs only what the kernel spent, never the unbounded
-elaborator-side diagnosis that once OOM-killed the coordinator. -/
+elaborator-side diagnosis that once exhausted a build machine's memory. -/
 
 /-- The names of a parse's top-level object, in document order. -/
 def namesOf (s : String) : Option (List String) :=
@@ -498,7 +498,7 @@ def keepsRepeatsSpec : Formality.Spec (String → Except Parse.Error ListJson) w
   rejects := by kernel_decide
 
 
-/-- **The read-back policy** (FP-ed7jsfqn): a reader of printed documents
+/-- **The read-back policy**: a reader of printed documents
 returns, for every printed number-free value, exactly that value — what
 `ListJson.parse_print_numFree` proves of `parse`, and what a JOSE producer
 needs to know its header reads back. The counter is the collapsing reader:

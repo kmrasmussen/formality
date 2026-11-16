@@ -15,9 +15,9 @@ public import JsonSchema2020.Bridge
 public import Json.Codec
 -- `JsonValue.Bounded d`'s codec (`Encode`, `Decode`), for its instances below.
 public import Json.Depth
--- `import all` (FP-y3fs7909): the base instances' proofs reason about the
--- validator's body, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: the base instances' proofs reason about the
+-- validator's body, which no other package sees (README.md, "What is
+-- exposed, and why").
 import all JsonSchema2020.Validate
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
@@ -34,7 +34,7 @@ public section
   against that schema**: `validate (schemaOf α) (encode a) = .ok ()`. What a
   server publishes for a response is then a true statement about every
   response it can send. (The other direction — the schema admits only what the
-  decoder reads — is not stated; NOTES.md, the honest wall.)
+  decoder reads — is not stated; README.md, "The honest wall".)
 
 ## The member level: what `required` means
 
@@ -49,10 +49,11 @@ syntactic test of the field's type:
 | `α` (any `HasSchema`) | `schemaOf α` | `true` |
 | `Option α` | `anyOf [schemaOf α, null]` | **`false`** |
 
-This is Ndugueo's correction to the fork — "upstream marks EVERY field
-`required`, `Option` included, so `Option` was unusable for input" — moved
-from a test in the deriving handler (`isOptionType`, a `whnf` of the field
-type) to the instance that also writes the member. `ConformsField.present`
+This is a correction to the fork, which marks EVERY field `required`,
+`Option` included, so that `Option` was unusable for input. It is made by the
+instance that also writes the member, not by a syntactic test of the field's
+type in a deriving handler (a `whnf` of the field type), which is where it
+was first made. `ConformsField.present`
 is the law that keeps them together: a property is `required` only when its
 member codec always writes it.
 
@@ -64,14 +65,14 @@ namespace Json.Schema
 
 universe u v
 
-/-! ### What is exposed here (FP-y3fs7909)
+/-! ### What is exposed here
 
 **A published schema is a value, and every definition that computes one is
 exposed**: `requiredOf` and `integerBetween` by `@[expose]`, and each
 `HasSchema` and `Field` instance as every instance is, by default (an
 `@[expose]` on an instance has no effect, and the module linter says so).
-The schema a type publishes is the interface itself — what Ndugueo writes
-into an OpenAPI document — and a client states facts about it by unfolding:
+The schema a type publishes is the interface itself — what a web framework
+writes into an OpenAPI document — and a client states facts about it by unfolding:
 `(schemaOf Point).required = ["x", "y"]` by `rfl`
 (`JsonSchemaTest.point_required`), `option_not_required`, `nat_minimum`.
 `schemaOf`, `fieldOf` and `requiredOfField` are `abbrev`s, exposed as such.
@@ -177,7 +178,7 @@ theorem validateJson_integer_between {lo hi : Option Int} {i : Int}
   cases lo <;> cases hi <;>
     simp_all [validateRange, decimalLt] <;> omega
 
-/-- **`Nat` publishes `minimum: 0`** (Ndugueo's `natSchema`, kept): `Int`'s
+/-- **`Nat` publishes `minimum: 0`**: `Int`'s
 schema would claim the encoder may write `-1`, and a compatibility checker
 could not tell the two apart. `nat_minimum` pins it.
 Exposed, as every instance is by default — rightly: a published schema is a
@@ -238,7 +239,7 @@ instance : Conforms Int32 :=
 
 /-- `UInt64` and `Int64` are written as strings holding the number (RFC 7493
 §2.2, formality-json), so their schema is `string`. 2020-12's `pattern`
-would say which strings; this subset has no `pattern` (NOTES.md).
+would say which strings; this subset has no `pattern` (README.md, "The dialect").
 Exposed, as every instance is by default — rightly: a published schema is a
 value ("What is exposed here"). -/
 instance : HasSchema UInt64 :=
@@ -276,7 +277,7 @@ instance {α : Type u} [HasSchema α] [Encode α] [Conforms α] : Conforms (Opti
     | some a => validateJson_anyOf_correct _ _ (schemaOf α) (by simp) (Conforms.valid a) none⟩
 
 /-- **An `Option` field is not required**, and its present member is the
-value's encoding — Ndugueo's correction to the fork, as an instance.
+value's encoding — the correction to the fork, as an instance.
 Exposed, as every instance is by default — rightly: a published schema is a
 value ("What is exposed here"). -/
 instance instFieldOption {α : Type u} [HasSchema α] : Field (Option α) :=
@@ -326,18 +327,19 @@ value ("What is exposed here"). -/
 instance : HasSchema Raw := ⟨Schema.any⟩
 instance : Conforms Raw := ⟨fun v => validateJson_any none v.value⟩
 
-/-! ## `JsonValue.Bounded d`: a refinement 2020-12 cannot state (FP-x7z1wxea)
+/-! ## `JsonValue.Bounded d`: a refinement 2020-12 cannot state
 
 `Bounded d` is a JSON value with a proof that it nests at most `d` deep —
-the type an MCP tool result's `structuredContent` will carry, so that a reply
+the type an MCP tool result's `"structuredContent"` will carry, so that a reply
 is printable by construction (formality-rfc8259, `Rfc8259.Bounded`). 2020-12
 has no keyword for nesting depth, so **its schema is `{}`, and the bound
 lives in the type, not in the schema**: the schema over-approximates, by
-exactly the bound. NOTES.md ("`JsonValue.Bounded d`: the schema is `{}`")
-records the choice and the two rejected: an exact schema must unroll the
-bound, which this dialect cannot do for objects (`additionalProperties` is a
-boolean here, not a schema) and which no reader in the stack could read back
-at `d = 509` (the reader's nesting bound is 64).
+exactly the bound. Two alternatives were rejected. An exact schema must
+unroll the bound, which this dialect cannot do for objects
+(`additionalProperties` is a boolean here, not a schema) and which no reader
+in the stack could read back at `d = 509` (the reader's nesting bound is 64).
+An arrays-only unroll is true and tighter than `{}`, but bounds arrays and
+leaves objects open: a partial bound a consumer would misread as the bound.
 
 What is stated, so that "over-approximates by exactly the bound" is a
 theorem and not a comment:

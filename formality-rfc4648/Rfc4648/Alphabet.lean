@@ -20,8 +20,8 @@ definition can be compared with the RFC by eye, character for character:
 | 5, The Base 16 Alphabet | §8 | `base16` |
 
 plus `base16Lower`, Table 5 in lower case: §8 calls Base 16 *"the standard
-case-insensitive hex encoding"*, and the tree's hex consumers (git object
-ids, SHA-256 as coreutils' sha256sum prints it, AWS SigV4) all write lower case. The
+case-insensitive hex encoding"*, and common hex consumers (git object ids,
+SHA-256 as coreutils' sha256sum prints it, AWS SigV4) all write lower case. The
 pad character `=` is in no table.
 
 Everything a codec needs of an alphabet — decoding a character is the inverse
@@ -39,8 +39,9 @@ namespace Rfc4648
 /-- `=`, the pad character (§3.2): the "extra 65th character" of §4, the
 "33rd" of §6. In no alphabet.
 
-`@[expose]`d (FP-cgdv0as7): the RFC's pad character is normative data, and
-dependents decide facts about it (`formality-parse`'s `HttpAuth.Authorization.byteChar_pad`). -/
+`@[expose]`d: the RFC's pad character is normative data, and a dependent
+decides facts about it by evaluation (for instance, that `=` is a character
+of the grammar it embeds an encoding in, such as HTTP's token68 rule, RFC 9110 §11.2). -/
 @[expose] def pad : UInt8 := 61
 
 /-- Character → index in `chars`, `none` for a byte no entry has. Bytes from
@@ -50,10 +51,11 @@ def tableDec (chars : List Char) (b : UInt8) : Option Nat := chars.idxOf? (Char.
 /-- Index → the table's character, as its byte. Meaningful below the table's
 length; `0` beyond it, where no theorem speaks.
 
-`@[expose]`d with `Alphabet.enc` (FP-cgdv0as7): index ↦ character IS the
-RFC's table (Table 1: "Value Encoding"), and a dependent decides facts over
-the 64 values (`formality-parse`, `HttpAuth.Authorization.encChar_token68_all`). Such a client can
-instead cite `Alphabet.enc_mem_chars` and decide over `chars`. -/
+`@[expose]`d with `Alphabet.enc`: index ↦ character IS the RFC's table
+(Table 1: "Value Encoding"), and a dependent decides facts over the 64
+values (for instance, that HTTP's token68 rule, RFC 9110 §11.2, admits every one).
+Such a client can instead cite `Alphabet.enc_mem_chars` and decide over
+`chars`. -/
 @[expose] def tableEnc (chars : List Char) (i : Nat) : UInt8 := ((chars[i]?).getD (Char.ofNat 0)).toNat.toUInt8
 
 /-- Printable US-ASCII, space excluded (`!` … `~`): what §4 calls the
@@ -170,7 +172,7 @@ end Alphabet
 
 /-! ## The five tables
 
-Each table is `@[expose]`d (FP-cgdv0as7): the table IS the RFC's normative
+Each table is `@[expose]`d: the table IS the RFC's normative
 data, not an implementation of it. Public statements compute its `bits`
 (`Rfc4648.base64url_scheme` elaborates `{ … with alphabet := … }`, which
 needs `bits` to reduce), and dependents decide facts over its characters. -/

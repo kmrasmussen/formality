@@ -6,8 +6,8 @@ module
 public import Json.Codec
 -- The `@[csimp]` that makes `JsonValue.parse` compile to the fast parser
 -- (`JsonValue.Fast.parse`, proved equal, error included) must be in scope
--- where `decodeText` is compiled — here (formality-parse NOTES, "The fast
--- parser"). `print` likewise compiles to `Fast.print`.
+-- where `decodeText` is compiled — here (formality-rfc8259's
+-- `Rfc8259.ValueFastEq`). `print` likewise compiles to `Fast.print`.
 public import Rfc8259.ValueFastEq
 public import Rfc8259.ValueRoundTrip
 -- `parse_depth_le_default`: what `decodeText` decodes is at most 512 deep.
@@ -58,9 +58,8 @@ instance : ToString ReadError :=
 than `defaultMaxDepth`.
 
 `@[expose]`d: the composition of formality-rfc8259's printer with `encode`,
-and a client relies on it being that term — `formality-webauthn`'s
-`Webauthn.Store.Core` states `Webauthn.Store.strsColumn_print` through it
-(measured, FP-3xbcfa5m). A composition of public functions is interface.
+and a client relies on it being that term — a credential store states what
+it writes into a text column through it (measured). A composition of public functions is interface.
 `decodeText` is hidden: no client unfolds it (measured). -/
 @[expose] def encodeText {α : Type u} [Encode α] (a : α) : Option String :=
   JsonValue.print (encode a)
@@ -99,7 +98,8 @@ theorem decodeText_ok {α : Type u} [Decode α] {s : String} {a : α}
 value the decoder recursed over came from the parser, which returns nothing
 deeper (formality-rfc8259's `JsonValue.parse_depth_le_default`). This is the
 theorem the decoders' stack safety on untrusted text rests on: they set no
-depth limit of their own (NOTES.md, "Depth"). -/
+depth limit of their own; how deep the derived decoders can recurse before the
+stack runs out is measured, not proved (README.md, "The honest wall"). -/
 theorem decodeText_depth {α : Type u} [Decode α] {s : String} {a : α}
     (h : decodeText s = .ok a) :
     ∃ v, JsonValue.parse s = .ok v ∧ JsonValue.depth v ≤ Rfc8259.defaultMaxDepth ∧

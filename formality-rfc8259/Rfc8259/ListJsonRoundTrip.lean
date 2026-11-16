@@ -5,8 +5,9 @@ module
 
 import Rfc8259.ValueRoundTrip
 public import Rfc8259.ListJson
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.ContainerRT
 import all Rfc8259.Lexical
 import all Rfc8259.ListJson
@@ -24,7 +25,7 @@ public section
 `JsonValue.parse_print` (`ValueRoundTrip.lean`) is the round trip for the
 stack's value: `print j = some out → JsonValue.parse out = .ok j`. A JOSE
 relying party does not read with `JsonValue.parse`, though: it reads with
-`ListJson.parse` (through `Jose.Json.parse`), which also keeps each number's
+`ListJson.parse`, which also keeps each number's
 *spelling*. This file states what that reader returns for a printed document:
 
 * `ListJson.parse_print` — for **every** value: the reader accepts the text,
@@ -47,7 +48,7 @@ its numbers (`exp`, `iat`) by spelling from documents *it did not print*.
 `ofValue` writes `printNumber n` as the spelling, so the day it is proved, the
 statement is `parse_print_numFree` without its hypothesis.
 
-Imports no `Lean*` module (FP-ed7jsfqn, goal FP-vpemghft).
+Imports no `Lean*` module.
 -/
 
 namespace Rfc8259
@@ -179,8 +180,8 @@ theorem parse_print {j : JsonValue} {out : String} (h : JsonValue.print j = some
 returns exactly the value printed** — `ofValue j`, constructor for
 constructor: every member, in order, repeats kept, every string as printed.
 The documents a JOSE producer prints (its protected header, an object of
-strings) are of this kind; `Jose.Jws.headerReadsBack` is this theorem read
-through `Jose.Json.parse`. -/
+strings) are of this kind, so this theorem is what says such a header reads
+back. -/
 theorem parse_print_numFree {j : JsonValue} {out : String} (h : JsonValue.print j = some out)
     (hj : j.numFree = true) : parse out = .ok (ofValue j) := by
   obtain ⟨l, hl, rfl⟩ := parse_print h

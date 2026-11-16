@@ -42,9 +42,9 @@ import all Init.Data.Nat.ToString
 
 -- `rx%` runs only while a file elaborates; what it leaves behind is a `Pat`
 -- literal, which needs `Parse.Text.Regex` at run time and nothing of `Lean`.
--- So the `Lean` imports are `meta` only (FP-vpemghft). Until then they were
--- also plain `public import`s, and `Parse.Text` re-exports this module — so
--- every executable reaching `Parse.Text` linked libLean. Checked by the
+-- So the `Lean` imports are `meta` only. Were they also plain `public
+-- import`s, every executable reaching `Parse.Text` (which re-exports this
+-- module) would link libLean. Checked by the
 -- compiler's own rule (formality-core/LeanFree.lean).
 #lean_free_at_runtime
 
@@ -61,8 +61,8 @@ The string is read by `Parse.Text.Regex.parse` **while the file elaborates**,
 and the resulting `Pat` is spliced in as a literal term. So:
 
 * a malformed or unsupported expression is a **compile error** at the string,
-  naming the construct — the same discipline as `formality-orm`'s `col%`, where
-  a column name the table does not declare does not compile;
+  naming the construct — the discipline of a typed SQL layer whose column
+  syntax refuses, at compile time, a column the table does not declare;
 * there is no runtime parse, so no runtime failure path and no `Except` for the
   caller to forget to handle;
 * the pattern is case-folded (`ignoreCase := true`). Match it against

@@ -4,11 +4,11 @@
 module
 
 public import Rfc4648.Encoding
--- `import all` (FP-npwac33f): each vector is the kernel EVALUATING the codec,
+-- `import all`: each vector is the kernel EVALUATING the codec,
 -- whose bodies are not exposed — exposure means interface, and evaluating a
 -- body is not using an interface. A package's own proofs see its own bodies;
 -- a client that wants to evaluate on closed data does it from a non-module
--- file (NOTES.md, "What is exposed, and why").
+-- file (README.md, "What is exposed, and why").
 import all Rfc4648.Digits
 import all Rfc4648.Alphabet
 import all Rfc4648.Codec

@@ -6,7 +6,7 @@ module
 public import Json.Tagged
 public import Json.Instances
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Tagged
 import all Json.Instances
 
@@ -29,7 +29,7 @@ ordinary `def` instead, by **well-founded recursion on `sizeOf` of the
 
 `Sub P` is a JSON value whose size satisfies `P`, a downward-closed set of
 sizes (`Down`), and `Below P α` a decoder of such values. The derived decoder
-of `Tree` is
+of a recursive type, `inductive Tree | leaf | node (l r : Tree)`, is
 
 ```lean
 def Tree.jsonDecode (v : JsonValue) : Except DecodeError Tree :=
@@ -63,7 +63,7 @@ not arise. `sizeOf` appears only in lemmas (`Within`).
 ## Encoders, the same way
 
 `EncBelow P α` encodes the values of `α` satisfying `P`. The derived encoder
-of `Tree` passes each field with the proof that it satisfies its shape's
+of that tree type passes each field with the proof that it satisfies its shape's
 predicate — `Within` turns "this field is smaller than the constructor it came
 from" into it — and the container encoders (`EncBelow.list`, `.array`,
 `.optionValue`) hand the elements on with theirs.
@@ -115,7 +115,7 @@ value it is handed (the root itself need not be within `P`).
 
 `@[expose]`d: a specification, and the derive handler's interface — a
 derived recursive decoder, written into the deriving module, discharges
-`Inside` by unfolding it. Measured (FP-3xbcfa5m): hidden, no package in the
+`Inside` by unfolding it. Measured: hidden, no package in the
 tree failed (none outside this one derives a recursive type), and this
 package's client `test/JsonDeriveClient.lean` did. -/
 @[expose] def Inside (P : Nat → Prop) (v : JsonValue) : Prop := ∀ m, m < sizeOf v → P m
@@ -206,7 +206,7 @@ def decodeObjectLe {P : Nat → Prop} {α : Type u} (r : RReader P α) :
 
 namespace Below
 
-/-- A required member: absent is `missing`. -/
+/-- A required member: absent is `Reason.missing`. -/
 @[inline] def required {P : Nat → Prop} {α : Type u} (d : Below P α) : FieldBelow P α
   | none => .error (.here .missing)
   | some w => d w
@@ -263,7 +263,7 @@ namespace AltLe
 /-! `nullary` and `fields` are `@[expose]`d for the reason `Json.Alt`'s are:
 the recursive derive handler's proofs, written into the deriving module, close
 "this constructor's alternative is the one `List.find?` returns" by `rfl`
-through them (`decodeTaggedLe_nullary`'s hypothesis). Measured (FP-3xbcfa5m):
+through them (`decodeTaggedLe_nullary`'s hypothesis). Measured:
 hidden, the tree built — no module outside this package derives a recursive
 type with tagged constructors — and `test/JsonDeriveClient.lean` failed. -/
 
@@ -353,7 +353,7 @@ recursive, so it needs no bound. -/
 `@[expose]`d: a specification, and the derive handler's interface — the
 derived recursive encoder applies `Within.self`, `Within.list`, … to a
 constructor's fields, which typechecks only if `Within` unfolds to its `∀`
-(measured by `test/JsonDeriveClient.lean`, FP-3xbcfa5m). -/
+(measured by `test/JsonDeriveClient.lean`). -/
 @[expose] def Within {α : Type u} [SizeOf α] (n : Nat) (P : α → Prop) : Prop := ∀ a, sizeOf a < n → P a
 
 namespace Within
@@ -390,7 +390,7 @@ end Within
 
 /-! `DecodesTo`, `Lawful` and `NonNull` are `@[expose]`d as specifications: a
 `Prop`'s body is its meaning, and a client states the bounded round trip in
-them. No client unfolds them today (measured, FP-3xbcfa5m); `FieldDecodesTo`
+them. No client unfolds them today (measured); `FieldDecodesTo`
 and `LawfulF`, the member-level forms, are internal to the handler's proofs
 and stay hidden. -/
 

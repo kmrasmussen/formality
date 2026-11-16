@@ -10,9 +10,9 @@ formality-rfc8259's `JsonValue`; README.md, "Provenance and licence", lists ever
 module
 
 public import JsonSchema2020.Validate
--- `import all` (FP-y3fs7909): the package's own proofs reason about the
--- validator's body, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: the package's own proofs reason about the
+-- validator's body, which no other package sees (README.md, "What is
+-- exposed, and why").
 import all JsonSchema2020.Validate
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
@@ -36,7 +36,7 @@ each the statement its mutant would violate:
   `properties` does not (`additionalProperties: false`);
 * `validateJson_object_required` — every required name is a member;
 * `validateJson_oneOf_iff` — a `oneOf` validates **exactly** when one
-  alternative does (FP-3dxmqs3z), both directions.
+  alternative does, both directions.
 -/
 
 namespace Json.Schema
@@ -137,7 +137,7 @@ theorem validateJson_object_complete (props : List (String × Schema)) (req : Li
 /-- **Any schema of kind `object` validates only objects** — open or closed,
 whatever its properties (`validateJson_object_complete` is the closed
 constructor's case). What refutes `{"type":"object"}` as the schema of a type
-that may write an array or a scalar (`boundedTruthSpec`, FP-x7z1wxea). -/
+that may write an array or a scalar (`JsonSchemaTest.boundedTruthSpec`). -/
 theorem validateJson_kind_object_complete {schema : Schema} (hk : schema.kind = .object)
     {json : JsonValue} (h : validateJson schema json = .ok ()) : ∃ ms, json = .obj ms := by
   cases json with
@@ -297,7 +297,7 @@ theorem validateJson_array_count_complete {s : Schema} (hk : s.kind = .array)
   | true => rfl
   | false => simp [hc] at h
 
-/-! ## `oneOf`: exactly one (FP-3dxmqs3z) -/
+/-! ## `oneOf`: exactly one -/
 
 /-- Does `json` validate against `s`?
 

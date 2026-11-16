@@ -52,13 +52,9 @@ price of the guarantee, paid on purpose; where no proof is needed,
   matcher sound and complete for a declarative semantics, and the `rx%`
   reader.
 
-The standards are their own packages since 2026-11-14 (the parse split), each
-on these combinators or beside them: **formality-rfc8259** (JSON),
-**formality-rfc6901** (JSON Pointer), **formality-rfc9110** (HTTP semantics),
-**formality-rfc9112** (HTTP/1.1 framing), **formality-rfc6265** (cookies),
-**formality-http-auth** (`Authorization`, `WWW-Authenticate`),
-**formality-url** (query strings, `LocalPath`, loopback hosts) and
-**formality-event-stream** (`text/event-stream`).
+The standards are packages of their own, each on these combinators or beside
+them; in this release, **formality-rfc8259** (JSON) and **formality-rfc6901**
+(JSON Pointer).
 
 **Requires** Lean `v4.35.0` and `formality-core` (the `Check` test harness,
 `Formality.Spec`, `kernel_decide`, the import guards). Pure Lean: no C, no FFI.
@@ -94,10 +90,9 @@ Only Lean's three standard axioms (`propext`, `Classical.choice`,
 `Quot.sound`); nothing rests on `sorryAx`, on `Lean.ofReduceBool`
 (`native_decide`) or on an axiom of the package's own. Inside a `module`,
 `#print axioms` reads Lean's exported axiom summary, which has been observed to
-under-report; the Formality workspace's audit computes each declaration's
-axioms from its body, and holds this package to the kernel's three axioms,
-`native_decide` 0, no `@[extern]`, `opaque` or `axiom`, and a census floor a
-drop fails.
+under-report; so the release was checked by computing each declaration's
+axioms from its body, which holds this package to the kernel's three axioms,
+`native_decide` 0, and no `@[extern]`, `opaque` or `axiom`.
 
 ## The honest wall
 

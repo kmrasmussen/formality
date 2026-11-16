@@ -13,7 +13,7 @@ module
 public import JsonSchema2020.Vocabulary
 public import Rfc8259.Value
 public import Json.Error
--- RFC 6901 §6: a `$ref` is a pointer in a URI fragment (FP-c86c59zs).
+-- RFC 6901 §6: a `$ref` is a pointer in a URI fragment.
 public import Rfc6901
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
@@ -36,26 +36,26 @@ dialect where none is declared (MCP, "Schema dialect"), and the only one
 emitted.
 
 Changes from the fork: `additionalProperties` is the schema's own flag (the
-fork always wrote `false`, so Ndugueo rewrote the emitted JSON after the fact
-for an open type); `anyOf` is written as `anyOf` (the fork wrote `oneOf` for
+fork always wrote `false`, so a client had to rewrite the emitted JSON after
+the fact for an open type); `anyOf` is written as `anyOf` (the fork wrote `oneOf` for
 what it validated as any-of); numbers are `Decimal`s.
 
 The members are written by one function, `emitMembers`: each `Keyword` of
 `Keyword.emitOrder` with a value (`keywordValue`) becomes one member, spelt
-`k.name`. The reader (`Json.Schema.Read`) classifies a document's members by
-the same `Keyword`, which is what makes `ofValue (toValue s) = .ok s`
-(`Json.Schema.ReadTheory`) a lemma about one list rather than about two
+by `Keyword.name`. The reader (`JsonSchema2020.Read`) classifies a document's
+members by the same `Keyword`, which is what makes `ofValue (toValue s) = .ok s`
+(`JsonSchema2020.ReadTheory`) a lemma about one list rather than about two
 spellings.
 
 A `$ref` is a URI-reference (2020-12 §8.2.3.1), and `#/$defs/<name>` is the
 RFC 6901 pointer `/$defs/<name>` in its URI fragment representation (RFC 6901
 §6): the name escaped as a reference token (`~` as `~0`, `/` as `~1`), then
-the pointer's UTF-8 octets percent-encoded wherever RFC 3986's `fragment` rule
+the pointer's UTF-8 octets percent-encoded wherever RFC 3986's `Rfc3986.Grammar.fragment` rule
 does not admit the character (a space as `%20`, `%` as `%25`, a non-ASCII
-letter as its octets). formality-parse's `Rfc6901.Pointer.toFragment`
-writes it, and the reader reads it back with `ofFragment`
-(`refDefinition_refTarget`, `Json.Schema.ReadTheory`). The fork wrote the name
-raw; until FP-c86c59zs this package escaped it as a token but did not
+letter as its octets). formality-rfc6901's `Rfc6901.Pointer.toFragment`
+writes it, and the reader reads it back with `Rfc6901.Pointer.ofFragment`
+(`refDefinition_refTarget`, `JsonSchema2020.ReadTheory`). The fork wrote the name
+raw; until 2026-11 this package escaped it as a token but did not
 percent-encode it, so a name holding a space or a non-ASCII letter produced a
 `$ref` that is not a URI-reference at all.
 
@@ -103,7 +103,7 @@ def keywordValue (schema : Schema) (w : Written) : Keyword → Option JsonValue
   | .maxItems => schema.maxItems.map natValue
   | _ => none
 
-/-- **The members of a schema object**: one per keyword of `emitOrder` that
+/-- **The members of a schema object**: one per keyword of `Keyword.emitOrder` that
 has a value, in that order, named by `Keyword.name`. -/
 def emitMembers (schema : Schema) (w : Written) : List (String × JsonValue) :=
   Keyword.emitOrder.filterMap fun k => (keywordValue schema w k).map (k.name, ·)

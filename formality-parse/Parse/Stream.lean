@@ -70,7 +70,8 @@ and it is false for the obvious implementation. The bug it rules out is
 concrete: a terminal sends the up-arrow as the three bytes `ESC [ A`; if a read
 returns after the `ESC`, an eager decoder reports a bare *Escape* key, then the
 literal characters `[` and `A`. That is a real defect class in terminal
-libraries, and it is a `Formality.Spec` counterexample in `formality-tui`.
+libraries: the eager decoder is the natural counter-implementation for a
+`Formality.Spec` of a key decoder.
 
 ## How the property is made easy to prove: decisions are made by an automaton
 
@@ -145,11 +146,9 @@ namespace Automaton
 
 variable {σ : Type} (A : Automaton σ)
 
-/-- Continue a token that already holds `k` bytes.
-PENDING exposure (value computation, not interface): formality-tui's
-`Tui/Key/Theory.lean` decides and unfolds its key decoder through the
-automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
-@[expose] def scan : σ → List UInt8 → Nat → Decision
+/-- Continue a token that already holds `k` bytes. A procedure, reached
+through `next`'s theorems below. -/
+def scan : σ → List UInt8 → Nat → Decision
   | _, [], _ => .needMore
   | s, b :: bs, k =>
     match A.step s b with
@@ -157,25 +156,49 @@ automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
     | .stop false => .token k
     | .more s' => if A.cap ≤ k + 1 then .token (k + 1) else scan s' bs (k + 1)
 
-/-- Decide the token at the front of `bs`.
-PENDING exposure (value computation, not interface): formality-tui's
-`Tui/Key/Theory.lean` decides and unfolds its key decoder through the
-automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
-@[expose] def next : List UInt8 → Decision
+/-- Decide the token at the front of `bs`. A procedure: what a client relies
+on is stated below (`next_append`, `next_bounds`, `next_needMore_lt`). -/
+def next : List UInt8 → Decision
   | [] => .needMore
   | b :: bs =>
     match A.start b with
     | .stop _ => .token 1
     | .more s => if A.cap ≤ 1 then .token 1 else A.scan s bs 1
 
+/-! Step equations, each by `(rfl)`. The proofs in this file unfold the hidden
+bodies only through these: `simp [scan]` would realize `scan`'s equation
+lemmas, and Lean 4.35 stores a realized lemma in the module's *exported*
+part even when the definition is hidden, so an edit of the body would change
+this module's interface. A `(rfl)` proof realizes nothing. Private: a client
+reasons through the theorems below, not through the steps. -/
+
+private theorem scan_nil (s : σ) (k : Nat) : A.scan s [] k = .needMore := (rfl)
+
+private theorem scan_cons (s : σ) (b : UInt8) (bs : List UInt8) (k : Nat) :
+    A.scan s (b :: bs) k =
+      match A.step s b with
+      | .stop true => .token (k + 1)
+      | .stop false => .token k
+      | .more s' => if A.cap ≤ k + 1 then .token (k + 1) else A.scan s' bs (k + 1) := (rfl)
+
+/-- **The empty input is undecided** — so the empty `Feeder` holds no complete
+token, which is `feedAll_eq_tokenize`'s hypothesis for a decoder's start state. -/
+theorem next_nil : A.next [] = .needMore := (rfl)
+
+private theorem next_cons (b : UInt8) (bs : List UInt8) :
+    A.next (b :: bs) =
+      match A.start b with
+      | .stop _ => .token 1
+      | .more s => if A.cap ≤ 1 then .token 1 else A.scan s bs 1 := (rfl)
+
 /-! ### Decisions are stable under appending -/
 
 theorem scan_append (s : σ) (bs ys : List UInt8) (k n : Nat)
     (h : A.scan s bs k = .token n) : A.scan s (bs ++ ys) k = .token n := by
   induction bs generalizing s k with
-  | nil => simp [scan] at h
+  | nil => simp [scan_nil] at h
   | cons b bs ih =>
-    simp only [List.cons_append, scan] at h ⊢
+    simp only [List.cons_append, scan_cons] at h ⊢
     cases hs : A.step s b with
     | stop incl => cases incl <;> simp_all
     | more s' =>
@@ -190,9 +213,9 @@ on bytes it has seen, so bytes after the stop cannot reach it. -/
 theorem next_append (bs ys : List UInt8) (n : Nat)
     (h : A.next bs = .token n) : A.next (bs ++ ys) = .token n := by
   cases bs with
-  | nil => simp [next] at h
+  | nil => simp [next_nil] at h
   | cons b bs =>
-    simp only [List.cons_append, next] at h ⊢
+    simp only [List.cons_append, next_cons] at h ⊢
     cases hs : A.start b with
     | stop incl => simp_all
     | more s =>
@@ -207,9 +230,9 @@ theorem next_append (bs ys : List UInt8) (n : Nat)
 theorem scan_bounds (s : σ) (bs : List UInt8) (k n : Nat) (hk : 1 ≤ k)
     (h : A.scan s bs k = .token n) : 1 ≤ n ∧ n ≤ k + bs.length := by
   induction bs generalizing s k with
-  | nil => simp [scan] at h
+  | nil => simp [scan_nil] at h
   | cons b bs ih =>
-    simp only [scan] at h
+    simp only [scan_cons] at h
     split at h
     · simp at h; simp; omega
     · simp at h; simp; omega
@@ -221,9 +244,9 @@ theorem scan_bounds (s : σ) (bs : List UInt8) (k n : Nat) (hk : 1 ≤ k)
 theorem next_bounds (bs : List UInt8) (n : Nat)
     (h : A.next bs = .token n) : 1 ≤ n ∧ n ≤ bs.length := by
   cases bs with
-  | nil => simp [next] at h
+  | nil => simp [next_nil] at h
   | cons b bs =>
-    simp only [next] at h
+    simp only [next_cons] at h
     split at h
     · simp at h; simp; omega
     · split at h
@@ -238,7 +261,7 @@ theorem scan_needMore_lt (s : σ) (bs : List UInt8) (k : Nat) (hk : k < A.cap)
   induction bs generalizing s k with
   | nil => simpa using hk
   | cons b bs ih =>
-    simp only [scan] at h
+    simp only [scan_cons] at h
     split at h
     · simp at h
     · simp at h
@@ -252,7 +275,7 @@ theorem next_needMore_lt (bs : List UInt8) (h : A.next bs = .needMore) :
   cases bs with
   | nil => exact Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_right _ _)
   | cons b bs =>
-    simp only [next] at h
+    simp only [next_cons] at h
     split at h
     · simp at h
     · split at h
@@ -264,11 +287,9 @@ theorem next_needMore_lt (bs : List UInt8) (h : A.next bs = .needMore) :
 
 /-- Tokenize with an explicit step budget. Structural recursion on the
 budget, so the kernel can *evaluate* a tokenization — `decide` works on
-concrete inputs, which well-founded recursion would block.
-PENDING exposure (value computation, not interface): formality-tui's
-`Tui/Key/Theory.lean` decides and unfolds its key decoder through the
-automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
-@[expose] def tokenizeF : Nat → List UInt8 → List (List UInt8) × List UInt8
+concrete inputs in a file that sees the body, which well-founded recursion
+would block. A procedure, reached through `tokenize`'s theorems. -/
+def tokenizeF : Nat → List UInt8 → List (List UInt8) × List UInt8
   | 0, bs => ([], bs)
   | f + 1, bs =>
     match A.next bs with
@@ -277,14 +298,23 @@ automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
       let r := tokenizeF f (bs.drop n)
       (bs.take n :: r.1, r.2)
 
+private theorem tokenizeF_zero (bs : List UInt8) : A.tokenizeF 0 bs = ([], bs) := (rfl)
+
+private theorem tokenizeF_succ (f : Nat) (bs : List UInt8) :
+    A.tokenizeF (f + 1) bs =
+      match A.next bs with
+      | .needMore => ([], bs)
+      | .token n => (bs.take n :: (A.tokenizeF f (bs.drop n)).1, (A.tokenizeF f (bs.drop n)).2) :=
+  (rfl)
+
 /-- Split `bs` into complete tokens and a pending tail. Total. The budget is
 the input's length, which `tokenizeF_fuel` shows is always enough: every token
-is at least one byte (`next_bounds`).
-PENDING exposure (value computation, not interface): formality-tui's
-`Tui/Key/Theory.lean` decides and unfolds its key decoder through the
-automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
-@[expose] def tokenize (bs : List UInt8) : List (List UInt8) × List UInt8 :=
+is at least one byte (`next_bounds`). Stated by `tokenize_needMore` and
+`tokenize_token`, which determine it. -/
+def tokenize (bs : List UInt8) : List (List UInt8) × List UInt8 :=
   A.tokenizeF bs.length bs
+
+private theorem tokenize_def (bs : List UInt8) : A.tokenize bs = A.tokenizeF bs.length bs := (rfl)
 
 /-- Any sufficient budget gives the same answer. -/
 theorem tokenizeF_fuel (f : Nat) : ∀ (g : Nat) (bs : List UInt8),
@@ -296,15 +326,15 @@ theorem tokenizeF_fuel (f : Nat) : ∀ (g : Nat) (bs : List UInt8),
     subst this
     cases g with
     | zero => rfl
-    | succ g => simp [tokenizeF, next]
+    | succ g => simp [tokenizeF_zero, tokenizeF_succ, next_nil]
   | succ f ih =>
     intro g bs hf hg
     cases g with
     | zero =>
       have : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-      subst this; simp [tokenizeF, next]
+      subst this; simp [tokenizeF_zero, tokenizeF_succ, next_nil]
     | succ g =>
-      simp only [tokenizeF]
+      simp only [tokenizeF_succ]
       cases hn : A.next bs with
       | needMore => rfl
       | token n =>
@@ -314,19 +344,19 @@ theorem tokenizeF_fuel (f : Nat) : ∀ (g : Nat) (bs : List UInt8),
 
 theorem tokenize_needMore (bs : List UInt8) (h : A.next bs = .needMore) :
     A.tokenize bs = ([], bs) := by
-  unfold tokenize
+  rw [tokenize_def]
   cases hl : bs.length with
   | zero => rfl
-  | succ k => simp [tokenizeF, h]
+  | succ k => simp [tokenizeF_succ, h]
 
 theorem tokenize_token (bs : List UInt8) (n : Nat) (h : A.next bs = .token n) :
     A.tokenize bs = (bs.take n :: (A.tokenize (bs.drop n)).1, (A.tokenize (bs.drop n)).2) := by
   have hb := A.next_bounds bs n h
-  unfold tokenize
+  rw [tokenize_def, tokenize_def]
   cases hl : bs.length with
   | zero => omega
   | succ k =>
-    simp only [tokenizeF, h]
+    simp only [tokenizeF_succ, h]
     rw [A.tokenizeF_fuel k (bs.drop n).length (bs.drop n) (by simp; omega) (by simp)]
 
 /-- **Nothing is lost.** The tokens, then the pending tail, are the input. -/
@@ -376,24 +406,33 @@ theorem tokenize_append (a b : List UInt8) :
 
 /-! ### Feeding: the form a caller actually uses -/
 
-/-- Feed one chunk. Returns the completed tokens and the new state.
-PENDING exposure (value computation, not interface): formality-tui's
-`Tui/Key/Theory.lean` decides and unfolds its key decoder through the
-automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
-@[expose] def feed (f : Feeder) (chunk : List UInt8) : List (List UInt8) × Feeder :=
+/-- Feed one chunk. Returns the completed tokens and the new state. Stated by
+`feed_eq`: feeding is tokenizing the pending bytes followed by the chunk. -/
+def feed (f : Feeder) (chunk : List UInt8) : List (List UInt8) × Feeder :=
   let r := A.tokenize (f.pending ++ chunk)
   (r.1, { pending := r.2 })
 
-/-- Feed a sequence of chunks, collecting every token.
-PENDING exposure (value computation, not interface): formality-tui's
-`Tui/Key/Theory.lean` decides and unfolds its key decoder through the
-automaton (`feed`, `tokenize`, `next`); NOTES.md, "What is exposed, and why". -/
-@[expose] def feedAll (f : Feeder) : List (List UInt8) → List (List UInt8) × Feeder
+/-- **Feeding is tokenizing what was pending followed by the chunk**: the
+tokens are the complete ones, the new state holds the undecided tail. -/
+theorem feed_eq (f : Feeder) (chunk : List UInt8) :
+    A.feed f chunk = ((A.tokenize (f.pending ++ chunk)).1,
+                      { pending := (A.tokenize (f.pending ++ chunk)).2 }) := (rfl)
+
+/-- Feed a sequence of chunks, collecting every token. Stated by
+`feedAll_eq_tokenize`. -/
+def feedAll (f : Feeder) : List (List UInt8) → List (List UInt8) × Feeder
   | [] => ([], f)
   | c :: cs =>
     let (t₁, f₁) := A.feed f c
     let (t₂, f₂) := feedAll f₁ cs
     (t₁ ++ t₂, f₂)
+
+private theorem feedAll_nil (f : Feeder) : A.feedAll f [] = ([], f) := (rfl)
+
+private theorem feedAll_cons (f : Feeder) (c : List UInt8) (cs : List (List UInt8)) :
+    A.feedAll f (c :: cs) =
+      ((A.feed f c).1 ++ (A.feedAll (A.feed f c).2 cs).1, (A.feedAll (A.feed f c).2 cs).2) :=
+  (rfl)
 
 /-- The pending tail of a tokenize is itself undecided: `next` says
 `needMore` on it. So a `Feeder` built by `feed` never holds a complete token. -/
@@ -418,9 +457,9 @@ theorem feedAll_eq_tokenize (f : Feeder) (hf : A.next f.pending = .needMore)
     A.feedAll f cs = ((A.tokenize (f.pending ++ cs.flatten)).1,
                       { pending := (A.tokenize (f.pending ++ cs.flatten)).2 }) := by
   induction cs generalizing f with
-  | nil => simp [feedAll, A.tokenize_needMore _ hf]
+  | nil => simp [feedAll_nil, A.tokenize_needMore _ hf]
   | cons c cs ih =>
-    simp only [feedAll, feed]
+    simp only [feedAll_cons, feed_eq]
     rw [ih _ (A.tokenize_pending_needMore _)]
     simp only [List.flatten_cons, ← List.append_assoc]
     rw [A.tokenize_append (f.pending ++ c) cs.flatten]

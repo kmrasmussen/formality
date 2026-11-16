@@ -4,7 +4,7 @@
 module
 
 public import Rfc3986.Normalize
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Normalize
 
 /-!
@@ -45,8 +45,8 @@ connects to its host, on its port, and sends its path:
   (`Uri.pathAndQuery_infix`), not a decoding of them.
 
 The scheme's default port is the caller's argument: this package names no
-scheme (a scheme-specific parser on top — formality-mcp's
-`McpHttpClient.Endpoint` — supplies 80 for `"http"` and 443 for `"https"`).
+scheme (a scheme-specific parser on top supplies 80 for `"http"` and 443 for
+`"https"`).
 -/
 
 public section
@@ -57,13 +57,12 @@ open Grammar
 
 /-! ## Numeric host values (§7.4)
 
-**Exposed: the decision procedure for a literal** (FP-3xbcfa5m). `splitAll`,
+**Exposed: the decision procedure for a literal.** `splitAll`,
 `decValue`, `hexValue`, `ipv4Value`, `h16Words`, `groups`, `cutDouble`,
 `ipv6Words`, `ipv6Value` and `Authority.hostValue` compute a host's value,
-which `formality-oauth`'s `Oauth.classify` (behind
-`Oauth.RedirectUri.ofLiteral`) and `formality-url`'s `Url.LoopbackHost` read
-to recognise a loopback host; a literal is admitted by kernel evaluation of
-them (`Abnf`'s recognizer has the account). Measured by hiding them and
+which a client reads to recognise a loopback host (a native app's redirect
+URI, RFC 8252 §7.3); a literal is admitted by kernel evaluation of them
+(`Abnf`'s recognizer has the account). Measured by hiding them and
 rebuilding the dependents. -/
 
 /-- Split at every `d`: `n` delimiters give `n + 1` pieces. -/
@@ -137,16 +136,16 @@ inductive HostValue where
 
 /-! ## The userinfo's password (§3.2.1, §7.5) -/
 
-/-! **Exposed below: §7's dereference checks** (FP-3xbcfa5m) —
+/-! **Exposed below: §7's dereference checks** —
 `Authority.password?`, `PortPolicy.permits`, `Uri.pathAndQuery`,
 `Uri.dereference`. Clients evaluate a dereference on a closed URI in the
-kernel: `formality-tls/PeerCore.lean` (`example_*`, `Tls.Peer.prefixPlan_evil`,
-`by kernel_decide`) and `formality-mcp`'s `McpHttpClient.Endpoint`
-(`shape_*`, by `decide`). Measured by hiding them and rebuilding the
-dependents. These are leaf examples, facts nothing else consumes; under
-formality-rfc4648's rule (FP-npwac33f (b)) they could move to non-module
-files and these four bodies be hidden — not done here, as both clients are
-outside this change. -/
+kernel (`by kernel_decide`, `by decide`): which host and port a TLS
+connection is made to, what an endpoint's request target is. Measured by
+hiding them and rebuilding the dependents. These are leaf examples, facts
+nothing else consumes; under formality-rfc4648's rule (exposure means
+interface, and a closed leaf example lives in a non-`module` file, which sees
+every body) they could move to such files and these four bodies be hidden.
+The clients still evaluate them from a `module`. -/
 
 /-- The data after the first `:` of the userinfo, when it is not empty —
 §3.2.1: *"unless the data after the colon is the empty string (indicating no

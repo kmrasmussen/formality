@@ -4,21 +4,21 @@
 # mutations.sh — formality-json-schema's hand mutations, repeatable.
 #
 # Each entry is a plausible wrong implementation — most of them the fork's own
-# behaviour, which this port changed (NOTES.md, "Provenance") — and each names
+# behaviour, which this port changed (README.md, "Every change") — and each names
 # what refuses it: `breaks:KILLER` a theorem (a suffix of its name), `suite:EXE`
 # a compiled check where the property is about emitted text or an error's
-# location, which no kernel-checked theorem here states. Run under a memory cap
-# (CLAUDE.md, "Cap build memory"). The driver, its exit codes and the
-# classifier are formality-core/tool/mutation-driver.sh's (FP-xa4dy8v9).
+# location, which no kernel-checked theorem here states. Run under a memory cap:
+# a Lean build here can take many gigabytes. The driver, its exit codes and the
+# classifier are formality-core/tool/mutation-driver.sh's.
 #
-# Started 2026-11-12 with the package (FP-s2429bvj).
+# Started 2026-11-12 with the package.
 MUT_LIBS=(FormalityJsonSchema jsonschematest)
 mutations() {
 # The validator's object rules: the two Specs' properties.
 mutate "S1 an object naming a member twice is validated anyway (the fork, via Lean.Json)" JsonSchema2020/Validate.lean \
   '          match Parse.firstRepeated (names ms) with' \
   '          match (none : Option String) with' breaks:validateJson_object_parts
-mutate "S2 additionalProperties: false is not enforced (Ndugueo's forValidation, for every type)" JsonSchema2020/Validate.lean \
+mutate "S2 additionalProperties: false is not enforced (every schema opened)" JsonSchema2020/Validate.lean \
   '  if open_ then .ok () else checkUnknownFields fields props' \
   '  if true then .ok () else checkUnknownFields fields props' breaks:validateJson_object_closed
 mutate "S3 a missing required member is skipped" JsonSchema2020/Validate.lean \
@@ -47,7 +47,7 @@ mutate "S9 closedWorldSpec's implementation opens every schema" test/JsonSchemaT
   satisfies := fun _ _ _ h' \
   '  impl := openEverything
   satisfies := fun _ _ _ h' breaks:closedWorldSpec
-# Ndugueo's corrections, kept.
+# The corrections to the fork, kept.
 mutate "S10 an Option field is required (the fork)" JsonSchema2020/Conforms.lean \
   '  ⟨schemaOf (Option α), false⟩' \
   '  ⟨schemaOf (Option α), true⟩' breaks:option_not_required
@@ -61,16 +61,16 @@ mutate "S13 the handler ignores @[open_world] in the schema" JsonSchema2020/Deri
   '  let ctor ← if ← isOpenWorld declName then `(Json.Schema.openObject) else `(Json.Schema.object)' \
   '  let ctor ← `(Json.Schema.object)' breaks:chat_open
 # The emitted document says what is enforced.
-# The emitted document says what is enforced. Since FP-jx15f9gh a keyword's
+# The emitted document says what is enforced. Since the reader, a keyword's
 # spelling is `Keyword.name` (Vocabulary), and the emitter writes each keyword
 # by `keywordValue` (Emit).
-# Was suite:jsonschematest until FP-3dxmqs3z: `oneOf` is now a keyword of its
+# Was suite:jsonschematest until `oneOf` became a keyword of its
 # own, so spelling `anyOf` as it is two keywords with one name.
 mutate "S14 anyOf published as oneOf (the fork: 2020-12's oneOf means exactly one)" JsonSchema2020/Vocabulary.lean \
   '  | items => "items" | prefixItems => "prefixItems" | anyOf => "anyOf"' \
   '  | items => "items" | prefixItems => "prefixItems" | anyOf => "oneOf"' breaks:names_nodup
 # Was suite:jsonschematest until the reader: the round trip now refuses it.
-mutate "S15 additionalProperties always published false (the fork; Ndugueo rewrote it after)" JsonSchema2020/Emit.lean \
+mutate "S15 additionalProperties always published false (the fork)" JsonSchema2020/Emit.lean \
   '  | .additionalProperties => w.properties.map fun _ => .bool schema.additionalProperties' \
   '  | .additionalProperties => w.properties.map fun _ => .bool false' breaks:assemble_emit
 # Lean-free at run time.
@@ -78,7 +78,7 @@ mutate "S16 the handler's Lean import made run-time (libLean in every executable
   'public meta import Lean.Elab.Deriving.Basic' \
   'public import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Basic' breaks
-# The reader (FP-jx15f9gh): each a reader that checks less than it says.
+# The reader: each a reader that checks less than it says.
 mutate "R1 a member name that is no keyword is skipped, not refused (2020-12 §6.5's advice)" JsonSchema2020/Read.lean \
   '    | none => .error (unknownName n)' \
   '    | none => classify rest' breaks:classify_unknown
@@ -91,7 +91,7 @@ mutate "R3 a \$ref's /\$defs/ segment is not checked (#/properties/x names a def
 mutate "R4 an absent additionalProperties reads as closed (the derived types' default, not 2020-12's)" JsonSchema2020/Read.lean \
   '  | some ps, none => (some ps, true)' \
   '  | some ps, none => (some ps, false)' breaks:read_absent_additionalProperties_open
-# Retargeted FP-3dxmqs3z: `shape` reads `anyOf` and `oneOf` through one
+# Retargeted when `oneOf` was added: `shape` reads `anyOf` and `oneOf` through one
 # `applicator`, so the mutant now reads `type` beside either.
 mutate "R5 type beside anyOf is read, and the anyOf dropped by the string branch" JsonSchema2020/Read.lean \
   '    | some _, _, _ => combo k.name Keyword.type.name' \
@@ -135,7 +135,7 @@ mutate "V2 minItems is published but not enforced" JsonSchema2020/Validate.lean 
 mutate "V3 minLength is enforced but not published (the emitted document says less)" JsonSchema2020/Emit.lean \
   '  | .minLength => schema.minLength.map natValue' \
   '  | .minLength => none' breaks:assemble_emit
-# `oneOf` and `format` (FP-3dxmqs3z, for formality-mcp's client: M5b).
+# `oneOf` and `format` (for an MCP client's schemas).
 mutate "O1 oneOf accepts a second match (the fork's oneOf, validated as anyOf)" JsonSchema2020/Validate.lean \
   '          | some i => .error (.oneOfManyMatch i idx)' \
   '          | some _ => .ok ()' breaks:validateOneOf_ok_iff
@@ -156,16 +156,16 @@ mutate "O5 oneOf beside anyOf is read (one of them dropped)" JsonSchema2020/Read
 mutate "F1 format read as an assertion it never enforces (its value unchecked)" JsonSchema2020/Vocabulary.lean \
   '  | writeOnly | format => .annotation' \
   '  | writeOnly => .annotation' suite:jsonschematest
-# `JsonValue.Bounded d` (FP-x7z1wxea): its schema is `{}`, and must stay true.
+# `JsonValue.Bounded d`: its schema is `{}`, and must stay true.
 mutate "B1 Bounded d publishes MCP's structuredContent shape, an open object (false of an array or a scalar)" JsonSchema2020/Conforms.lean \
   'instance {d : Nat} : HasSchema (Bounded d) := ⟨Schema.any⟩' \
   'instance {d : Nat} : HasSchema (Bounded d) := ⟨Schema.openObject []⟩' breaks:bounded_schema_admits_all
 mutate "B2 boundedTruthSpec's implementation is the object schema" test/JsonSchemaTest.lean \
   '  impl := fun d => schemaOf (Bounded d)' \
   '  impl := fun _ => Schema.openObject []' breaks:boundedTruthSpec
-# RFC 6901 (FP-c86c59zs): a `$ref` is a pointer in a URI fragment, written by
+# RFC 6901: a `$ref` is a pointer in a URI fragment, written by
 # `refTarget`, read by `refDefinition`. R3 above was retargeted the same day.
-mutate "R15 the emitter escapes the name as a token but does not percent-encode it (the bug FP-c86c59zs fixed)" JsonSchema2020/Emit.lean \
+mutate "R15 the emitter escapes the name as a token but does not percent-encode it (the bug this package had until 2026-11)" JsonSchema2020/Emit.lean \
   'def refTarget (name : String) : String := "#" ++ (refPointer name).toFragment' \
   'def refTarget (name : String) : String := "#" ++ (refPointer name).print' breaks:refDefinition_refTarget
 mutate "R16 the emitter writes the name raw (the fork's bug)" JsonSchema2020/Emit.lean \

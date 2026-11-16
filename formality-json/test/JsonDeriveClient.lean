@@ -4,7 +4,7 @@
 module
 
 -- Deliberately `import Json` and nothing else: no `import all`. This module is
--- a CLIENT of the package, built with the package (FP-3xbcfa5m).
+-- a CLIENT of the package, built with the package.
 public import Json
 
 /-!
@@ -13,13 +13,14 @@ public import Json
 `deriving Encode, Decode, LawfulCodec` writes its proofs INTO the deriving
 module. Those proofs close "this constructor's alternative is the one found"
 by `rfl`, so they need the bodies of the alternatives they name
-(`Json.Alt.nullary`/`fields`, `Json.Rec.AltLe.nullary`/`fields`) to be
+(`Json.Alt.nullary`/`Json.Alt.fields`, `Json.Rec.AltLe.nullary`/`Json.Rec.AltLe.fields`) to be
 exposed. The package's own suite (`test/JsonTest.lean`) imports every module
 with `import all` and so cannot see a missing exposure; this module can, so a
 hidden handler interface stops the package's own build rather than the first
 downstream package that happens to derive the right shape.
 
-Found by FP-3xbcfa5m: with `Rec.AltLe.nullary` hidden, the whole tree built,
+Found when the package's exposure was decided: with `Json.Rec.AltLe.nullary`
+hidden, every package that requires formality-json built,
 because no module outside this package derives a recursive type with a
 nullary constructor — the exposure was needed and nothing showed it. Each
 type below is one shape the handler writes a different proof for.

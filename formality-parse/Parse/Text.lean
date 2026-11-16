@@ -58,6 +58,6 @@ case-insensitive in a language-specific way, and the questions asked of it are
 * `Parse.Text.Regex` / `rx%` — Python regular-expression syntax, read into a
   `Pat` at compile time.
 
-Built for roomieloomie's port of the roomindexer post heuristics; nothing in it
-is specific to housing.
+Built for a port of a housing-listing classifier's Python heuristics; nothing
+in it is specific to housing.
 -/

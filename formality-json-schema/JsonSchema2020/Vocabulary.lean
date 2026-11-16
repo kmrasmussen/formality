@@ -16,9 +16,9 @@ public section
 
 `Json.Schema.Keyword` is the closed set of keyword names the emitter writes and
 the reader accepts — and therefore the set it **refuses outside of**: a member
-of a schema object whose name is not `k.name` for some `k : Keyword` is refused
-by `Json.Schema.ofValue`, never ignored (`Json.Schema.ReadTheory`,
-`ofValue_refuses_unknown`). One inductive, so the emitter and the reader name a
+of a schema object whose name is not `Keyword.name k` for some `k : Keyword` is
+refused by `Json.Schema.ofValue`, never ignored (`JsonSchema2020.ReadTheory`,
+`ofValueWith_refuses_unknown`). One inductive, so the emitter and the reader name a
 keyword by the same constructor, and a keyword's spelling is written once
 (`Keyword.name`): neither side looks a keyword up by a string literal.
 
@@ -36,8 +36,8 @@ Each keyword has a **role**, which is what the reader does with it:
   are still checked against the meta-schema's types (a `title` is a string).
 
 `unimplemented2020` lists the other 2020-12 keyword names, only to say *why*
-one is refused: "not implemented" for a real keyword (`pattern`, `allOf`) and
-"unknown" for a name 2020-12 does not define (`definitions`, `x-foo`).
+one is refused: "not implemented" for a real keyword (`"pattern"`, `"allOf"`) and
+"unknown" for a name 2020-12 does not define (`"definitions"`, `"x-foo"`).
 -/
 
 namespace Json.Schema
@@ -63,8 +63,8 @@ namespace Keyword
 /-- The keyword's spelling in a document. The only place it is written.
 
 `@[expose]`d: RFC data — the spellings are 2020-12's normative keyword names,
-and a client names a keyword through them (`Ndugueo.OpenApi` and
-`Mcp.ClientSchema` write `Keyword.name` of `Keyword.properties`), deciding the
+and a client names a keyword through them (an OpenAPI generator, an MCP
+client's schema writer: `Keyword.name` of `Keyword.properties`), deciding the
 literal. -/
 @[expose] def name : Keyword → String
   | schema => "$schema" | defs => "$defs" | ref => "$ref" | comment => "$comment"
@@ -117,7 +117,7 @@ def role : Keyword → Role
   | writeOnly | format => .annotation
   | _ => .assertion
 
-/-- **The order the emitter writes a schema's keywords in** (`Emit`): the
+/-- **The order the emitter writes a schema's keywords in** (`JsonSchema2020.Emit`): the
 order the package has always written, with the length and item-count bounds,
 added with the reader, last — so every document emitted before them is
 unchanged, byte for byte. -/

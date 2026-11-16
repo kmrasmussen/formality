@@ -4,7 +4,7 @@
 module
 
 public import Rfc3986.Grammar
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Grammar
 
 /-!
@@ -83,9 +83,9 @@ authority are present: `hier-part` (a URI) or `relative-part` (a relative
 reference).
 
 `@[expose]`d: RFC data — Appendix A's choice of path rule, a value of the
-grammar like the rules it picks between; `formality-oauth`'s `Oauth.Identifier`
-unfolds it (`simp only [Rfc3986.pathRule]`) to state which rule a path must
-meet. -/
+grammar like the rules it picks between; a client unfolds it
+(`simp only [Rfc3986.pathRule]`) to state which rule a path of its own
+identifiers must meet. -/
 @[expose] def pathRule (hasScheme hasAuthority : Bool) : Abnf :=
   if hasAuthority then pathAbempty
   else if hasScheme then pathAbsolute ⫽ pathRootless ⫽ pathEmpty
@@ -106,8 +106,8 @@ structure Components.Valid (r : Components) : Prop where
 
 **Exposed: the decision procedure for a literal** — `optAccepts`,
 `Authority.check`, `Components.check`; see `Abnf`'s recognizer for the clients
-(`Oauth.RedirectUri.ofLiteral` and the other literal constructors admit a
-string by kernel evaluation of `Uri.parse?`, which runs these). -/
+(a literal constructor admits a string by kernel evaluation of `Uri.parse?`,
+which runs these). -/
 
 /-- `OptLang`, decided. -/
 @[expose] def optAccepts (a : Abnf) : Option String → Bool
@@ -152,22 +152,20 @@ instance : DecidablePred Components.Valid := fun r => decidable_of_iff _ r.check
 
 /-! ## §5.3 Component Recomposition
 
-**Exposed: an RFC procedure, its reference implementation** (FP-3xbcfa5m;
-Kasper's rule for a procedural standard: expose the reference, hide a fast
-one, relate them). §5.3 is written as pseudo-code, and `Components.toChars` is
+**Exposed: an RFC procedure, its reference implementation** (the rule for a
+procedural standard: expose the reference, hide a fast one, relate them). §5.3 is written as pseudo-code, and `Components.toChars` is
 that pseudo-code line for line; there is no second, faster printer to hide.
 `delimited`, `Authority.toChars`, `schemePart`, `authorityPart`,
 `Components.toChars`, `Components.recompose` (and the `toString`s in
 `Reference`) are exposed because clients reason through or evaluate the
-recomposition: `formality-oauth`'s `Oauth.HttpsIdentifier.toString_split` and
-`Oauth.HttpsIdentifier.canonicalString_eq_iff` unfold it, its
-`Oauth.resourceMatches_upper` / `Oauth.resourceMatches_path_case` evaluate it
-`by kernel_decide`; `formality-http-client`'s `HttpClient.Endpoint` and
-`HttpClient.OriginForm` unfold it
-(`simp [Uri.toString, toChars, schemePart, authorityPart, delimited]`);
-`Uri.pathAndQuery`, which the dereference examples of `formality-tls` and
-`formality-mcp` evaluate, is built from `delimited`. Measured by hiding them
-and rebuilding the dependents. The unfolding clients could cite equations
+recomposition: a proof that an identifier's string splits into its
+components, or that two identifiers are equal exactly when their canonical
+strings are, unfolds it; a resource-indicator comparison is evaluated on
+literals `by kernel_decide`; an HTTP client's endpoint and request-target
+types unfold it (`simp [Uri.toString, toChars, schemePart, authorityPart,
+delimited]`); and `Uri.pathAndQuery`, which dereference examples evaluate, is
+built from `delimited`. Measured by hiding them and rebuilding the
+dependents. The unfolding clients could cite equations
 instead; the kernel-evaluating ones could not. -/
 
 /-- The delimiter and the component, when it is defined; nothing when it is

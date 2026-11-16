@@ -4,34 +4,32 @@
 module
 
 public import Spec
--- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk
--- (FP-vqdaxvrk), not by `#lean_free_at_runtime` here. That guard's
--- `meta import LeanFree` would put `Lean` in the closure of every legacy
--- (non-`module`) importer, which holds its imports at every phase, so
--- that importer's initializer would call `lean_initialize()`
--- (formality-core/NOTES.md, "A legacy root is never slim").
+-- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk,
+-- not by `#lean_free_at_runtime` here. That guard's `meta import LeanFree`
+-- would put `Lean` in the closure of every legacy (non-`module`) importer,
+-- which holds its imports at every phase, so that importer's initializer
+-- would call `lean_initialize()`: a legacy root is never slim.
 
 /-!
 # `Check.Scratch` — where a suite may write
 
 ## The defect this replaces
 
-On 2026-10-15 `formality-orm`'s suite failed with *"attempt to write a readonly
-database"* and passed when re-run alone. Several worktrees' gates were running
-at once (`gate-slot` admits four), and suites in four packages opened SQLite
-files at fixed names under `/tmp` — `/tmp/formality-orm-txnrace-*.db`,
-`/tmp/formality-migrate-*.db`, `/tmp/formality-authz-race-*.db`,
-`/tmp/formality-oauth-as-race-*.db` — so one gate's suite deleted or locked the
-file another gate's suite was writing. A fixed scratch path is two processes
-agreeing by convention that they will never run at the same time; the gate
-broke the convention the day it allowed concurrency (FP-149). Under a parallel
-gate (FP-150) they would collide *within one run*.
+A database package's suite once failed with *"attempt to write a readonly
+database"* and passed when re-run alone. Several checkouts' CI runs were
+running at once, and suites in four packages opened SQLite files at fixed
+names under `/tmp`, so one run's suite deleted or locked the file another
+run's suite was writing. A fixed scratch path is two processes agreeing by
+convention that they will never run at the same time; the CI
+broke the convention the day it allowed concurrent runs. Under a CI run that
+runs suites in parallel they would collide *within one run*.
 
 ## The rule
 
 **A suite writes scratch files only under `Check.Scratch.dir`**, which is the
-directory the gate created for this one suite invocation and named in
-`FL_SCRATCH` (`envVar`). The gate creates it fresh per `(package, executable)`
+directory the suite's runner (the gate: a CI job, or a person with
+`mktemp -d`) created for this one suite invocation and named in
+`FL_SCRATCH` (`envVar`). The workspace's gate creates it fresh per `(package, executable)`
 run, removes it when the suite passes and keeps it — printing its path — when
 the suite fails. The gate also points `TMPDIR` at a sibling directory, so
 `IO.FS.createTempDir`/`withTempDir` (which honour `TMPDIR`; measured on Lean
@@ -46,8 +44,8 @@ directory. Two alternatives were considered and rejected:
 * **Fall back to `/tmp`.** Reintroduces the defect exactly: two runs without
   the variable share one directory again, silently.
 * **Fall back to a fresh `createTempDir`.** Collision-free, but then a gate that
-  stopped passing `FL_SCRATCH` (a refactor of `build-tree`, a new runner under
-  FP-150) would go unnoticed: suites would scatter directories the gate neither
+  stopped passing `FL_SCRATCH` (a refactor of the runner, or a new one) would
+  go unnoticed: suites would scatter directories the gate neither
   cleans nor keeps, and the "kept on failure" directory would be empty exactly
   when someone opens it. Refusing makes every suite a check that the gate kept
   its half of the contract.
@@ -64,9 +62,9 @@ property rejects it.
 
 Not provable: that two *processes* never share a path. That is a property of the
 gate's environment and the filesystem, not of any Lean term. It is covered by
-the gate creating one directory per invocation (`build-tree`) and by the static
-check `check-scratch-paths`, which fails the gate on any Lean source naming a
-literal `/tmp` path (CI.md §13).
+the gate creating one directory per invocation and, in the workspace, by a
+static check that fails on any Lean source naming a literal `/tmp` path (the
+`-- not-scratch:` comments below mark the deliberate ones).
 
 The shared-root guard is lexical: a symlink to `/tmp` passes it. It is a guard
 against a mistyped variable, not a security boundary.
@@ -77,7 +75,7 @@ public section
 namespace Check.Scratch
 
 /-- The environment variable the gate uses to name the per-invocation scratch
-directory. Spelled here once for Lean; `build-tree` spells it once for bash. A
+directory. Spelled here once for Lean; a runner spells it once more in its own language. A
 disagreement is not silent: every suite that writes scratch would refuse. -/
 def envVar : String := "FL_SCRATCH"
 
@@ -154,7 +152,7 @@ def NeverInvents (f : Option String → Except Refusal System.FilePath) : Prop :
   ∀ v p, f v = .ok p → v = some p.toString
 
 /-- The plausible wrong implementation: "if the gate did not say, use `/tmp`".
-It is what every suite in this tree did before FP-149, and it is the shortcut a
+It is what every suite in this tree once did, and it is the shortcut a
 person adds the first time a suite refuses to run by hand. -/
 def fallbackToTmp (v : Option String) : Except Refusal System.FilePath :=
   .ok ⟨v.getD "/tmp"⟩  -- not-scratch: the wrong implementation, as data
@@ -192,9 +190,9 @@ def refusalOf : Except Refusal System.FilePath → Option Refusal
 /-- How to say a refusal, including what to do about it. -/
 def Refusal.explain : Refusal → String
   | .unset => s!"{envVar} is not set. A suite writes scratch files only under the \
-per-invocation directory the gate creates and names in {envVar} (CI.md §13); \
-it does not fall back to /tmp, because a fixed shared path is how concurrent \
-gates collided (FP-149). To run this suite by hand: \
+per-invocation directory its runner creates and names in {envVar}; it does \
+not fall back to /tmp, because a fixed shared path is how concurrent runs of \
+the same suites collide. To run this suite by hand: \
 {envVar}=$(mktemp -d) lake exe <suite>"
   | .relative p => s!"{envVar}={p} is not an absolute path; it would resolve \
 against the suite's working directory."

@@ -6,7 +6,7 @@ module
 public import Json.Codec
 public import Parse.Distinct
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Codec
 
 -- No `Lean*` module is imported at run time, here or below.
@@ -67,9 +67,10 @@ abbrev Members := List (String × JsonValue)
 
 /-- The value of the first member named `k`.
 
-`@[expose]`d with `names` (FP-cgdv0as7): the two words of the object
-vocabulary; `formality-json-schema`'s `Bridge` and `Completeness` reason
-through their bodies (a `find?` and a `map`). -/
+`@[expose]`d with `names`: the two words of the object
+vocabulary; `formality-json-schema`'s `JsonSchema2020.Bridge` and
+`JsonSchema2020.Completeness` reason through their bodies (a `List.find?` and
+a `List.map`). -/
 @[expose] def member? (ms : Members) (k : String) : Option JsonValue :=
   (ms.find? (·.1 == k)).map (·.2)
 
@@ -97,7 +98,7 @@ theorem obj_ne_null (ms : Members) : JsonValue.obj ms ≠ .null := nofun
 /-- The member `k` of a value `a`: one member, or none when `a` is an absent
 `Option`.
 
-`@[expose]`d (FP-cgdv0as7): a WIRE FORM, the JSON shape the codec writes;
+`@[expose]`d: a WIRE FORM, the JSON shape the codec writes;
 `formality-json-schema`'s conformance proofs are statements about it. -/
 @[expose] def memberOf {α : Type u} [EncodeField α] (k : String) (a : α) : Members :=
   match encodeField a with
@@ -105,7 +106,7 @@ theorem obj_ne_null (ms : Members) : JsonValue.obj ms ≠ .null := nofun
   | some v => [(k, v)]
 
 /-- **A `none` field writes no member**: an absent `Option` is absent on the
-wire, never `"k": null` (Ndugueo's `omitNones` rule, now the codec's). -/
+wire, never `"k": null`. -/
 theorem memberOf_none {α : Type u} [Encode α] (k : String) :
     memberOf k (none : Option α) = [] := (rfl)
 
@@ -118,27 +119,11 @@ must reduce for a client's code to typecheck against it (a derived decoder's
 
 namespace Reader
 
-/-! `Reader.pure`, `Reader.ap`, `Reader.field` here, and `decodeObjectWith`,
-`decodeObject` below, are exposed: PENDING formality-mcp (value computation,
-not interface; FP-3xbcfa5m). formality-mcp's `Mcp.Theory`
-(`Mcp.Theory.refusedSpec`, `Mcp.Theory.refusesRepeatsSpec`,
-`Mcp.Theory.serve_refuses_when_undeclared`, …) and `Mcp.Unsealed`
-(`Mcp.unissuedSpec`, `Mcp.unsealedServe_refuses`) run its server on closed
-requests by `rfl` — derived decoders included — and several are
-`Formality.Spec` counters, which a module exports and so cannot move to a
-plain file. Measured: hiding these and rebuilding every package that requires
-formality-json breaks those two modules and nothing else. The set is a derived
-decoder's evaluation closure (`Reader.pure`, `Reader.ap`, `Reader.field`,
-`decodeObjectWith`, `decodeObject`, `decodeItems`, `repeatIn` with its two
-partners, `DecodeError.here`, `DecodeError.within`, `kindOf`, `mismatch`). The
-way out is the owner's: refusal and round-trip theorems a client cites instead
-of evaluating (NOTES.md, "What is exposed, and why"). -/
-
 /-- Read nothing, return `a`. -/
-@[inline, expose] def pure {α : Type u} (a : α) : Reader α := fun _ => .ok a
+@[inline] def pure {α : Type u} (a : α) : Reader α := fun _ => .ok a
 
 /-- Read a function and an argument, apply. The first refusal wins. -/
-@[inline, expose] def ap {α β : Type u} (rf : Reader (α → β)) (ra : Reader α) : Reader β :=
+@[inline] def ap {α β : Type u} (rf : Reader (α → β)) (ra : Reader α) : Reader β :=
   fun ms =>
     match rf ms with
     | .error e => .error e
@@ -149,13 +134,13 @@ of evaluating (NOTES.md, "What is exposed, and why"). -/
 
 /-- Read the member named `k` (absent: what `α`'s member decoder says). A
 refusal is located at `k`. -/
-@[inline, expose] def field {α : Type u} [DecodeField α] (k : String) : Reader α :=
+@[inline] def field {α : Type u} [DecodeField α] (k : String) : Reader α :=
   fun ms => (decodeField (member? ms k)).mapError (DecodeError.within (.member k))
 
 end Reader
 
 /-- **Read an object** with `r`, under the repeated-name policy `rep`. -/
-@[expose] def decodeObjectWith {α : Type u} (rep : Repeats) (r : Reader α) :
+def decodeObjectWith {α : Type u} (rep : Repeats) (r : Reader α) :
     JsonValue → Except DecodeError α
   | .obj ms =>
     match rep with
@@ -169,7 +154,7 @@ end Reader
 
 /-- **Read an object** with `r`, refusing one that names a member twice: the
 default, and what every derived decoder does. -/
-@[expose] def decodeObject {α : Type u} (r : Reader α) : JsonValue → Except DecodeError α :=
+def decodeObject {α : Type u} (r : Reader α) : JsonValue → Except DecodeError α :=
   decodeObjectWith .refuse r
 
 /-! ## The member lemmas -/

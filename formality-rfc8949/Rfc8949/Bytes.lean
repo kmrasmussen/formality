@@ -4,9 +4,9 @@
 module
 
 public import Rfc8949.Deterministic
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Rfc8949.Decode
 import all Rfc8949.Deterministic
 
@@ -36,8 +36,7 @@ accumulator, the decoder walks the `ByteArray` by index. They are proved equal
 nesting limit — and registered `@[csimp]`, so the compiler runs the fast code
 wherever an entry point is called.
 
-**The csimp trap, closed by layout.** formality-parse found (its NOTES, "What
-remains" (4)) that a `@[csimp]` only applies where it is in scope when the
+**The csimp trap, closed by layout.** formality-parse found that a `@[csimp]` only applies where it is in scope when the
 *caller* is compiled. Here each entry point is declared in the same module as
 its csimp, so no module can name `decodeBytes` without the replacement being
 visible.
@@ -46,8 +45,8 @@ visible.
 `List UInt8`. A decoded byte string therefore still becomes a list (one
 allocation per byte), and a value built from a `ByteArray` still starts as
 one. That is a representation choice of the
-reference, not of this module; NOTES.md ("The ByteArray path") has the
-measurements and the honest wall.
+reference, not of this module, and it bounds what this path can save on
+large payloads.
 -/
 
 public section
@@ -234,10 +233,9 @@ theorem rest_nil (b : ByteArray) {i : Nat} (h : ¬ i < b.size) : rest b i = [] :
   simp only [rest, bytes, List.drop_eq_nil_iff, Array.length_toList, ByteArray.size_data]; omega
 
 /-- The `k` bytes from position `i`, consed onto `acc` from the last one
-back: one cell per byte and no intermediate array. (It measured the same as
-the obvious `(b.extract i (i + k)).data.toList`, ~17 ms per MiB on this
-machine: the cost is the list cells, which `Item`'s representation requires —
-NOTES.md, "the payload is a list".) -/
+back: one cell per byte and no intermediate array. (It measured no faster
+than the obvious `(b.extract i (i + k)).data.toList`: the cost is the list
+cells, which `Item`'s representation requires.) -/
 def sliceList (b : ByteArray) (i : Nat) : Nat → List UInt8 → List UInt8
   | 0, acc => acc
   | k + 1, acc => if h : i + k < b.size then sliceList b i k (b[i + k] :: acc) else acc

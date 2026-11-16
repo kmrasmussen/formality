@@ -4,7 +4,7 @@
 module
 
 public import Rfc3986.Abnf
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Abnf
 
 /-!
@@ -34,7 +34,7 @@ namespace Rfc3986.Grammar
 
 open Abnf
 
-/-! Every rule below is `@[expose]`d, one by one (FP-cgdv0as7): this file is
+/-! Every rule below is `@[expose]`d, one by one: this file is
 RFC 3986 Appendix A (and RFC 5234 B.1) written down as DATA. A rule's body is
 the RFC's text, the interface itself, not an implementation of it; dependents
 and this package decide `WF` and `accepts` over it in the kernel. The eight

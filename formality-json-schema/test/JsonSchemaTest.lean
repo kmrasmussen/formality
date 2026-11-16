@@ -6,22 +6,20 @@ module
 import JsonSchema2020
 import Spec
 import Check
--- The kernel-evaluated reader facts. This module itself imports only what a
--- client may: every derived instance below is elaborated against the
--- library's exposed surface, so the suite is also the witness that
--- `deriving Json.Schema.Conforms` needs no hidden body (FP-y3fs7909).
-import JsonSchemaEvaluated
+-- This module imports only what a client may: every derived instance below
+-- is elaborated against the library's exposed surface, so the suite is also
+-- the witness that `deriving Json.Schema.Conforms` needs no hidden body. The
+-- kernel-evaluated reader facts are the plain library `JsonSchemaEvaluated`.
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
 -- The suite is the slim witness: derived schemas, their conformance proofs,
 -- the validator and the emitter at run time, and no `Lean*` module in this
 -- module's run-time closure (its emitted C calls
--- `lean_initialize_runtime_module()`). formality-lake's row declares
--- `jsonschematest` slim, so the gate's SlimCheck keeps it so.
+-- `lean_initialize_runtime_module()`, never `lean_initialize()`).
 #lean_free_at_runtime
 
 /-!
-# `jsonschematest` — derived schemas, the validator compiled, the reader, five Specs
+# `lake exe jsonschematest` — derived schemas, the validator compiled, the reader, five Specs
 
 The conformance of every derived type is a theorem (`deriving
 Json.Schema.Conforms` proves it). This suite adds the compiled validator on
@@ -33,25 +31,25 @@ their teeth:
   counter is **the fork's pipeline**: `Lean.Json.parse` collapses a repeated
   name last-wins, and the validator then sees one member. On
   `{"role":"admin","role":"user"}` against `role: enum ["user"]` it accepts,
-  while a first-wins reader of the same bytes sees `admin`.
+  while a first-wins reader of the same bytes sees `"admin"`.
 * `closedWorldSpec` — "a closed object that validates names no member its
   `properties` does not" (`additionalProperties: false`). The counter opens
-  every schema — Ndugueo's `forValidation` applied to all types, a one-line
-  refactor — and accepts `{"role":"user","admin":true}`.
-* `unknownKeywordSpec` (FP-jx15f9gh) — "an object schema naming a member that
+  every schema — what a web framework's validation schema once did to an open
+  type, applied to all types, a one-line refactor — and accepts `{"role":"user","admin":true}`.
+* `unknownKeywordSpec` — "an object schema naming a member that
   is no keyword is refused". The counter is the lenient reader 2020-12 §6.5
   recommends, which reads `{"type":"string","pattern":"^[a-z]+$"}` as every
   string.
-* `exactlyOneSpec` (FP-3dxmqs3z) — "a `oneOf` that validates has exactly one
+* `exactlyOneSpec` — "a `oneOf` that validates has exactly one
   alternative that does". The counter is **the fork's `oneOf`**, validated as
   `anyOf`, which accepts `null` against `Option Json.Raw`'s `[{}, null]`.
-* `boundedTruthSpec` (FP-x7z1wxea) — "every `JsonValue.Bounded d` validates
+* `boundedTruthSpec` — "every `JsonValue.Bounded d` validates
   against the schema published for `d`". The counter is the object schema
-  MCP's own type for `structuredContent` suggests, false of `null` at `d = 1`.
+  MCP's own type for `"structuredContent"` suggests, false of `null` at `d = 1`.
 
 The reader's checks: every refusal with its message and location, the
-2020-12 meanings it reads (open `additionalProperties`, type arrays, `enum`
-with `null`, `const`, boolean schemas), references and the bounds; and the
+2020-12 meanings it reads (open `"additionalProperties"`, type arrays, `"enum"`
+with `null`, `"const"`, boolean schemas), references and the bounds; and the
 round trip, as a theorem on derived schemas and compiled.
 -/
 
@@ -82,7 +80,7 @@ inductive Shade where
 
 /-- A parameter, under `Option` too: `LawfulCodec` since formality-json's
 handler adds the `NeverNull α` the `Option α` field needs (found here,
-FP-s2429bvj; fixed in formality-json, FP-vbepsh2c). -/
+fixed in formality-json). -/
 structure Box (α : Type) where
   item : α
   items : List α
@@ -127,10 +125,10 @@ structure Grant where
   role : String
   deriving Encode, Decode, LawfulCodec, HasSchema, Schema.Conforms
 
-/-! ## Ndugueo's corrections, pinned -/
+/-! ## The corrections to the fork, pinned -/
 
-/-- **An `Option` field is not required** (Ndugueo's correction to the fork,
-which marked every field required). -/
+/-- **An `Option` field is not required** (a correction to the fork, which
+marked every field required). -/
 theorem point_required : (schemaOf Point).required = ["x", "y"] := rfl
 
 /-- Every field is a property, in field order. -/
@@ -173,10 +171,10 @@ def forkPipeline : Validator := fun s v =>
   | .obj ms => validateJson s (.obj (collapseLast ms))
   | v => validateJson s v
 
-/-- The escalation: an `admin` that a first-wins reader sees. -/
+/-- The escalation: an `"admin"` that a first-wins reader sees. -/
 def escalation : Members := [("role", .str "admin"), ("role", .str "user")]
 
-/-- The grant schema: `role` must be `user`. -/
+/-- The grant schema: `"role"` must be `"user"`. -/
 def userOnly : Schema := Schema.object [("role", Schema.string (enum := some ["user"]))] ["role"]
 
 /-- The fork's pipeline accepts the escalation. Kernel-checked. -/
@@ -201,10 +199,11 @@ def ClosedWorld (V : Validator) : Prop :=
   ∀ (props : List (String × Schema)) (req : List String) (ms : Members),
     V (Schema.object props req) (.obj ms) = .ok () → ∀ n ∈ names ms, n ∈ props.map (·.1)
 
-/-- **Every schema opened**: Ndugueo's `forValidation`, applied to all. -/
+/-- **Every schema opened**: what a web framework's validation schema once did
+to an open type, applied to all. -/
 def openEverything : Validator := fun s v => validateJson { s with additionalProperties := true } v
 
-/-- An extra `admin` member. -/
+/-- An extra `"admin"` member. -/
 def extraMember : Members := [("role", .str "user"), ("admin", .bool true)]
 
 /-- The schema with only `role`. -/
@@ -231,7 +230,7 @@ def closedWorldSpec : Formality.Spec Validator where
 
 /-! `unknownKeywordSpec` and the reader's 2020-12 meanings evaluate the
 reader in the kernel, which needs its body: they are in
-`JsonSchemaEvaluated`, the one test module that does `import all`. -/
+`JsonSchemaEvaluated`, a plain (non-`module`) file that sees every body. -/
 
 /-! ## The round trip, on the derived schemas -/
 
@@ -251,13 +250,13 @@ theorem box_roundTrip : ofValue (toValue (schemaOf (Box Nat))) = .ok (schemaOf (
   ofValueWith_toValue {} _ (by decide)
 
 /-- A hand-built `oneOf` reads back as itself: the emitter writes it, the
-reader reads it as `oneOf`, never as `anyOf` (FP-3dxmqs3z). -/
+reader reads it as `oneOf`, never as `anyOf`. -/
 theorem oneOf_roundTrip :
     ofValue (toValue (Schema.oneOfSchemas [Schema.string, Schema.null])) =
       .ok (Schema.oneOfSchemas [Schema.string, Schema.null]) :=
   ofValueWith_toValue {} _ (by decide)
 
-/-! ## `exactlyOneSpec` (FP-3dxmqs3z) -/
+/-! ## `exactlyOneSpec` -/
 
 /-- A `oneOf` that validates has **exactly one** alternative that does
 (2020-12 §10.2.1.3). -/
@@ -273,7 +272,7 @@ def oneOfAsAnyOf : Validator := fun s v =>
   | _, _ => validateJson s v
 
 /-- `{}` or `null`: `Option Json.Raw`, as the fork publishes it — the case
-where `oneOf` and `anyOf` part (NOTES.md, "Alternatives rejected"). -/
+where `oneOf` and `anyOf` part: `null` matches both alternatives. -/
 def rawOrNull : List Schema := [Schema.any, Schema.null]
 
 /-- The fork's reading accepts `null`, which both alternatives match. -/
@@ -299,15 +298,15 @@ def exactlyOneSpec : Formality.Spec Validator where
     rw [rawOrNull_two] at this
     cases this
 
-/-! ## `boundedTruthSpec` (FP-x7z1wxea)
+/-! ## `boundedTruthSpec`
 
 The property is over the schema a family of types publishes, one per bound:
 **every value of `Bounded d` validates against the schema for `d`** — the
 schema is true. `{}` satisfies it. The counter is the schema a reader of the
-MCP specification would write for `structuredContent`, which MCP declares
+MCP specification would write for `"structuredContent"`, which MCP declares
 as an object (`{ [key: string]: unknown }`): `{"type":"object"}`, open. It is
 false of `Bounded d`, which may hold an array or a scalar — `null`, at
-`d = 1`. (A schema claiming the depth itself, a `maxDepth`, cannot be
+`d = 1`. (A schema claiming the depth itself, a `"maxDepth"`, cannot be
 written: `Json.Schema` has no field for it, and the reader refuses the name
 as an unknown keyword — checked in `bounded`, below.) -/
 
@@ -318,7 +317,7 @@ def TrueOfBounded (schemaFor : Nat → Schema) : Prop :=
 
 open Rfc8259.JsonValue (Bounded) in
 /-- **`Bounded d`'s schema is true, with teeth**: `{}` satisfies it; the
-object schema MCP's own type for `structuredContent` suggests does not. -/
+object schema MCP's own type for `"structuredContent"` suggests does not. -/
 def boundedTruthSpec : Formality.Spec (Nat → Schema) where
   prop := TrueOfBounded
   impl := fun d => schemaOf (Bounded d)
@@ -380,7 +379,7 @@ def validator : CheckM Unit := do
   -- open world
   checkEq "open world admits an unmodelled member"
     (verdict (schemaOf ChatRequest) "{\"model\":\"m\",\"top_p\":0.9}") "ok"
-  checkEq "…and still checks a modelled one (Ndugueo's forValidation did not)"
+  checkEq "…and still checks a modelled one (a schema opened by dropping its properties does not)"
     (verdict (schemaOf ChatRequest) "{\"model\":\"m\",\"temperature\":\"hot\"}")
     "Invalid property 'temperature': No schema in anyOf matched"
   checkEq "…and still requires one" (verdict (schemaOf ChatRequest) "{\"top_p\":0.9}")
@@ -479,7 +478,7 @@ def reader : CheckM Unit := do
   checkEq "…at any depth, located" (readOf
     "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"pattern\":\"^a$\"}}}")
     "at /properties/a: keyword not implemented by this validator: pattern"
-  -- `format`: an annotation (2020-12 §7.2.1's default), FP-3dxmqs3z
+  -- `format`: an annotation (2020-12 §7.2.1's default)
   checkEq "format is an annotation: read, asserting nothing" (readOf
     "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"format\":\"email\"}}}")
     "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"additionalProperties\":true}"
@@ -498,7 +497,7 @@ def reader : CheckM Unit := do
     "{\"type\":\"integer\",\"description\":\"d\"}"
   checkEq "an annotation of the wrong type" (readOf "{\"title\":5}")
     "at the root: title must be a string"
-  -- `oneOf`: exactly one (2020-12 §10.2.1.3), FP-3dxmqs3z
+  -- `oneOf`: exactly one (2020-12 §10.2.1.3)
   checkEq "oneOf is read as itself" (readOf "{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}")
     "{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}"
   checkEq "oneOf: one alternative matches" (readThenValidate
@@ -581,7 +580,7 @@ def reader : CheckM Unit := do
     "{\"$defs\":{\"a/b~c\":{\"type\":\"null\"}},\"$ref\":\"#/$defs/a~1b~0c\"}") "{\"type\":\"null\"}"
   checkEq "the emitter escapes it" (toText (Schema.anyOfSchemas [Schema.null] (refName := some "a/b")))
     "{\"$defs\":{\"a/b\":{\"anyOf\":[{\"type\":\"null\"}]}},\"$ref\":\"#/$defs/a~1b\"}"
-  -- RFC 6901 §6 (FP-c86c59zs): a `$ref` is a URI fragment, so a name holding a
+  -- RFC 6901 §6: a `$ref` is a URI fragment, so a name holding a
   -- character the fragment rule does not admit is percent-encoded, and read back.
   checkEq "the emitter percent-encodes a name the fragment rule does not admit"
     (toText (Schema.anyOfSchemas [Schema.null] (refName := some "a b%é")))
@@ -641,7 +640,7 @@ def conformance : CheckM Unit := do
     ({ id := 18446744073709551615, delta := -128, shade := .dark, corner := (-1, 2) } : Account))
   check "Labelled (extends)" (conformsAt ({ x := 1, y := 2, label := some "l", tag := "t" } : Labelled))
 
-/-! ## `JsonValue.Bounded d` (FP-x7z1wxea) -/
+/-! ## `JsonValue.Bounded d` -/
 
 open Rfc8259.JsonValue (Bounded) in
 /-- What the decoder makes of a text, as `Bounded d`: `ok`, or the refusal. -/

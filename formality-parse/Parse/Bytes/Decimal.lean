@@ -53,12 +53,9 @@ handful of facts about its UTF-8 bytes: each is an ASCII digit
 
 None of them is about a grammar: each grammar's own digit predicate (JSON's
 `isDigit`, `isDigit1to9`, `digitVal`; HTTP's `isDigit`, `digitsToNat`) is
-connected to these by a one-line corollary in its own module. They were in
-`Parse.Rfc.Rfc8259.Number`, whence `Rfc9112` borrowed them, until
-2026-11-12 (FP-wm6mdjn5); names unchanged, namespace `Parse.Rfc8259` →
-`Parse`. `toString_bytes_digit`, `toString_head_range` and the byte fold are
-new with the move: they are the grammar-free statements HTTP had been reaching
-JSON's `isDigit1to9` and `digitVal` for.
+connected to these by a one-line corollary in its own module, so no grammar
+reaches into another's (HTTP into JSON's `isDigit1to9` and `digitVal`, say) for
+a fact about digits.
 
 Built on core's `Nat.toDigits` theory (`Nat.isDigit_of_mem_toDigits`,
 `Nat.toDigits_eq_ite`, `Nat.ofDigitChars_ten_toDigits`) rather than re-derived.

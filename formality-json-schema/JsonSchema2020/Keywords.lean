@@ -21,11 +21,11 @@ public section
 # `Json.Schema` — a JSON Schema, as a Lean value
 
 The subset of JSON Schema 2020-12 the stack derives from its types and
-validates against (NOTES.md, "The dialect", has the keyword table). A schema
+validates against (README.md, "The dialect", has the keyword table). A schema
 is a structure of keywords, not a JSON document: there is no way to write one
-with a misspelt keyword or a keyword of the wrong type. `Json.Schema.Emit`
-writes it as a 2020-12 document and `Json.Schema.Read` reads one, refusing
-every keyword this structure has no field for (NOTES.md, "Reading a schema").
+with a misspelt keyword or a keyword of the wrong type. `JsonSchema2020.Emit`
+writes it as a 2020-12 document and `JsonSchema2020.Read` reads one, refusing
+every keyword this structure has no field for, never ignoring it.
 
 ## What changed from the fork, in this file
 
@@ -34,14 +34,13 @@ every keyword this structure has no field for (NOTES.md, "Reading a schema").
   2020-12 meaning is *exactly one*. For `Option Json.Raw` (`anyOf [{}, null]`)
   `null` matches both branches, so a standard validator refused what the
   server accepted. The keyword now names the rule that is enforced. A real
-  `oneOf` (`Kind.oneOf`, exactly one) exists since FP-3dxmqs3z, for schemas
-  *received* — every server in the tree still publishes the fork's `oneOf`
-  until it is on this package — and nothing derives it.
+  `oneOf` (`Kind.oneOf`, exactly one) exists for schemas *received*; nothing
+  derives it.
 * **`additionalProperties`** is a field. The fork wrote `false` whenever
-  `properties` was set, and Ndugueo carried its open-world opt-out as a marker
-  string in `description` (`x-ndugueo-open-world`) because it could not add a
-  field upstream. Here it is the keyword itself, validated and published.
-* **`Decimal`** (formality-parse's exact number) replaces `Lean.JsonNumber`;
+  `properties` was set, so an open-world opt-out had to be carried outside the
+  schema (a marker string in `description`), there being no field for it
+  upstream. Here it is the keyword itself, validated and published.
+* **`Decimal`** (formality-rfc8259's exact number) replaces `Lean.JsonNumber`;
   the fields are the same, so every bound proof carried over by renaming.
 -/
 
@@ -49,14 +48,14 @@ namespace Json
 
 open Rfc8259 (Decimal)
 
-/-- The instance type a schema constrains (2020-12 `type`), or a schema form
+/-- The instance type a schema constrains (2020-12 `"type"`), or a schema form
 without one: `anyOf` (its alternatives are in `Schema.anyOf`) and `any` (no
 constraint, the schema `{}`). -/
 inductive Schema.Kind where
   | string | integer | number | boolean | array | object | anyOf | null | any
   /-- `oneOf` (2020-12 §10.2.1.3): exactly one alternative (`Schema.oneOf`).
   Never derived — the stack's own types mean `anyOf` — and read from a
-  received schema (FP-3dxmqs3z). -/
+  received schema. -/
   | oneOf
   deriving Repr, DecidableEq, Inhabited
 
@@ -75,25 +74,25 @@ standard's normative spelling, not an implementation of it; the reader's
   | .null    => some "null"
   | .anyOf | .oneOf | .any => none
 
-/-- **A JSON Schema** (the 2020-12 subset of NOTES.md, "The dialect").
+/-- **A JSON Schema** (the 2020-12 subset of README.md, "The dialect").
 
 Every field but `kind` is a keyword, absent by default. Which keywords mean
 something for which kind is the validator's business (`Json.Schema.validate`);
 an inapplicable keyword is ignored by validation, as 2020-12 ignores `minimum`
 on a string. -/
 structure Schema where
-  /-- `type`, or the form `anyOf` / `{}`. -/
+  /-- `"type"`, or the form `"anyOf"` / `{}`. -/
   kind : Schema.Kind
   /-- `properties`: the schema of each named member, in order. -/
   properties : Option (List (String × Schema)) := none
   /-- `additionalProperties`, as a boolean: may an object have a member that
   `properties` does not name? **`false` by default — the closed world**, which
   catches a misspelt member; `true` is the explicit, per-type opt-out
-  (Ndugueo's `@[open_world]`). Only consulted when `properties` is `some`. -/
+  (`@[open_world]`). Only consulted when `properties` is `some`. -/
   additionalProperties : Bool := false
   /-- `items`: the schema of every item (after the `prefixItems`). -/
   items : Option Schema := none
-  /-- `prefixItems`: positional item schemas — item `i` against schema `i`. -/
+  /-- `prefixItems`: positional item schemas — the n-th item against the n-th schema. -/
   prefixItems : Option (List Schema) := none
   /-- `required`: member names an object must have. -/
   required : List String := []
@@ -123,11 +122,11 @@ structure Schema where
   maxItems : Option Nat := none
   /-- The name under which this schema is hoisted to `$defs`, written as
   `{"$ref": "#/$defs/name"}` where it occurs. Serialisation only: the
-  validator does not read it (`Schema.Refs` says what is checked about it). -/
+  validator does not read it (`Schema.refsResolved_iff` says what is checked about it). -/
   refName : Option String := none
   -- Not `Repr`: Lean derives it for a nested structure as a `partial` def,
-  -- an opaque constant in the trust surface (found by the gate's audit,
-  -- 2026-11-12), and nothing needs it — a schema is read as its document,
+  -- an opaque constant in the trust surface (found by the trust-surface
+  -- audit, 2026-11-12), and nothing needs it — a schema is read as its document,
   -- `toText`.
   deriving Inhabited
 
@@ -169,7 +168,7 @@ member not named in `props` is refused.
   { kind := .object, properties := some props, required := req }
 
 /-- The same object, open: members not named in `props` are allowed (and
-not validated). Ndugueo's `@[open_world]`.
+not validated): what `@[open_world]` derives.
 `@[expose]`d: a record literal of the schema value ("Constructors", above). -/
 @[expose] def openObject (props : List (String × Schema)) (req : List String := []) : Schema :=
   { kind := .object, properties := some props, required := req, additionalProperties := true }
@@ -210,7 +209,7 @@ not), within the bounds.
 
 /-- Exactly one of `schemas` (2020-12 `oneOf`). No derived type uses it: a
 derived union is `anyOf`, because `Option Json.Raw`'s `null` matches both of
-its alternatives (NOTES.md, "Alternatives rejected").
+its alternatives, and exactly-one would refuse `none`.
 `@[expose]`d: a record literal of the schema value ("Constructors", above). -/
 @[expose] def oneOfSchemas (schemas : List Schema) : Schema :=
   { kind := .oneOf, oneOf := some schemas }
@@ -220,7 +219,7 @@ definition.
 `@[expose]`d: a record literal of the schema value ("Constructors", above). -/
 @[expose] def any (refName : Option String := none) : Schema := { kind := .any, refName := refName }
 
-/-- A positional array: item `i` against `schemas[i]`; further items are not
+/-- A positional array: the n-th item against `schemas[n]`; further items are not
 constrained (2020-12 `prefixItems` without `items`).
 `@[expose]`d: a record literal of the schema value ("Constructors", above). -/
 @[expose] def tuple (schemas : List Schema) : Schema := { kind := .array, prefixItems := some schemas }
@@ -229,9 +228,8 @@ constrained (2020-12 `prefixItems` without `items`).
 
 `fold`, `foldProps` and `foldList` are `@[expose]`d: a statement combinator —
 "at every node of the tree" is said through `fold`, so its equations are its
-meaning, and a client proves such a statement by unfolding them
-(`Ndugueo.Schema.opened_open`: no node of an opened schema is closed, by
-`rw [Schema.fold]`). `refDefs`, `refNames` and `refsResolved` are procedures
+meaning, and a client proves such a statement by unfolding them (that no
+node of an opened schema is closed, by `rw [Schema.fold]`). `refDefs`, `refNames` and `refsResolved` are procedures
 built on it, hidden; `refsResolved_iff` says what `refsResolved` decides. -/
 
 mutual
@@ -299,7 +297,7 @@ def refNames (schema : Schema) : List String :=
     | none => []) schema
 
 /-- Every reference has a definition in the same tree, so the emitted
-document's every `$ref` resolves inside its own `$defs` (`Schema.Refs`). -/
+document's every `$ref` resolves inside its own `$defs` (`refsResolved_iff`). -/
 def refsResolved (schema : Schema) : Bool :=
   (refNames schema).all fun name => decide (name ∈ (refDefs schema).map Prod.fst)
 

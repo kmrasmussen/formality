@@ -5,8 +5,9 @@ module
 
 public import Rfc8259.Lexical
 public import Parse.Bytes.Utf8
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 
 public section
@@ -17,7 +18,7 @@ public section
 A consumer that must fit a value into a size limit — an MCP tool result under a
 client's character budget, a log line, a header — needs to know what the
 printer's escaping costs. `printString` (this package's printer, the one
-`Mcp.frame` puts on the wire) escapes by a fixed rule, so its cost is a
+an MCP server's framing puts on the wire) escapes by a fixed rule, so its cost is a
 theorem, not an estimate:
 
 * **in general**, a character costs at most 6 bytes of output: `\u00XX` for a
@@ -31,7 +32,7 @@ theorem, not an estimate:
 Both are stated in UTF-8 BYTES of output, the strongest unit: a string's
 Unicode scalar count is at most its byte count (`length_le_utf8ByteSize`,
 which with the other facts about a `String`'s byte size that mention no JSON
-is in `Parse.Bytes.Utf8` since 2026-11-12, FP-wm6mdjn5),
+is in `Parse.Bytes.Utf8` since 2026-11-12),
 and so is its UTF-16 code-unit count (a 1–3 byte scalar is one unit, a 4-byte
 one two), so one byte bound covers a limit counted in any of the three. The
 UTF-16 half is arithmetic stated here, not a theorem: Lean's `utf16Length`
@@ -46,7 +47,8 @@ open Parse
 /-- The characters the printer renders in at most two bytes per input byte:
 everything but the C0 controls that have no short escape. `@[expose]`d: a
 decidable specification — the size bound is stated through it (§7's short
-escapes), and parfit-frontdesk decides it on its log lines. -/
+escapes), and a client decides it of the lines it will print (a log line
+whose size it must bound, say). -/
 @[expose] def shortEscapable (c : Char) : Bool :=
   !(c.toNat < 0x20) || c == '\n' || c == '\r' || c == '\t' || c.toNat == 0x08 || c.toNat == 0x0C
 

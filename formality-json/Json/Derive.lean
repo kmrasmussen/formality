@@ -15,15 +15,14 @@ public import Json.Recursive
 -- `Json.fieldDepthOf`, `Json.depthMembers_*`. shake: keep
 public import Json.Depth
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Tagged
 import all Json.Recursive
 
 -- This module's `Lean` imports are `meta` only: the handler runs at compile
 -- time, and the code it writes references only run-time modules of this
--- package and formality-parse. So an executable that uses derived codecs
--- does not link libLean (`jsontest`, declared slim in formality-lake's
--- `BuildGraph/Tree.lean`). The check below is the compiler's own rule, run on
+-- package, formality-rfc8259 and formality-parse. So an executable that uses derived codecs
+-- does not link libLean (`jsontest` is such an executable). The check below is the compiler's own rule, run on
 -- this module's environment (formality-core/LeanFree.lean).
 #lean_free_at_runtime
 
@@ -82,10 +81,11 @@ under an `Option`.
 ## What is refused, and why
 
 * **A recursive type mentioning itself other than through `List`, `Array` and
-  `Option`** (`Nat × T`, `Except E T`, a user structure holding a `T`, a
+  `Option`** (`Nat × T`, `Except E T`, a user structure holding one, a
   non-uniform parameter `T (List α)`), `Option` directly under `Option` around
   it, and a recursive structure that `extends` another. Each is named in the
-  refusal. NOTES.md, the honest wall.
+  refusal (README.md, "The honest wall": a general answer needs a class of
+  traversable containers, which this handler does not have).
 * **Constructors with unnamed fields** (`| c : Nat → T`). Lean writes them as
   `{"c": x}` or `{"c": [x, y]}`; supporting that is a positional reader with
   its own `Agree`. Name the fields.
@@ -99,7 +99,7 @@ Everything below is in a `meta section`, and every `Lean*` import of this
 module is `meta`: the handler exists at compile time only. The commands it
 writes name `Json.*` and `Rfc8259.*` — run-time modules with no `Lean*`
 import — so a module that says `deriving Json.Encode` adds nothing to its
-executable's start-up but formality-parse's and this package's own code.
+executable's start-up but formality-rfc8259's and this package's own code.
 Lean's `deriving ToJson` is the model for the shapes; unlike it, nothing here
 is `partial` — recursive types included — and the law is generated, not
 assumed.
@@ -115,7 +115,7 @@ open Lean.Elab.Deriving (mkInductArgNames mkInductiveApp mkImplicitBinders mkIns
 /-- A **constructor's tag** on the wire: its last component, as written (Lean's
 `ToJson` convention). Never a field's member name: that is `fieldWireName`,
 which reads the type's renaming. The two are separate functions, and this one
-is not called `wireName`, so a handler cannot take a field's name from the
+is deliberately not called wireName, so a handler cannot take a field's name from the
 function that ignores `@[json_snake_case]` without saying so. -/
 def tagName (n : Name) : String :=
   n.eraseMacroScopes.getString!
@@ -172,7 +172,7 @@ def checkSupported (cls : Name) (indVal : InductiveVal) : MetaM Unit := do
 
 /-- The member names of fields `names` of `owner` (a constructor, or a
 structure), in order: `fieldWireName` of each. **Two fields on one member
-name** (`fooBar` and `foo_bar` under `@[json_snake_case]`) would be one member
+name** (`fooBar : Nat` and `foo_bar : Nat` under `@[json_snake_case]`) would be one member
 written twice: refused here, naming both, rather than by a `decide` deep in the
 derived proof. -/
 def wiresOf (cls declName owner : Name) (names : Array Name) : MetaM (Array String) := do
@@ -206,7 +206,8 @@ def ctorFields (cls : Name) (indVal : InductiveVal) (ctor : Name) : MetaM CtorFi
 
 /-- A structure's fields and member names: its *flattened* fields (`extends`
 included), which are its members — not its constructor's binders, which name a
-parent as one field (`toPoint`). The constructor is checked by `ctorFields`
+parent as one field (`extends Point` gives the constructor one binder, toPoint).
+The constructor is checked by `ctorFields`
 (unnamed, dependent fields refused). -/
 def structWires (cls : Name) (indVal : InductiveVal) : MetaM (Array Name × Array String) := do
   let fields := getStructureFieldsFlattened (← getEnv) indVal.name (includeSubobjectFields := false)
@@ -281,8 +282,8 @@ def optionParams (indVal : InductiveVal) : MetaM (Array Nat) := do
 `LawfulCodec`, and `[Json.NeverNull α]` for each parameter a field holds under
 `Option` (`optionParams`). Without the last, `deriving LawfulCodec` failed on
 `structure Box (α) where label : Option α` with Lean's "failed to synthesize
-`Json.LawfulField (Option α)`" — found by formality-json-schema (FP-s2429bvj),
-fixed here (FP-vbepsh2c). -/
+`Json.LawfulField (Option α)`" — found by formality-json-schema, fixed
+here. -/
 def lawfulBinders (indVal : InductiveVal) (argNames : Array Name) :
     TermElabM (Array (TSyntax ``Lean.Parser.Term.bracketedBinder)) := do
   let bs ← binders indVal argNames [``Json.Encode, ``Json.Decode, ``Json.LawfulCodec]
@@ -349,8 +350,8 @@ def lawfulStructure (indVal : InductiveVal) : TermElabM (Array Command) := do
 
 /-! ## Inductive types: tagged -/
 
-/-- The match pattern `@C _ … _ a b` for a constructor with parameters
-`numParams` and fields bound to `vars`. -/
+/-- The match pattern `@C _ … _ a b` for a constructor with
+`InductiveVal.numParams` parameters and fields bound to `vars`. -/
 def ctorPattern (indVal : InductiveVal) (ctor : Name) (vars : Array Ident) : TermElabM Term := do
   let ps ← (List.replicate indVal.numParams ()).toArray.mapM fun _ => `(_)
   `(@$(mkCIdent ctor):ident $ps:term* $vars:term*)
@@ -511,7 +512,7 @@ def recCtors (cls : Name) (group : Array Name) (indVal : InductiveVal) : MetaM (
           throwError "deriving {cls}: field `{cf.fields[i]!}` of `{privateToUserName ctor}` contains \
             a type of its own `mutual` block other than as that type (at its own parameters) \
             under `List`, `Array` and `Option`:{indentExpr ty}\nA total codec is derived only \
-            through those (formality-json NOTES.md). Write the instances by hand."
+            through those (formality-json's README, \"The honest wall\"). Write the instances by hand."
         | some s =>
           if s.optionOption then
             throwError "deriving {cls}: field `{cf.fields[i]!}` of `{privateToUserName ctor}` has \
@@ -520,7 +521,7 @@ def recCtors (cls : Name) (group : Array Name) (indVal : InductiveVal) : MetaM (
           shapes := shapes.push s
       return { ctor, fields := cf.fields, wires := cf.wires, shapes }
 
-/-- `EncBelow` of a nested shape; `n` is the bound of the value being encoded. -/
+/-- `Json.Rec.EncBelow` of a nested shape; `n` is the bound of the value being encoded. -/
 def encTerm (encs : Array Ident) (n : Term) : Shape → TermElabM Term
   | .self i => `(fun c (_ : sizeOf c < $n) => $(encs[i]!) c)
   | .list s => do `(Json.Rec.EncBelow.list $(← encTerm encs n s))
@@ -528,7 +529,7 @@ def encTerm (encs : Array Ident) (n : Term) : Shape → TermElabM Term
   | .option s => do `(Json.Rec.EncBelow.optionValue $(← encTerm encs n s))
   | .plain => throwError "Json.Derive: a plain shape below a container (unreachable)"
 
-/-- `EncFieldBelow` of a field. -/
+/-- `Json.Rec.EncFieldBelow` of a field. -/
 def encFieldTerm (encs : Array Ident) (n : Term) : Shape → TermElabM Term
   | .plain => `(Json.Rec.EncFieldBelow.plain)
   | .option s => do `(Json.Rec.EncBelow.option $(← encTerm encs n s))
@@ -542,7 +543,7 @@ def withinTerm (n : Term) : Shape → TermElabM Term
   | .array s => do `(Json.Rec.Within.array $(← withinTerm n s))
   | .option s => do `(Json.Rec.Within.option $(← withinTerm n s))
 
-/-- `Below` of a nested shape. -/
+/-- `Json.Rec.Below` of a nested shape. -/
 def decTerm (recs : Array Ident) : Shape → TermElabM Term
   | .self i => pure recs[i]!
   | .list s => do `(Json.Rec.Below.list $(← decTerm recs s))
@@ -550,20 +551,20 @@ def decTerm (recs : Array Ident) : Shape → TermElabM Term
   | .option s => do `(Json.Rec.Below.optionValue $(← decTerm recs s))
   | .plain => throwError "Json.Derive: a plain shape below a container (unreachable)"
 
-/-- `FieldBelow` of a field. -/
+/-- `Json.Rec.FieldBelow` of a field. -/
 def decFieldTerm (recs : Array Ident) : Shape → TermElabM Term
   | .plain => `(Json.Rec.FieldBelow.plain)
   | .option s => do `(Json.Rec.Below.option $(← decTerm recs s))
   | s => do `(Json.Rec.Below.required $(← decTerm recs s))
 
-/-- `NonNull` of a nested shape's encoder. -/
+/-- `Json.Rec.NonNull` of a nested shape's encoder. -/
 def nonNullTerm (nes : Array Ident) : Shape → TermElabM Term
   | .self i => `(Json.Rec.NonNull.self $(nes[i]!))
   | .list _ => `(Json.Rec.NonNull.list _)
   | .array _ => `(Json.Rec.NonNull.array _)
   | _ => throwError "Json.Derive: no NonNull for this shape (unreachable: refused by `recCtors`)"
 
-/-- `Lawful` of a nested shape, from the induction hypotheses `ihs`. -/
+/-- `Json.Rec.Lawful` of a nested shape, from the induction hypotheses `ihs`. -/
 def lawTerm (ihs nes : Array Ident) : Shape → TermElabM Term
   | .self i => `(Json.Rec.Lawful.self $(ihs[i]!))
   | .list s => do `(Json.Rec.Lawful.list $(← lawTerm ihs nes s))
@@ -571,7 +572,7 @@ def lawTerm (ihs nes : Array Ident) : Shape → TermElabM Term
   | .option s => do `(Json.Rec.Lawful.optionValue $(← lawTerm ihs nes s) $(← nonNullTerm nes s))
   | .plain => throwError "Json.Derive: a plain shape below a container (unreachable)"
 
-/-- `LawfulF` of a field. -/
+/-- `Json.Rec.LawfulF` of a field. -/
 def lawFieldTerm (ihs nes : Array Ident) : Shape → TermElabM Term
   | .plain => `(Json.Rec.LawfulF.plain)
   | .option s => do `(Json.Rec.LawfulF.option $(← lawTerm ihs nes s) $(← nonNullTerm nes s))
@@ -702,7 +703,7 @@ def recDecodeInstance (indVal : InductiveVal) : TermElabM (Array Command) := do
   return #[← `(command| instance $bs:bracketedBinder* : Json.Decode $ty :=
     ⟨$(auxRefId indVal.name `jsonDecode)⟩)]
 
-/-- The `AgreeLe` proof of one constructor's members. -/
+/-- The `Json.Rec.AgreeLe` proof of one constructor's members. -/
 def agreeLeTerm (ihs nes : Array Ident) (rc : RecCtor) (vars : Array Ident) : TermElabM Term := do
   let mut acc ← `(Json.Rec.AgreeLe.nil _)
   for i in [:rc.fields.size] do
@@ -847,9 +848,9 @@ def lawfulHandler (declNames : Array Name) : CommandElabM Bool := do
 
 /-! ## `deriving EncodeDepth`: the type's nesting bound, computed
 
-`deriving Json.EncodeDepth` writes `instance : Json.EncodeDepth T D` where `D`
-is a term built from the fields: for a structure `max (… (max 0 B₁) …) Bₙ + 1`,
-`Bᵢ = Json.fieldDepthOf (fun x : T => x.fᵢ)` — the bound of field `fᵢ`'s
+`deriving Json.EncodeDepth` writes `instance : Json.EncodeDepth T D` where the
+bound D is a term built from the fields: for a structure `max (… (max 0 B₁) …) Bₙ + 1`,
+`Bᵢ = Json.fieldDepthOf (fun x : T => x.fᵢ)` — the bound of the i-th field's
 member codec, found by instance search on the projection's type, so the
 handler never writes a type. For a tagged inductive, `max` over the
 constructors of `1` (a bare tag) or the members' bound `+ 2` (`{"C": {…}}`),
@@ -862,7 +863,7 @@ A parameter `α` gets `{dα : Nat} [Json.EncodeDepth α dα]`: `Box α` is
 `Json.EncodeDepth (Box α) (max 0 dα + 1)`.
 
 **Refused: a recursive type.** Its depth grows with the value; there is no
-`D`. The refusal names the honest path (`JsonValue.Bounded.check?`). -/
+bound to write. The refusal names the honest path (`Rfc8259.JsonValue.Bounded.check?`). -/
 
 /-- The binders of a depth instance: the parameters implicit, `[Json.Encode α]`
 for each, and `{dα : Nat} [Json.EncodeDepth α dα]` for each type parameter. -/
@@ -880,7 +881,7 @@ def depthBinders (indVal : InductiveVal) (argNames : Array Name) :
   return bs
 
 /-- The members' bound `max (… (max 0 B₁) …) Bₙ` and its proof, over the bound
-terms `bs` and the member values `vals`. -/
+terms `bounds` and the member values `vals`. -/
 def membersDepth (wires : Array String) (bounds vals : Array Term) : TermElabM (Term × Term) := do
   let mut b ← `(0)
   let mut p ← `(Json.depthMembers_nil)

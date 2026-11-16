@@ -12,36 +12,35 @@ public section
 
 ## What it is for
 
-A package DAG is a statement about *packages*: "`formality-oauth` does not
-depend on `formality-oidc`". Lake checks the half of it that is about
-`require`s — a module cannot import from a package that is not in the
-workspace. It does not check the half that matters once the workspace is
-shared: inside one build, every package's modules are on `LEAN_PATH`, so a
-module in `formality-oauth` can `import Oidc.Spec.Core1` the moment any dependent
-has built it. Nothing fails; the layering is gone.
+A package DAG is a statement about *packages*: "the OAuth package does not
+depend on the OpenID Connect package above it". Lake checks the half of it
+that is about `require`s — a module cannot import from a package that is not
+in the workspace. It does not check the half that matters once the workspace
+is shared: inside one build, every package's modules are on `LEAN_PATH`, so a
+module of the OAuth package can import an OpenID Connect module the moment any
+dependent has built it. Nothing fails; the layering is gone.
 
 `#forbid_imports R₁ R₂ …` turns the rule into a build-time fact. It fails the
 elaboration of the file it sits in if **any** module in that file's import
 closure (`Environment.header.moduleNames` — every module transitively loaded,
 not only the direct imports) has one of the given roots as a name prefix.
 
-Name prefixes are compared component-wise (`Name.isPrefixOf`), so `Oauth`
-forbids `Oauth.State` but not `OauthAs.Db`, and `Auth` does not forbid
-`Authz.Pdp`.
+Name prefixes are compared component-wise (`Name.isPrefixOf`), so `Client`
+forbids `Client.State` but not `ClientExt.Db`, and `Store` does not forbid
+`Storage.Disk`.
 
 ## Where to put it
 
 In the module whose closure *is* the package's surface — the package root
-(`Oauth.lean` imports every `Oauth.*` module), so the guard sees everything a
-downstream `import Oauth` would.
+(a root `P.lean` that imports every `P.*` module), so the guard sees
+everything a downstream `import P` would.
 
 ## What it cannot see, stated
 
 * **Only what the file imports.** A module the root does not import is outside
   the closure — the same limit `#mints` has. Package roots here import every
-  module of their library, and `fl-audit` already fails a package whose root
-  leaves modules out of its census.
-* **Inside a `module`, private imports — so it refuses there** (FP-196). A
+  module of their library, which a tree-wide census can check.
+* **Inside a `module`, private imports — so it refuses there.** A
   `module` file is elaborated at the exported level, where a module's
   non-`public` imports are not loaded and so are not in `moduleNames`: a
   private `import Oidc…` deep in the closure would pass. `ModuleView` holds the

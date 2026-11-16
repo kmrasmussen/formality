@@ -6,7 +6,7 @@ import Json.Refinement
 import Json.LeanBridge
 
 /-!
-# `Json.All` — everything formality-json declares, for the gate's audit
+# `Json.All` — everything formality-json declares, for audits of the whole package
 
 `Json` is the run-time umbrella (a `module`, Lean-free at run time). This plain
 file adds what does not belong there: `Json.Refinement` (a plain file, because

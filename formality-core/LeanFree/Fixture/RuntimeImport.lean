@@ -3,8 +3,8 @@
 
 module
 
--- The line `lake shake --fix` added to `Orm.Table` (af4e3242): a PRIVATE
--- run-time import of a `Lean*` module. Refused in the module itself.
+-- The line `lake shake --fix` once added to a database package's module: a
+-- PRIVATE run-time import of a `Lean*` module. Refused in the module itself.
 import Lean.Exception
 meta import LeanFree
 

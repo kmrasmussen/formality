@@ -8,9 +8,9 @@ public meta import ModuleView
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
 -- The commands run only while a file elaborates, so their analysis is a `meta`
--- import. Until FP-vqdaxvrk it was also imported at run time, beside a
--- `lake shake`-shaped `import Lean.Exception`, so every audit root and test
--- importing `ImportGuard` (bearertest's `BearerToy`) linked libLean.
+-- import. It was once also imported at run time, beside a `lake shake`-shaped
+-- `import Lean.Exception`, so every audit root and test importing
+-- `ImportGuard` linked libLean.
 #lean_free_at_runtime
 
 public section
@@ -47,7 +47,7 @@ closure contains every module a metaprogram's `meta import` loads.
 
 What it does not say: Lake's link line is phase-blind — an executable's
 `.rsp` lists the objects of `meta`-imported modules and `-lLean` too
-(measured 2026-11-11, ndugueo's `methodtest.rsp`), and the linker's
+(measured 2026-11-11, on a web framework's test executable), and the linker's
 `--gc-sections` drops what nothing reaches (`LeanFree.lean`). So the claim is
 what the module's code NEEDS at run time, not what a given link line names.
 

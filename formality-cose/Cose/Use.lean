@@ -22,16 +22,16 @@ public import Cose.Rfc9053.Ec2
 
 `Es256Key` is a P-256 key *admitted* for ES256 verification; it cannot be
 built without the proof that the checks passed (`admits` is a field), so the
-ES256 verifier of rung 3 takes an `Es256Key` and a key whose `alg` says
+ES256 verifier layered above this package takes an `Es256Key` and a key whose `alg` says
 EdDSA, or whose `key_ops` omit `verify`, never reaches it — there is no check
 left for a caller to forget.
 
 * `kty` EC2 is the type: an `Es256Key` holds a `P256Key`, which only
   `Ec2.ofValue` makes, and only from `kty` 2 (`Ec2.ofValue_kty_crv`).
 * The curve is the type too, and that is a declared strengthening
-  (`es256-p256-only`, NOTES.md): RFC 9053 §2.1 defines ECDSA over P-256,
-  P-384 and P-521 and only *suggests* "SHA-256 be used only with curve
-  P-256"; we admit ES256 only over P-256. The attack it closes is §2.1.1's
+  (`es256-p256-only`, README.md, "Declared strengthenings"): RFC 9053 §2.1
+  defines ECDSA over P-256, P-384 and P-521 and only *suggests* "SHA-256 be
+  used only with curve P-256"; we admit ES256 only over P-256. The attack it closes is §2.1.1's
   own: "Changing the curve used to validate the signature … We currently do
   not have any way to deal with this version of the attack except to
   restrict the overall set of curves that can be used." WebAuthn's ES256 is
@@ -41,7 +41,7 @@ left for a caller to forget.
 
 What is not here: WebAuthn's stricter rule that a credential public key
 "MUST contain the "alg" parameter and MUST NOT contain any other OPTIONAL
-parameters" (WebAuthn L3 §6.5.1.1) belongs to rung 4, which reads its own
+parameters" (WebAuthn L3 §6.5.1.1) belongs to the WebAuthn layer, which reads its own
 specification; this layer implements COSE's.
 -/
 

@@ -1,6 +1,7 @@
 name = "formality-rfc6901"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
+version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 6901 JSON Pointer over formality-rfc8259's value: parse, print, evaluate, and the URI fragment form, proved"
@@ -8,12 +9,9 @@ description = "RFC 6901 JSON Pointer over formality-rfc8259's value: parse, prin
 # pointer as a list of reference tokens, its JSON-string syntax (§3, §4) with
 # the escape round trip, evaluation over `Rfc8259.JsonValue` (§4) with every
 # error condition a typed refusal, and the URI fragment identifier form (§6)
-# through formality-rfc3986's percent codec. NOTES.md is the account;
-# formality-standards/RFC6901-MATRIX.md is the requirement-by-requirement
-# evidence.
+# through formality-rfc3986's percent codec. README.md is the account.
 #
-# Split out of formality-parse on 2026-11-14 (slice S1 of FP-ntxf3cpe), where
-# it was `Parse.Rfc6901`.
+# Split out of formality-parse on 2026-11-14, where it was `Parse.Rfc6901`.
 #
 # formality-core is required by the LIBRARY: `Rfc6901` states its escape rule
 # as a `Formality.Spec`: the standards packages may import formality-core's

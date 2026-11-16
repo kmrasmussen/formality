@@ -4,9 +4,9 @@
 module
 
 public import Rfc8949.Decode
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Rfc8949.Decode
 
 /-!

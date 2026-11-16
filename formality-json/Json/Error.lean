@@ -4,7 +4,7 @@
 module
 
 public import Rfc8259.Value
--- RFC 6901: the one printer of a JSON Pointer in the tree (FP-c86c59zs).
+-- RFC 6901: the stack's one printer of a JSON Pointer.
 public import Rfc6901
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
@@ -26,8 +26,8 @@ and `/` in a member name escaped as `~0` and `~1`), the one standard notation
 for "a place in a JSON document" — and the one JSON Schema validators and
 RFC 9457 problem details already use. The printer is formality-rfc6901's
 `Rfc6901.Pointer.print`, whose text reads back as the same tokens
-(`Pointer.parse_print`); until FP-c86c59zs this module carried its own
-`escapeToken`, with no law relating it to any reader.
+(`Rfc6901.Pointer.parse_print`); before formality-rfc6901 this module carried its
+own token escaper, with no law relating it to any reader.
 -/
 
 namespace Json
@@ -83,8 +83,9 @@ inductive Reason where
   | expected (want : Kind) (found : Kind)
   /-- A member the type requires is absent. -/
   | missing
-  /-- **An object names a member twice.** Refused by default (NOTES.md, the
-  declared strengthening `json-unique-names`). -/
+  /-- **An object names a member twice.** Refused by default: readers that keep
+  the first and readers that keep the last would disagree about what was sent
+  (README.md, the declared strengthening `json-unique-names`). -/
   | duplicate (name : String)
   /-- A number that is not an integer where an integer is required (`1.5`
   for a `Nat`). `1.0` is an integer and is accepted. -/
@@ -143,19 +144,12 @@ structure DecodeError where
 
 namespace DecodeError
 
-/-! `here` and `within` below, and `kindOf` and `mismatch` after this
-namespace, are exposed: PENDING formality-mcp (value computation, not
-interface; FP-3xbcfa5m): they are in a derived decoder's evaluation closure,
-which formality-mcp's `Mcp.Theory` and `Mcp.Unsealed` run by `rfl`. The note
-at `Json.Reader` (`Json/Object.lean`) has the clients, the measurement and the
-way out. -/
-
 /-- Refuse, here (an empty path: the caller's position is prepended by
 `within`). -/
-@[inline, expose] def here (r : Reason) : DecodeError := { reason := r }
+@[inline] def here (r : Reason) : DecodeError := { reason := r }
 
 /-- The same refusal, one step further from the root. -/
-@[inline, expose] def within (s : Step) (e : DecodeError) : DecodeError :=
+@[inline] def within (s : Step) (e : DecodeError) : DecodeError :=
   { e with path := s :: e.path }
 
 /-- The path as an RFC 6901 JSON Pointer's text: `""` for the root, `/a/0/b`
@@ -176,12 +170,12 @@ instance : ToString DecodeError :=
 end DecodeError
 
 /-- The kind of a value. -/
-@[expose] def kindOf : Rfc8259.JsonValue → Kind
+def kindOf : Rfc8259.JsonValue → Kind
   | .null => .null | .bool _ => .bool | .num _ => .number
   | .str _ => .string | .arr _ => .array | .obj _ => .object
 
 /-- Refuse `v` for being of the wrong kind. -/
-@[inline, expose] def mismatch {α : Type u} (want : Kind) (v : Rfc8259.JsonValue) :
+@[inline] def mismatch {α : Type u} (want : Kind) (v : Rfc8259.JsonValue) :
     Except DecodeError α :=
   .error (.here (.expected want (kindOf v)))
 

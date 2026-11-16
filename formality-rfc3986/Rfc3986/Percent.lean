@@ -4,7 +4,7 @@
 module
 
 public import Rfc3986.Path
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Path
 
 /-!
@@ -47,23 +47,20 @@ namespace Rfc3986.Percent
 
 open Grammar Abnf
 
-/-! **What this file exposes, and why** (FP-3xbcfa5m; each measured by hiding
+/-! **What this file exposes, and why** (each measured by hiding
 it and rebuilding the dependents).
 
 * RFC data: `hexDigit`, `hexVal` (§2.1's hexadecimal digits, as tables) and
   `isUnreserved` (§2.3's set, as a test) — not implementations; clients
-  decide facts over them (`formality-url`'s `Url.Query`, `formality-html`'s
-  `Html.LocalPath`).
+  decide facts over them (a query-string codec, a local-path type).
 * §2.1's percent-encoding, the procedure (there is one, nothing faster to
-  hide): `triplet`, `encode`, `encodeText`. `ndugueo-project`'s
-  `Ndugueo.PipelineTheory` evaluates `encode` by `decide` (a Location header's
-  `next=%2F…`, through `formality-url`'s `Url.percentEncodeStr`);
-  `formality-html`'s `Html.encode_ascii` / `Html.encodeText_ascii` unfold
-  `encode` and `encodeText` (the first is `encode_kept` below, which it could
-  cite; the second needs "an ASCII string's UTF-8 is its characters", which
-  nothing here states).
-* `decode`: `ndugueo-project`'s `Ndugueo.PathNorm` evaluates it (its
-  `Ndugueo.dispatchPathSpec` counter decodes every escape) `by kernel_decide`.
+  hide): `triplet`, `encode`, `encodeText`. A web framework's proofs evaluate
+  `encode` by `decide` (a Location header's `next=%2F…`); an HTML encoder's
+  proofs unfold `encode` and `encodeText` (the first is `encode_kept` below,
+  which they could cite; the second needs "an ASCII string's UTF-8 is its
+  characters", which nothing here states).
+* `decode`: a path-dispatching server evaluates it `by kernel_decide` (the
+  counter-implementation its specification refutes decodes every escape).
 
 Hidden: `textOfOctets?`, `decodeText`, `unreservedPct`, `isSubDelim`,
 `isFragmentChar`, `fragmentChar`. -/
@@ -185,7 +182,7 @@ theorem isUnreserved_lang {c : Char} (h : isUnreserved c = true) : unreserved.La
 bounds below are proved with these, by evaluation rather than by case
 analysis on the class's shape, so the class's characterization (`isSubDelim_iff`, `isFragmentChar_iff`) is what judges a change
 to its body (a case split on the body's shape would break first and hide
-which property refused it — FP-esz6zspk's scan, 2026-11-15). -/
+which property refused it, as a mutation scan of the package showed). -/
 theorem beq_off_ascii {c d : Char} (hc : 128 ≤ c.toNat) (hd : d.toNat < 128) : (c == d) = false := by
   simp only [beq_eq_false_iff_ne, ne_eq]; intro h; rw [h] at hc; omega
 
@@ -410,7 +407,7 @@ not allowed by the fragment rule") percent-encodes exactly the octets that
 are not a fragment character. `isFragmentChar` is that set, as a test; it is
 the `Grammar.fragment` rule's body minus `pct-encoded` (`isFragmentChar_lang`), and
 what `encode isFragmentChar` writes is a fragment (`encode_fragment_lang`).
-Added 2026-11-12 for formality-parse's `Parse.Rfc6901` (FP-c86c59zs). -/
+Added for JSON Pointer's URI fragment form (RFC 6901 §6, formality-rfc6901). -/
 
 /-- `sub-delims = "!" / "$" / "&" / "'" / "(" / ")" / "*" / "+" / "," / ";" / "="`,
 as a test. -/

@@ -6,11 +6,12 @@ import Rfc8949
 /-!
 # `rfc8949bench` — the List reference against the ByteArray path, measured
 
-Not part of the gate (a timing is not a check). Three workloads, each at an
+Not run by CI (a timing is not a check). Three workloads, each at an
 encoded size of about 1 KiB, 64 KiB and 1 MiB:
 
 * **body** — one byte string, the shape of a request or response body crossing
-  `formality-effects`' `Codec` boundary (FP-w6qda3a6's 141–191 ms finding);
+  a typed codec boundary — the workload that motivated the ByteArray path:
+  through the List reference, a 1 MiB body took 141–191 ms;
 * **uints** — an array of small unsigned integers, all head and no payload;
 * **records** — an array of two-entry maps (`{"id": n, "name": "item-n"}`),
   text keys sorted by the deterministic encoder.
@@ -34,7 +35,7 @@ def records (n : Nat) : Value :=
     .map [(.text "name".toUTF8.data.toList, .text s!"item-{i}".toUTF8.data.toList),
           (.text "id".toUTF8.data.toList, .uint i)])
 
-/-- The reference encoder, as `Effects.Codec.encode` was written before the
+/-- The reference encoder, as a client's CBOR encoding was written before the
 ByteArray path existed. -/
 def refEncode (v : Value) : ByteArray := ⟨v.encodeDet.toArray⟩
 
@@ -77,9 +78,9 @@ def row (name : String) (v : Value) (reps : Nat) : IO Unit := do
   unless ok1 && ok2 && ok3 && ok4 do throw <| IO.userError s!"{name}: a run failed"
   IO.println s!"| {name} | {enc.size} | {fmt re} | {fmt fe} | {fmt rd} | {fmt fd} | {fmt (re + rd)} | {fmt (fe + fd)} |"
 
-/-- `Effects.Codec.bytes`' round trip, end to end: a `ByteArray` body into a
-`Value`, encoded, decoded, and back to a `ByteArray` — the 141–191 ms
-measurement of formality-effects' NOTES. -/
+/-- A typed codec's byte-string round trip, end to end, through the List
+reference: a `ByteArray` body into a `Value`, encoded, decoded, and back to a
+`ByteArray` — the path measured at 141–191 ms for 1 MiB. -/
 def codecRef (b : ByteArray) : Option Nat :=
   match decodeDet 64 (refEncode (.bytes b.data.toList)).data.toList with
   | .ok x => match x.value with | .bytes l => some l.toArray.size | _ => none

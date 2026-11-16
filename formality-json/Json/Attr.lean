@@ -21,9 +21,8 @@ structure ResponseMessage where
 ```
 
 Lean field names are camelCase; most JSON wire formats are snake_case. Without
-a renaming, a type is written with wire-shaped field names (`tool_calls`) — or
-the typed layer is abandoned. Ndugueo carried this attribute (and its own
-field-by-field codecs) from 2026-09; it moved here with FP-vbepsh2c, because the
+a renaming, a type is written with wire-shaped field names (`tool_calls : List ToolCall`) — or
+the typed layer is abandoned. The attribute lives with the codecs because the
 wire name is the *codec's* fact, and a renaming that the encoder, the decoder
 and the schema did not all read from one place is a worse defect than the one
 it fixes (a snake_case encoder paired with a camelCase decoder).
@@ -31,7 +30,8 @@ it fixes (a snake_case encoder paired with a camelCase decoder).
 **One place reads it**: `Json.Derive.fieldWireName`. Every derived encoder,
 decoder, round-trip proof (formality-json) and schema and conformance proof
 (formality-json-schema) takes a field's member name from there, so the five
-cannot disagree. Two fields that map to one wire name (`fooBar` and `foo_bar`)
+cannot disagree. Two fields that map to one wire name (`fooBar : Nat` and
+`foo_bar : Nat`, both `"foo_bar"`)
 are refused by the handler, naming both — the derived proof's side conditions
 would refuse them too, less legibly.
 
@@ -69,13 +69,17 @@ initialize registerBuiltinAttribute {
 def isSnakeCase {m : Type → Type} [Monad m] [MonadEnv m] (n : Name) : m Bool := do
   return snakeCaseExt.getState (← getEnv) |>.contains n
 
-/-- `toolCalls` → `tool_calls`. An upper-case letter starts a new word (and is
-lowered); digits attach to the preceding run, so `topP` → `top_p` and
-`maxTokens2` → `max_tokens2`. Ndugueo's `toSnakeCase`, unchanged, so a type
-that was `@[json_snake_case]` under Ndugueo keeps its wire names. -/
+/-- `"toolCalls"` → `"tool_calls"`. An upper-case letter starts a new word (and is
+lowered); digits attach to the preceding run, so `"topP"` → `"top_p"` and
+`"maxTokens2"` → `"max_tokens2"`. -/
 def toSnakeCase (s : String) : String :=
   s.foldl (init := "") fun acc c =>
     if c.isUpper && !acc.isEmpty then acc ++ "_" ++ c.toLower.toString
     else acc ++ c.toLower.toString
+
+-- The docstring's three examples, as checks.
+#guard toSnakeCase "toolCalls" == "tool_calls"
+#guard toSnakeCase "topP" == "top_p"
+#guard toSnakeCase "maxTokens2" == "max_tokens2"
 
 end Json

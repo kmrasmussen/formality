@@ -10,11 +10,10 @@ public meta import Lean.Elab.SyntheticMVars
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
 -- This module's `Lean` imports are `meta` only, so its initializer does not
--- call `lean_initialize()`. `kernel_decide` runs only at compile time. Until
--- FP-qrw8q3zx this module also had a run-time `public import
--- Lean.Elab.Tactic.Basic`, which made every one of the 70 executables reaching
--- it (all five deployed) link libLean. The check below is the compiler's own
--- rule, run on this module's environment (formality-core/LeanFree.lean); a
+-- call `lean_initialize()`. `kernel_decide` runs only at compile time. This
+-- module once also had a run-time `public import Lean.Elab.Tactic.Basic`,
+-- which made every executable reaching it link libLean. The check below is the
+-- compiler's own rule, run on this module's environment (`LeanFree`); a
 -- run-time `Lean*` import fails it here.
 #lean_free_at_runtime
 
@@ -33,8 +32,8 @@ false**:
   `whnf` in `MetaM` — and then re-reducing it with diagnostics on. On a
   decision procedure that is cheap for the kernel and expensive for `whnf` (an
   RFC 3986 parser on a 22-character literal) that explanation took one Lean
-  process to 23 GB on 2026-11-07 and the kernel's OOM killer took every session
-  on the coordinator host with it. A heartbeat bound does not help: the
+  process to 23 GB on 2026-11-07 and the kernel's OOM killer took every process
+  in its session with it. A heartbeat bound does not help: the
   explanation passes 4 GB before 20 000 heartbeats, while a successful kernel
   check of a long literal already needs more than 1 000.
 * `kernel_decide` reports the kernel's own error and stops. A false literal is
@@ -42,13 +41,20 @@ false**:
 
 It is a **mitigation of an upstream defect**, not a replacement for `decide`:
 the defect is that `decide +kernel`'s lazy diagnosis is unbounded in memory.
-The minimal reproduction and the upstream report are listed in
-formality-core/NOTES.md ("`decide +kernel`'s failure diagnosis is
-unbounded"). When Lean bounds it, this tactic should be deleted and its call
+In Lean 4.35 (`Lean/Elab/Tactic/Decide.lean`, `doKernel`), when the kernel
+rejects the decision, the error message is built by reducing the same
+`Decidable` instance again with `whnf` in `MetaM`. For a decision procedure the
+kernel evaluates in milliseconds (an RFC 3986 parser on a 22-character
+literal) that reduction passed 4 GB before 20 000 heartbeats and 16 GB within
+two minutes, measured under a memory cap; `maxHeartbeats` is no fix, since the
+kernel's own check of a long literal already needs more than 1 000. A minimal
+reproduction needs only a decidable predicate whose `whnf` is expensive and
+kernel evaluation cheap, stated false and proved by `decide +kernel`. When
+Lean bounds it, this tactic should be deleted and its call
 sites return to `decide +kernel`.
 
 Use it where a `decide +kernel` is meant to FAIL on some inputs — a default
-argument that checks a literal (`Oauth.RedirectUri.ofLiteral`), a negative
+argument that checks a literal (a redirect URI written in source), a negative
 pin under `#guard_msgs`. Where the proposition is always true, `decide
 +kernel` is the same proof.
 -/

@@ -25,15 +25,15 @@ are **derived**, each in a few lines, rather than proved a second time:
 
 **Why `LeanJson.`, not `Rfc8259.`.** Until 2026-11-11 these were
 `Rfc8259.parse_complete` and friends, declared in `Complete.lean` and
-`Sound.lean`, and `formality-standards/RFC8259-MATRIX.md` cites those names at
-those files. Those files are now Lean-free, so they cannot state a theorem
+`Sound.lean`, and the workspace's RFC 8259 requirement matrix cites those
+names at those files. Those files are now Lean-free, so they cannot state a theorem
 about `Lean.Json`; they keep the cited names as deprecated aliases of the
 `JsonValue` theorems, and the `Lean.Json` statements live here under
 `LeanJson`. When the matrix is re-pointed, the aliases go, and the whole
 `Lean.Json` view — this file with it — goes when its last consumer migrates
-(goal FP-vpemghft).
+to `JsonValue`.
 
-The derivation direction is the point of FP-nkahmgsx: a change to `Value.lean`
+The derivation direction is the point of this arrangement: a change to `Value.lean`
 rebuilds the grammar theory once, over `JsonValue`, and this file; the
 `Lean.Json` round-trip theory (`Array`, `Object`, …) does not import `Value`
 at all.

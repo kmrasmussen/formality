@@ -93,8 +93,8 @@ API.
 ## What is exposed
 
 Exposure means interface: a body is exported because it *is* what a client is
-entitled to compute with, never because some client happened to evaluate it
-(NOTES.md, "What is exposed, and why", for the table and its measurement).
+entitled to compute with, never because some client happened to evaluate it.
+Each group below was measured by hiding it and rebuilding the dependents.
 
 * **Interface types**: `Cursor`, `Error`, `Result`, `Parser` — structures, whose
   fields are the interface.
@@ -110,8 +110,7 @@ entitled to compute with, never because some client happened to evaluate it
   the cursor in `Parse.Theory`); a client proves through those laws, never by
   unfolding a body, so the bodies are free to change. A client that needs a
   closed parse *evaluated by the kernel* does it in a plain (non-`module`)
-  file, which sees every body (formality-rfc8259's `KernelChecked`,
-  formality-rfc9112's, formality-url's `QueryKernel`).
+  file, which sees every body (formality-rfc8259's `KernelChecked`).
 -/
 
 namespace Parse

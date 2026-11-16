@@ -1,6 +1,7 @@
 name = "formality-rfc3986"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
+version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 3986 URIs as typed values: Appendix A's grammar as data, a parser proved to accept exactly it, resolution"
@@ -8,11 +9,10 @@ description = "RFC 3986 URIs as typed values: Appendix A's grammar as data, a pa
 # Syntax. The grammar of Appendix A as data (one source), typed URI values
 # parsed once, percent-encoding (§2.1), reference resolution (§5.2) and
 # recomposition (§5.3), syntax-based normalization (§6.2.2) — proved.
-# NOTES.md is the account; formality-standards/RFC3986-MATRIX.md is the
-# requirement-by-requirement evidence.
+# README.md is the account.
 #
-# THE LIBRARY IMPORTS NOTHING BUT LEAN CORE (Kasper, 2026-10-23: the
-# standards ladder's rungs are standalone verified libraries). The one
+# THE LIBRARY IMPORTS NOTHING BUT LEAN CORE: each standard is a standalone
+# verified library. The one
 # `require` below is for the TEST SUITE only — `Check` and `Formality.Spec`;
 # no `Rfc3986` module imports it.
 defaultTargets = ["Rfc3986", "rfc3986test"]

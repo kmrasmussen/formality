@@ -7,22 +7,20 @@ public import Lean.Data.Json.FromToJson.Basic
 public import Rfc8259.LeanBridge
 public import Json.Instances
 import Std.Data.DTreeMap.Internal.WF.Lemmas
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Instances
 
 public section
 
 /-!
-# `Json.LeanBridge` — TRANSITIONAL: `Lean.ToJson`/`FromJson` ↔ `Encode`/`Decode`
+# `Json.LeanBridge` — TRANSITIONAL: `Lean.ToJson`/`Lean.FromJson` ↔ `Encode`/`Decode`
 
 **This module imports `Lean.Data.Json` at run time, and is the only one in
 the package that does.** It is not a root of the `Json` library's run-time
 umbrella (`Json`), no run-time module imports it, and an executable that does
-is not slim — which the gate's SlimCheck refuses for every executable
-declared slim. It exists for one purpose: so that the tree can move from
-`Lean.Json` to `JsonValue` **one type at a time** (Ndugueo's `deriving
-ApiType` first, FP-vbepsh2c), with each half able to talk to the other while
-the migration is in progress. When the last caller is migrated, it is deleted.
+is not slim: it links Lean's compiler library. It exists for one purpose: so that the tree can move from
+`Lean.Json` to `JsonValue` **one type at a time**, with each half able to
+talk to the other while the migration is in progress. When the last caller is migrated, it is deleted.
 
 Nothing here is an `instance`. A blanket `instance [Lean.ToJson α] :
 Json.Encode α` would apply to every type with a Lean codec — `Nat`, `List`,
@@ -50,7 +48,8 @@ instance : Lean.ToJson Migrated := Json.LeanBridge.toJsonOfEncode
 * **There is no round-trip law across the bridge**, and none is claimed:
   `Lean.Json`'s equality is structural on a balanced tree, so `toLean (ofLean
   j) = j` fails whenever two trees with the same contents are shaped
-  differently (formality-parse NOTES, `Equiv.lean`: 606 counterexamples).
+  differently (formality-rfc8259's `Rfc8259/Equiv.lean` gives one, and counts
+606 among the permutations of 3–6 keys).
   A type that needs `LawfulCodec` derives its codec; the bridge is for the
   ones that have not yet.
 -/
@@ -108,16 +107,16 @@ decreasing_by
   · exact sizeOf_lt_of_mem_arr ‹_›
   · exact sizeOf_lt_of_mem_toList ‹_›
 
-/-- `JsonValue` as `Lean.Json` (formality-parse's view: sorted, last-wins). -/
+/-- `JsonValue` as `Lean.Json` (formality-rfc8259's view: sorted, last-wins). -/
 abbrev toLean : JsonValue → Lean.Json := JsonValue.toLean
 
 /-! ## The four bridges -/
 
-/-- `Encode` from Lean's `ToJson`: the value Lean writes, members sorted. -/
+/-- `Encode` from `Lean.ToJson`: the value Lean writes, members sorted. -/
 @[instance_reducible] def encodeOfToJson {α : Type u} [Lean.ToJson α] : Encode α :=
   ⟨fun a => ofLean (Lean.toJson a)⟩
 
-/-- `Decode` from Lean's `FromJson` — **refusing a repeated name first**,
+/-- `Decode` from `Lean.FromJson` — **refusing a repeated name first**,
 which `toLean` would otherwise collapse to its last value unseen. -/
 @[instance_reducible] def decodeOfFromJson {α : Type u} [Lean.FromJson α] : Decode α where
   decode v :=
@@ -128,11 +127,11 @@ which `toLean` would otherwise collapse to its last value unseen. -/
       | .ok a => .ok a
       | .error msg => .error (.here (.other msg))
 
-/-- Lean's `ToJson` from `Encode`: formality-parse's view of the value. -/
+/-- `Lean.ToJson` from `Encode`: formality-rfc8259's view of the value. -/
 @[instance_reducible] def toJsonOfEncode {α : Type u} [Encode α] : Lean.ToJson α :=
   ⟨fun a => toLean (encode a)⟩
 
-/-- Lean's `FromJson` from `Decode`, through `ofLean`. -/
+/-- `Lean.FromJson` from `Decode`, through `ofLean`. -/
 @[instance_reducible] def fromJsonOfDecode {α : Type u} [Decode α] : Lean.FromJson α :=
   ⟨fun j => match decode (ofLean j) with
     | .ok a => .ok a

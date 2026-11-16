@@ -19,9 +19,8 @@ public import Parse.Text
 /-!
 # formality-parse — total, proof-carrying parser combinators
 
-The package's umbrella and census root. Since the parse split (FP-ntxf3cpe,
-2026-11-14) every file of the package is a `module` and this one imports them
-all: the parser type indexed by consumption (`Parse.Core`), its theory
+The package's umbrella root. Every file of the package is a `module` and
+this one imports them all: the parser type indexed by consumption (`Parse.Core`), its theory
 (`Parse.Theory`), the round-trip vocabulary (`Parse.RoundTrip`,
 `Parse.RoundTrip.Greedy`), streaming tokenisation (`Parse.Stream`), the byte
 and decimal facts (`Parse.Bytes.*`), the one repeat detector

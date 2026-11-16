@@ -4,12 +4,11 @@
 module
 
 public import Std.Sync.Barrier
--- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk
--- (FP-vqdaxvrk), not by `#lean_free_at_runtime` here. That guard's
--- `meta import LeanFree` would put `Lean` in the closure of every legacy
--- (non-`module`) importer, which holds its imports at every phase, so
--- that importer's initializer would call `lean_initialize()`
--- (formality-core/NOTES.md, "A legacy root is never slim").
+-- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk,
+-- not by `#lean_free_at_runtime` here. That guard's `meta import LeanFree`
+-- would put `Lean` in the closure of every legacy (non-`module`) importer,
+-- which holds its imports at every phase, so that importer's initializer
+-- would call `lean_initialize()`: a legacy root is never slim.
 
 /-!
 # `Check.Race` — a race forced, not hoped for
@@ -19,13 +18,12 @@ public import Std.Sync.Barrier
 Four suites in this tree carry a **positive control** for a race: the naive
 code (look up, then write, as two statements) is run by several threads at
 once and asserted to break its invariant, so that the fixed code's passing
-means something (CLAUDE.md: *a check you have never seen fail is not yet a
-check*). Each of them widened the gap between lookup and write with a sleep
+means something (*a check you have never seen fail is not yet a check*). Each of them widened the gap between lookup and write with a sleep
 (`IO.sleep 60`, `IO.sleep 50`) and *hoped* the scheduler would put every
-lookup inside every other thread's gap. Under load it does not: on 2026-11-11
-formality-oauth-as's `asrace` issued five to eight tokens where it expected
-"more than one", and one gate run saw a single token and failed
-(run-1794401993-3244043). A sleep makes the losing schedule probable; it does
+lookup inside every other thread's gap. Under load it does not: on 2026-11-11 one
+such control (an authorization server's token race) issued five to eight
+tokens where it expected "more than one", and one CI run saw a single token
+and failed. A sleep makes the losing schedule probable; it does
 not make it the schedule.
 
 ## The contract
@@ -47,7 +45,7 @@ waits until all `n` have entered.
   ran out. The commonest cause is the very defect a fix introduces — a lookup
   and write inside one transaction hold a lock across the window, so a second
   thread cannot get in. Such code must make the control FAIL, with that
-  message, rather than hang the gate; so the rendezvous has a patience
+  message, rather than hang the suite; so the rendezvous has a patience
   (default 10 s) and never waits forever.
 
 A broken rendezvous stays broken (`threading.Barrier`'s broken state): once one
@@ -80,8 +78,8 @@ interleaving is not a Lean statement; nor is the timing of the patience. What
 this module gives is an observable witness (`together`) that the interleaving
 the control claims is the one that ran, and a bounded failure when it did not.
 
-Requires only `Std.Sync`, as everything in formality-core must (NOTES.md,
-"The rule"). Not imported by `Check`: a suite with no race does not pay for it.
+Requires only `Std.Sync`: formality-core requires nothing beyond Lean's
+toolchain. Not imported by `Check`: a suite with no race does not pay for it.
 -/
 
 public section

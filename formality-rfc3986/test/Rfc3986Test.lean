@@ -6,7 +6,7 @@ module
 import Rfc3986
 import Spec
 import Check
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Dereference
 
 /-!

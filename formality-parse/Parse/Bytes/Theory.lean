@@ -38,12 +38,11 @@ public section
 /-!
 # `Parse.BytesTheory` — the `ByteArray` ↔ `List` bridge
 
-Serializers across this tree are built the same way: start from
+Binary serializers are commonly built the same way: start from
 `ByteArray.empty`, `++` pieces on, `push` the odd separator byte, and — where a
-collection is involved — `foldl` that append over a list. `formality-git`'s
-`Tree.serialize` and `Headers.serialize`, `formality-postgres`'s
-`FrontendMessage.cat` and `startupMessage`, and the header emitters in
-`formality-oauth` and `formality-openrouter` are all this one shape.
+collection is involved — `foldl` that append over a list. A git tree object's
+serializer, a wire protocol's message framing and an HTTP client's header
+emitter are all this one shape.
 
 Proving anything about such a function means getting from `ByteArray`
 operations to `List` operations, where the library's induction principles live.
@@ -52,21 +51,20 @@ and it is deliberately a *leaf* — it imports nothing, not even `Parse.Core`, s
 a package can depend on `formality-parse` for these six facts without
 elaborating the RFC stack.
 
-## Provenance, and why it lives here
+## Why it lives here
 
-Written inside `formality-git` (as `Git.BytesTheory`) while proving
-`Tree.serialize` round-trips, and promoted here once it was clear that **not
-one of the six statements mentions anything git-specific** — they are facts
-about `ByteArray` and `List` alone. `formality-parse` is the destination
-because it is already `ByteArray`-native (its `Cursor` and its `RoundTrip`
-predicate are both over `ByteArray`), because it has **no intra-tree
-dependencies**, so an edge into it cannot create a cycle, and because eight
-packages already require it.
+Written while proving that a git tree object's serializer round-trips, and
+promoted here once it was clear that **not one of the six statements mentions
+anything git-specific** — they are facts about `ByteArray` and `List` alone.
+`formality-parse` is the home because it is already `ByteArray`-native (its
+`Cursor` and its `RoundTrip` predicate are both over `ByteArray`), and because
+it requires nothing but formality-core, so an edge into it cannot create a
+cycle.
 
 ## What was actually in the way — a correction worth carrying
 
-`formality-git`'s `NOTES.md` once diagnosed the blocker as `ByteArray` appends
-being opaque, by analogy with its varint `for` loops:
+A git object serializer built on this module was once diagnosed as blocked by
+`ByteArray` appends being opaque, by analogy with its varint `for` loops:
 
 > *"`Tree.serializeEntry` is built from `ByteArray` `++` and `push` … the
 > serializer is opaque for the same reason the varint decoders were — different
@@ -79,8 +77,8 @@ exactly the expensive thing the varint work had to do, and here not needed.**
 `ByteArray.++` and `ByteArray.push` are *not* fuel loops. Lean 4.33 ships
 `ByteArray.data_append : (l ++ l').data = l.data ++ l'.data` and
 `ByteArray.data_push : (a.push b).data = a.data.push b` as ordinary simp
-lemmas, and `Git.Theory.frame_data` — which predates this module — already used
-both. A serializer built from `++` and `push` alone was always
+lemmas, and a proof about git's object framing — which predates this module —
+already used both. A serializer built from `++` and `push` alone was always
 reasonable-about.
 
 **Three genuinely different obstacles were being conflated by one `rfl`
@@ -125,8 +123,8 @@ theorem foldl_append_data (l : List ByteArray) (init : ByteArray) :
 
 /-- The mapped form — **the one the serializers actually have**, since they
     fold `acc ++ serializeSomething x` rather than folding over prepared byte
-    arrays. `formality-git`'s `Tree.serialize` and `Headers.serialize`, and
-    `formality-postgres`'s `FrontendMessage.cat`, are all instances. -/
+    arrays. A git tree object's serializer and a wire protocol's message
+    concatenation are both instances. -/
 theorem foldl_append_map_data {α : Type} (l : List α) (f : α → ByteArray)
     (init : ByteArray) :
     (l.foldl (init := init) (fun acc a => acc ++ f a)).data.toList
@@ -168,9 +166,9 @@ theorem foldl_append_map_size {α : Type} (l : List α) (f : α → ByteArray) :
 /-! ## §3. `extract` as `take`/`drop`
 
 The reading counterpart. `ByteArray.extract` **clamps** rather than failing
-(see the note in `formality-git`'s `Git/Bytes.lean`), and that clamping is
-precisely `List.take`
-composed with `List.drop`, which the library does have lemmas for.
+(an out-of-range `stop` gives a short array, not an error), and that clamping
+is precisely `List.take` composed with `List.drop`, which the library does
+have lemmas for.
 -/
 
 /-- `extract` is `drop` then `take`, at the list level. This is what lets a
@@ -179,7 +177,7 @@ composed with `List.drop`, which the library does have lemmas for.
     Note the shape: `take (stop - start)` AFTER `drop start`, and no hypothesis
     that `stop ≤ b.size`. That is the clamping made explicit — an out-of-range
     `stop` yields a short list rather than an error, which is exactly the
-    hazard `formality-git`'s `Git/Bytes.lean` documents, and the reason a
+    hazard of reading a fixed-width field with `extract`, and the reason a
     cursor read should return `Option` rather than a short array. -/
 theorem extract_data (b : ByteArray) (start stop : Nat) :
     (b.extract start stop).data.toList
@@ -200,10 +198,9 @@ theorem extract_size_le (b : ByteArray) (start stop : Nat) :
 
 /-! ## `ByteArray.foldl` is a list fold
 
-`Url`'s notes record that `foldl_eq_foldl_toList` did not exist and
-that `ByteArray.foldl` "unfolds through `foldlM`/`Id`", which is what stopped
-its percent-encoding round trip. It is provable directly, by induction on the
-`foldlM.loop` counter; added 2026-09-27 for `Rfc3986.percentEncode_bytes`. -/
+Lean (v4.35.0) has no `ByteArray.foldl_eq_foldl_toList`, and `ByteArray.foldl` unfolds
+through `foldlM`/`Id`, which stopped a percent-encoding round-trip proof. It is
+provable directly, by induction on the `foldlM.loop` counter. -/
 
 private theorem foldlM_loop_eq {β : Type} (f : β → UInt8 → β) (b : ByteArray) :
     ∀ (i j : Nat) (acc : β), i + j = b.size →
@@ -245,10 +242,10 @@ theorem foldl_toList {β : Type} (f : β → UInt8 → β) (init : β) (b : Byte
 Lean 4.33 defines `ByteArray.beq` as `lhs.data == rhs.data` (implemented by
 `lean_sarray_dec_eq`) but ships **no `LawfulBEq ByteArray` instance**, so a
 `b₁ == b₂` check in a parser cannot be turned into `b₁ = b₂` in a theorem. Found
-2026-10-11 proving that `Git.Index.parse` checks its trailer: the code compares
-digests with `!=`, and the theorem wants an equation. Provided here, at the
-lowest layer, because every byte-level parser in the tree compares `ByteArray`s
-with `==` and every one will want this. -/
+proving that a git index reader checks its trailer: the code compares digests
+with `!=`, and the theorem wants an equation. Provided here, at the lowest
+layer, because every byte-level parser compares `ByteArray`s with `==` and
+every one will want this. -/
 
 theorem byteArray_beq_iff_eq (a b : ByteArray) : (a == b) = true ↔ a = b := by
   show ByteArray.beq a b = true ↔ a = b
@@ -264,9 +261,9 @@ instance : LawfulBEq ByteArray where
 
 `ByteArray.toList` is a hand-written accumulator loop (`toList.loop`), not a
 projection, and Lean 4.33 ships no lemma connecting it to `data.toList` — so
-any parser that compares or scans bytes through `toList` (`Rfc9112.bytesEq`,
-`stripOWS`, `isCanonicalDecimal`) is opaque to proof until this is stated.
-Added 2026-10-20 for `Rfc9112.parseRequestHead_render`. -/
+any parser that compares or scans bytes through `toList` (an HTTP reader's
+byte comparison, its whitespace stripping, its canonical-decimal test) is
+opaque to proof until this is stated. -/
 
 private theorem toList_loop_eq (b : ByteArray) :
     ∀ (n i : Nat) (r : List UInt8), b.size - i = n →

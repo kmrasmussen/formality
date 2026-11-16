@@ -26,9 +26,9 @@ Only ES256 over EC2/P-256 is *read* by this library (`Cose.Rfc9053.Ec2`,
 `Cose.Use`); EdDSA (OKP/Ed25519) and RS256 (RSA, RFC 8230) are named so that
 a caller can refuse them by identifier rather than by accident, and so that
 the key type each needs is a function, not a convention
-(`Alg.keyType`). RFC 8812 and RFC 8230 are not catalogued here
-(`formality-standards/requirements` covers RFC 9052 and RFC 9053); NOTES.md
-says so.
+(`Alg.keyType`). RFC 8812 and RFC 8230 are not catalogued requirement by
+requirement: the project's requirement matrices cover RFC 9052 and RFC 9053
+only.
 -/
 
 public section

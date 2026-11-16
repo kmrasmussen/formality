@@ -58,8 +58,8 @@ or `axiom` of its own. `Rfc6901/Vectors.lean` is a plain file (`decide
 A pointer does not say whether a token addresses a member or an element: that
 depends on the value it is applied to (`"0"` is a member name of an object and
 an index of an array). Callers that know which keep that knowledge. What a
-failed evaluation *does* is each application's duty — the one RESIDUE clause of
-the coverage matrix (10 clauses: 9 PROVED, 1 RESIDUE).
+failed evaluation *does* is each application's duty — the one clause of RFC
+6901's ten that this package cannot prove (9 PROVED, 1 RESIDUE).
 
 ## Standards
 
@@ -67,7 +67,8 @@ the coverage matrix (10 clauses: 9 PROVED, 1 RESIDUE).
 |---|---|
 | [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) — JSON Pointer | Printer, reader, evaluator (§3, §4), the URI-fragment form (§6), every row of §5's and §6's example tables evaluated by the kernel. |
 
-The RFC's text is kept in `spec/`, unmodified. `tool/mutations.sh` records the
+The RFC's text is not redistributed here (it is the IETF Trust's); read it at
+the link above. `tool/mutations.sh` records the
 package's mutation tests (P6901-1 to -8), each a plausible wrong implementation
 that must make `lake build` fail.
 

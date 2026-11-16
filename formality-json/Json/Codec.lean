@@ -5,7 +5,7 @@ module
 
 public import Json.Error
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Error
 
 -- No `Lean*` module is imported at run time, here or below.
@@ -17,12 +17,13 @@ public section
 # `Json.Encode`, `Json.Decode` and their laws
 
 The codec classes over the stack's one JSON value,
-`Rfc8259.JsonValue` (formality-parse): objects are member lists in
+`Rfc8259.JsonValue` (formality-rfc8259): objects are member lists in
 document order, numbers are exact decimals, and nothing here imports a `Lean*`
 module at run time.
 
-**Names.** They are not `ToJson`/`FromJson`, which would shadow Lean's in every
-file that `open Lean`s during the migration (studies/json-without-lean §6.2).
+**Names.** They are `Encode`/`Decode`, not the names of `Lean.ToJson` and
+`Lean.FromJson`: a class of the same name would shadow Lean's in every file
+that `open Lean`s during the migration (studies/json-without-lean §6.2).
 
 ## Two levels: a value, and a member
 
@@ -39,8 +40,8 @@ member can be *absent* — which is what `Option` means there:
 Every type gets a member codec from its value codec (a present member,
 required on decode); `Option α` has its own, at a higher priority. On decode
 an `Option` member reads `none` from an absent member **and** from `null` —
-Ndugueo's existing rule (`Ndugueo.optFieldFromJson?`), kept for the migration
-(FP-vbepsh2c).
+a tolerance kept so that a document a lenient producer writes (an explicit
+`null` for an absent value) is read (`decodeField_option_null`).
 
 ## The laws
 
@@ -137,12 +138,12 @@ instance instEncodeFieldOption {α : Type u} [Encode α] : EncodeField (Option �
 instance instDecodeFieldOption {α : Type u} [Decode α] : DecodeField (Option α) :=
   ⟨fun | none => .ok none | some v => decode (α := Option α) v⟩
 
-/-- **An absent `Option` member is `none`** (Ndugueo's rule). -/
+/-- **An absent `Option` member is `none`**. -/
 theorem decodeField_option_absent {α : Type u} [Decode α] :
     decodeField (α := Option α) none = .ok none := rfl
 
-/-- **…and so is an explicit `null`**: the tolerance Ndugueo's decoders have
-always had (`optFieldFromJson?`), kept for the migration. -/
+/-- **…and so is an explicit `null`**: a tolerance, so that a producer that
+writes `null` for an absent value is read. -/
 theorem decodeField_option_null {α : Type u} [Decode α] :
     decodeField (α := Option α) (some .null) = .ok none := rfl
 

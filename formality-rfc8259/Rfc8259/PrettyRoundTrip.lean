@@ -44,8 +44,9 @@ public import Parse.RoundTrip
 import Parse.Laws
 public import Parse.RoundTrip.Greedy
 import Rfc8259.RoundTrip
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.ContainerRT
 import all Rfc8259.Lexical
 import all Rfc8259.Number
@@ -69,8 +70,8 @@ theorem JsonValue.parse_pretty {v : JsonValue} {d : Nat} (h : depth v ≤ d) :
 
 for **every** value within the depth bound, with `=`: what a person reads in a
 served `/openapi.json` or a committed snapshot is the value the program wrote.
-FP-vbepsh2c left `jsonPretty` without it (its JSON-NOTES, "The honest wall");
-FP-9dmt81t3 states it here, beside the compact printer's `parse_print`.
+The pretty printer's first home, a web framework, left it unstated (an honest
+wall there); it is stated here, beside the compact printer's `parse_print`.
 
 **How.** `pretty`'s text is the compact printer's text with whitespace where
 RFC 8259 §2 allows it: after `[`, `{` and `,`, after `:`, and before `]` and

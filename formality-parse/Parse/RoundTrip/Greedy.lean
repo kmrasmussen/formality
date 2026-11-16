@@ -5,7 +5,7 @@ module
 
 public import Parse.RoundTrip
 -- The package's own theory sees its own implementation: `Parse.Core`'s
--- procedures are not exposed (NOTES.md, "What is exposed, and why").
+-- procedures are not exposed (`Parse.Core`'s header, "What is exposed").
 import all Parse.Core
 -- Proofs here reduce core ByteArray bodies, which modules do not export:
 -- visible to this file only.
@@ -74,10 +74,9 @@ whitespace after it — a set, which composes without a case split.
 `RunsBefore p bs v (fun _ => false)` is `Runs p bs v` (`runs_of_runsBefore_never`),
 so the two are not rival notions.
 
-Moved here from `Parse.Rfc.Rfc8259.Number` on 2026-11-12 (FP-wm6mdjn5), with
-the `takeWhile` laws, so that `Rfc9112` states its head and chunk round
-trips without importing JSON. Names unchanged, namespace `Parse.Rfc8259` →
-`Parse`.
+Kept here, with the `takeWhile` laws, rather than with any one grammar, so
+that a grammar (HTTP/1.1's head and chunk round trips, JSON's numbers) states
+its round trips without importing another's.
 -/
 
 namespace Parse
@@ -462,8 +461,8 @@ private theorem takeAux_run (ds : ByteArray) :
       simpa [Cursor.next] using hk2
 
 /-- **`take`, as a `Runs` fact**: on a cursor that sees `ds`, `take ds.size` returns
-exactly `ds` and stops after it. (Moved from formality-rfc9112's `Chunked`,
-2026-11-15, FP-dza201wz: it unfolds `takeAux`, which only this package sees.) -/
+exactly `ds` and stops after it. (Stated here because it unfolds
+`takeAux`, whose body only this package sees.) -/
 theorem runs_take (ds : ByteArray) : Runs (Parser.take ds.size) ds ds := by
   intro c hs hle
   show Parser.takeAux ds.size ByteArray.empty c = _

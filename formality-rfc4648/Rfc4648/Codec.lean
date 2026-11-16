@@ -6,7 +6,7 @@ module
 public import Rfc4648.Digits
 public import Rfc4648.Alphabet
 -- `import all`: the codec's proofs reason about `Digits.value`/`expand` and
--- `Alphabet.dec`, which are not exposed (FP-npwac33f); this package's own
+-- `Alphabet.dec`, which are not exposed; this package's own
 -- proofs see its own bodies.
 import all Rfc4648.Digits
 import all Rfc4648.Alphabet
@@ -63,8 +63,8 @@ back in base `2 ^ bits`, `Rfc4648.Digits`) and recursion on the input, one
 quantum at a time. Written as structural/well-founded recursion over
 `List UInt8` it is total by construction and every proof is an induction
 whose step is a `Digits` law; an imperative loop over `ByteArray` has no
-equational lemmas to prove anything with (the obstacle that kept
-`Crypto.Base64` at zero theorems).
+equational lemmas to prove anything with (the obstacle that left an earlier,
+imperative base64 codec with no theorems at all).
 -/
 
 public section
@@ -95,7 +95,7 @@ def groupBytes? (k : Nat) (ds : List Nat) : Option (List UInt8) :=
   else none
 
 /-- `sig`'s value, ⌈8m / k⌉ as integer division: the formula, stated (the
-body is not exposed, FP-npwac33f). -/
+body is not exposed). -/
 theorem sig_eq (k m : Nat) : sig k m = (8 * m + k - 1) / k := (rfl)
 
 theorem sig_bounds {k : Nat} (hk : 0 < k) (m : Nat) :
@@ -246,10 +246,10 @@ variable (S : Scheme)
 
 /-- The same scheme, its final quantum unpadded (§3.2's exception).
 
-`@[expose]`d (FP-cgdv0as7): "the same scheme, `padded := false`" is the whole
+`@[expose]`d: "the same scheme, `padded := false`" is the whole
 of §3.2's exception, and a dependent computes through it
-(`formality-parse`'s `HttpAuth.Authorization.encode_shape` reads `unpadded`'s alphabet and padding
-flag by reduction). The two facts are also stated, for clients that cite
+(reading `unpadded`'s alphabet and padding flag by reduction, as a proof
+about an unpadded token's shape does). The two facts are also stated, for clients that cite
 rather than compute: `unpadded_alphabet`, `unpadded_padded`, `unpadded_q`,
 `unpadded_c`. -/
 @[expose] def unpadded : Scheme := { S with padded := false }
@@ -411,7 +411,7 @@ theorem padding_q : S.padding S.q = [] := by
 right, a 24-bit input group is formed …"): a whole leading quantum is encoded
 on its own, then the rest. With `chunk_bits6` (or the alphabet's own
 `groupDigits`), what a client needs to compute an encoding on closed data
-from the interface, without the encoder's body (FP-npwac33f). -/
+from the interface, without the encoder's body. -/
 theorem encode_quantum {g : List UInt8} (hg : g.length = S.q) (rest : List UInt8) :
     S.encode (g ++ rest) = S.chunk g ++ S.encode rest := by
   cases rest with
@@ -436,7 +436,7 @@ theorem chunk_bits6 (h : S.alphabet.bits = 6) (a b c : UInt8) :
 /-- **§4, one 24-bit group at a time**, for base 64's parameters (6-bit
 characters, 3-octet quanta): `encode_quantum` and `chunk_bits6` together, in
 the form `simp` can apply down a closed list of octets — how a client computes
-an encoding on concrete data from the interface (FP-npwac33f). -/
+an encoding on concrete data from the interface. -/
 theorem encode_bits6_cons3 (h : S.alphabet.bits = 6) (hq : S.q = 3) (a b c : UInt8) (rest : List UInt8) :
     S.encode (a :: b :: c :: rest) = [S.alphabet.enc (a.toNat / 4), S.alphabet.enc (a.toNat % 4 * 16 + b.toNat / 16),
       S.alphabet.enc (b.toNat % 16 * 4 + c.toNat / 64), S.alphabet.enc (c.toNat % 64)] ++ S.encode rest := by
@@ -509,7 +509,7 @@ theorem decode_long {cs : List UInt8} (h : S.c < cs.length) :
   -- `rw` closes the goal by `rfl` exactly when `decode` is `@[expose]`d (the
   -- two `match`es compile to different matchers, equal by unfolding); the
   -- case split closes it either way, so this proof does not depend on the
-  -- exposure decision (FP-npwac33f).
+  -- exposure decision.
   all_goals (cases S.unchunk? (cs.take S.c) <;> cases S.decode (cs.drop S.c) <;> rfl)
 
 /-! ### The final quantum -/

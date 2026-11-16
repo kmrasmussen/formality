@@ -7,7 +7,7 @@ import Mints.Control
 # The planted forgeries for the `Mints` negative control
 
 Each declaration below builds a `Minted` from outside its module, by a route
-`private mk ::` does not stop in Lean 4.33. `fl-audit` refuses to judge a
+`private mk ::` does not stop in Lean 4.33. An audit refuses to judge a
 package until `Formality.Mints.crossModule` has found every one of them here
 (`Formality.Mints.selfCheck`), because a forgery detector never seen to detect
 a forgery is not yet a detector.

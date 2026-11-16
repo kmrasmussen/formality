@@ -101,11 +101,8 @@ def encodeChunks (mt : Nat) : List (Width × List UInt8) → List UInt8
 
 mutual
 /-- The bytes an item spells (§3).
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def encode : Item → List UInt8
+A procedure, reached through its theorems. -/
+def encode : Item → List UInt8
   | .uint w n => head 0 w n
   | .nint w n => head 1 w n
   | .bytes w b => head 2 w b.length ++ b
@@ -120,19 +117,13 @@ body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
   | .simple w v => head 7 w v
   | .float p b => head 7 p.width b
 /-- The items of an array, one after another.
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def encodeList : List Item → List UInt8
+A procedure, reached through its theorems. -/
+def encodeList : List Item → List UInt8
   | [] => []
   | x :: xs => encode x ++ encodeList xs
 /-- The pairs of a map, key then value (§3.1, major type 5).
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def encodePairs : List (Item × Item) → List UInt8
+A procedure, reached through its theorems. -/
+def encodePairs : List (Item × Item) → List UInt8
   | [] => []
   | (k, v) :: kvs => encode k ++ encode v ++ encodePairs kvs
 end

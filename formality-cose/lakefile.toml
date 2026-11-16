@@ -1,6 +1,7 @@
 name = "formality-cose"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
+version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "COSE keys (RFC 9052/9053) on formality-rfc8949: the COSE_Key, EC2 on P-256, ES256 key admission"
@@ -9,15 +10,13 @@ description = "COSE keys (RFC 9052/9053) on formality-rfc8949: the COSE_Key, EC2
 # (RFC 9052 §7), the EC2 key type with curve P-256 (RFC 9053 §7.1), the
 # algorithm identifiers -7 (ES256), -8 (EdDSA), -257 (RS256, RFC 8812), and
 # the RFC 9052 §7.1 / RFC 9053 §2.1 checks that admit a key for ES256
-# verification. Rung 2 of the formality-webauthn ladder (FP-cy29yfxw);
-# FP-8g151tme. NOTES.md is the account (placement, ecosystem check, what is
-# proved, the honest wall); formality-standards/RFC9052-MATRIX.md and
-# RFC9053-MATRIX.md are the requirement-by-requirement evidence.
+# verification. README.md is the account (scope, the declared
+# strengthenings, the honest wall).
 #
 # THE LIBRARY IMPORTS formality-rfc8949 AND LEAN CORE, NOTHING ELSE: a pure
 # codec, no FFI. Point validation (is (x, y) on P-256?) is an elliptic-curve
-# operation and belongs to rung 3 (ES256, formality-crypto, OpenSSL) — never
-# here. The formality-core `require` is for the TEST SUITE only (`Check`,
+# operation and belongs to the ES256 layer above (OpenSSL, through FFI) —
+# never here. The formality-core `require` is for the TEST SUITE only (`Check`,
 # `Formality.Spec`); no `Cose` module imports it.
 defaultTargets = ["Cose", "cosetest"]
 

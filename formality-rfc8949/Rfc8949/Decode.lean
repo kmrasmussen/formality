@@ -4,9 +4,9 @@
 module
 
 public import Rfc8949.Item
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Rfc8949.Head
 import all Rfc8949.Item
 
@@ -94,7 +94,7 @@ theorem untilBreak_step (p : List UInt8 → Except Error (α × List UInt8)) (f 
       | .ok (x, r') => untilBreak p f r' (x :: acc)
       | .error e => .error e := by
   -- Split on `p`'s result: the statement's `match` and `untilBreak`'s compile
-  -- to two auxiliary matchers, and on a constructor both reduce (FP-ptjentba).
+  -- to two auxiliary matchers, and on a constructor both reduce.
   conv => lhs; unfold untilBreak
   cases p (b :: r) <;> simp [hb]
 
@@ -123,11 +123,8 @@ def chunk (mt : Nat) (bs : List UInt8) : Except Error ((Width × List UInt8) × 
 
 /-- Major type 7 (§3.3): a simple value (additional information below 24, or 24
 and a byte from 32 up) or a float (25, 26, 27).
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def major7 (w : Width) (n : Nat) (r : List UInt8) : Except Error (Item × List UInt8) :=
+A procedure, reached through its theorems. -/
+def major7 (w : Width) (n : Nat) (r : List UInt8) : Except Error (Item × List UInt8) :=
   match w with
   | .imm => .ok (.simple .imm n, r)
   | .w1 => if n < 32 then .error (.badSimple n) else .ok (.simple .w1 n, r)
@@ -138,11 +135,8 @@ body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
 /-- Read one data item from the front of `bs`, nesting at most `d` deep.
 `budget` is the fuel of indefinite-length loops: the decoder's entry points
 pass the input's length.
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def item : Nat → Nat → List UInt8 → Except Error (Item × List UInt8)
+A procedure, reached through its theorems. -/
+def item : Nat → Nat → List UInt8 → Except Error (Item × List UInt8)
   | d, budget, bs =>
     match readHead bs with
     | .error e => .error e
@@ -292,11 +286,8 @@ end Equations
 
 /-- Decode a byte string that holds exactly one data item, nesting at most
 `d` deep (§3). Bytes after the item are refused (`Error.trailing`).
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def decode (d : Nat) (bs : List UInt8) : Except Error Item :=
+A procedure, reached through its theorems. -/
+def decode (d : Nat) (bs : List UInt8) : Except Error Item :=
   match item d bs.length bs with
   | .ok (x, []) => .ok x
   | .ok (_, _ :: _) => .error .trailing

@@ -33,7 +33,8 @@ back. Every value the *parser* produced is within it (`parse_depth_le`), so
 the `none` is reachable only for values built by Lean code — and until now
 each writer that cannot afford a `none` (a line-framed transport, a response
 body) either re-checked at run time and grew an error path for a case nobody
-could name (`Mcp.frame`, FP-thvcgcsj) or substituted something
+could name (a line-framed message transport's framer did) or substituted
+something
 (`printD`'s `"null"`, `jsonText`'s print at the value's own depth).
 
 `Bounded d` moves the bound into the type, so that the obligation is

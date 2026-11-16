@@ -5,7 +5,7 @@ module
 
 public import Json.Object
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Object
 
 -- No `Lean*` module is imported at run time, here or below.
@@ -16,9 +16,9 @@ public section
 /-!
 # Tagged values: one constructor of an inductive type
 
-Lean's `ToJson` convention for an inductive type, kept so that a recorded
+`Lean.ToJson`'s convention for an inductive type, kept so that a recorded
 artefact reads back unchanged when a type moves from `deriving ToJson` to
-`deriving Encode` (FP-vbepsh2c):
+`deriving Encode`:
 
 * a constructor without fields is its name, a string: `"red"`;
 * a constructor with named fields is a one-member object whose value is an
@@ -26,7 +26,8 @@ artefact reads back unchanged when a type moves from `deriving ToJson` to
 
 (Lean also writes a constructor with *unnamed* fields as `{"c": x}` or
 `{"c": [x, y]}`; the deriving handler refuses such constructors and asks for
-named fields, NOTES.md.)
+named fields, because a member name is the only thing that lets a reader of
+the document tell the fields apart.)
 
 `decodeTagged` reads either form, finds the constructor by its tag and runs
 its reader. A one-member object is the only object form: `{"red": null, "rgb":
@@ -55,14 +56,12 @@ structure Alt (α : Type u) where
 
 namespace Alt
 
-/-! `nullary` and `fields` are `@[expose]`d (FP-cgdv0as7): the derived
+/-! `nullary` and `fields` are `@[expose]`d: the derived
 round-trip proofs, written into the DERIVING module, close "this constructor's
-alternative is the one `find?` returns" by `rfl`, which reads `tag` through
-them. They are the derive handler's interface: measured (FP-3xbcfa5m), hiding
-them breaks every module that derives `LawfulCodec` for an enum —
-`formality-lake/RollbackOracle.lean`, `Oauth.TokenSurface`, `Auth.Passkey`
-(`formality-auth-passkey/AuthPasskey/Factor.lean`) — and this package's own
-client, `test/JsonDeriveClient.lean`. -/
+alternative is the one `List.find?` returns" by `rfl`, which reads `tag` through
+them. They are the derive handler's interface: measured, hiding them breaks
+every module that derives `LawfulCodec` for an enum — this package's own
+client, `test/JsonDeriveClient.lean`, among them. -/
 
 /-- A constructor without fields: the string form only. -/
 @[expose] def nullary {α : Type u} (tag : String) (a : α) : Alt α :=
@@ -77,7 +76,7 @@ end Alt
 /-- A constructor's tagged form: the tag as a string, or a one-member object
 holding the payload.
 
-`@[expose]`d (FP-cgdv0as7): a WIRE FORM; `formality-json-schema` proves
+`@[expose]`d: a WIRE FORM; `formality-json-schema` proves
 conformance of derived enums against it. -/
 @[expose] def encodeTag (tag : String) : Option JsonValue → JsonValue
   | none => .str tag

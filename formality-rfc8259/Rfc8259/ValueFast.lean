@@ -4,8 +4,9 @@
 module
 
 public import Rfc8259.Value
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 import all Rfc8259.Value
 
@@ -33,7 +34,8 @@ named in `Rfc8259.lean`: specification, implementation, bridge.)
 
 ## Where the specification spends its time, and what this does instead
 
-FP-5b0sbx72 measured the specification at 7.5× `Lean.Json.parse`. Its costs,
+The specification was measured at 7.5× the time of `Lean.Json.parse`
+(`test/Rfc8259Bench.lean`). Its costs,
 and the replacement for each:
 
 | the specification | here |
@@ -46,7 +48,7 @@ and the replacement for each:
 What is **not** re-implemented, deliberately: `number`, `literal` and an
 escape sequence (`stringChar` at a `\`) are the specification's own parsers,
 run at the cursor the dispatch chose. They are a small share of the time on
-the documents measured (NOTES.md), and calling them means their equality with
+the documents measured, and calling them means their equality with
 the specification is `rfl` rather than a proof. Replacing them is the next
 step if a profile shows numbers dominate.
 
@@ -233,8 +235,8 @@ and registers `print? = print?Fast` as `@[csimp]`. -/
 
 /-- Does `escapeChar` change `c`? Exactly `"`, `\` and the C0 controls.
 `@[expose]`d: RFC data — this is §7's set of characters that MUST be escaped,
-the standard's normative content (formality-jose decides RFC 7638 members
-escape-free through it). -/
+the standard's normative content (a client decides through it that the
+members of an RFC 7638 JWK thumbprint need no escaping). -/
 @[inline, expose] def needsEscape (c : Char) : Bool := c == '"' || c == '\\' || c.toNat < 0x20
 
 /-- `s`, escaped as `printString` escapes it, appended to `acc`. -/

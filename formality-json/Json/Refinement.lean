@@ -8,9 +8,11 @@ import Rfc8259.Sound
 /-!
 # The refinement: what `decodeText` accepts, RFC 8259 permits
 
-The declared strengthening `json-unique-names` (NOTES.md) must **narrow** what
-RFC 8259 allows, never contradict it (CLAUDE.md, "A strengthening must refine
-the standard"). Stated here as theorems:
+The declared strengthening `json-unique-names` — an object that names a
+member twice is refused, where RFC 8259 §4 only says names SHOULD be unique
+(README.md, "One strengthening is declared") — must **narrow** what RFC 8259
+allows, never contradict it: every text this package accepts is one the RFC
+permits, read the way the RFC's readers read it. Stated here as theorems:
 
 * `decodeText_grammatical` — every text any decoder of this package accepts
   is an RFC 8259 JSON text (`Grammatical`: the §2 grammar, formality-rfc8259's
@@ -21,9 +23,9 @@ the standard"). Stated here as theorems:
   first-wins or last-wins — reads each member as we do
   (`member?_reverse_of_nodup`).
 
-**A plain (legacy) file, not a `module`**, because formality-parse's grammar
+**A plain (legacy) file, not a `module`**, because formality-rfc8259's grammar
 development (`Grammar`, `Accept`, `Complete`, `Sound`) is not yet a module and a
-module cannot import a plain file. So this is in `Json.All` (the gate's audit
+module cannot import a plain file. So this is in `Json.All` (the audit
 root), not in the run-time `Json` umbrella; nothing at run time needs it.
 -/
 

@@ -21,10 +21,9 @@ structure ChatRequest where
 
 The derived schema is `Schema.openObject`: `additionalProperties: true`, the
 modelled members still typed and the non-`Option` ones still required. Closed
-is the default, because a closed schema catches a misspelt member. Ndugueo's
-attribute of the same name and meaning (`Ndugueo.Attr`), moved here; FP-vbepsh2c
-deletes Ndugueo's when it switches (two registrations of one attribute name
-refuse to load together, loudly).
+is the default, because a closed schema catches a misspelt member. The
+attribute is registered here and nowhere else: two registrations of one
+attribute name refuse to load together, loudly.
 
 **Compile time only.** The attribute is read by the deriving handler, never by
 running code, so every importer imports this module `meta`

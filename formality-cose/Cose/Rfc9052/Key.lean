@@ -35,8 +35,8 @@ This module is the part of a COSE_Key that does not depend on the key type:
 `kty` value admits is the key type's business.
 
 What this module does not have: COSE_KeySet (§7's array of keys) and every
-message structure (§2–§6). WebAuthn carries one COSE_Key and no COSE message
-(NOTES.md, "Scope").
+message structure (§2–§6). WebAuthn carries one COSE_Key and no COSE message,
+and this package is scoped to what WebAuthn needs.
 -/
 
 public section
@@ -142,12 +142,14 @@ inductive Error where
   "Leading-zero octets MUST be preserved"). -/
   | coordinate (l : Label) (length : Nat)
   /-- `y` as a sign bit (RFC 9053 §7.1.1's compressed point): decompressing is
-  an elliptic-curve operation, refused here (NOTES.md). -/
+  an elliptic-curve operation, refused here (`Cose.Rfc9053.Ec2`, "Not here,
+  deliberately"). -/
   | compressedPoint
   /-- Private-key material in a public key (RFC 9053 §7.1.1's `d`). -/
   | privateKey
   /-- A label this decoder does not understand — refused, not ignored: the
-  declared strengthening `cose-unknown-labels` (NOTES.md). -/
+  declared strengthening `cose-unknown-labels` (README.md, "Declared
+  strengthenings"). -/
   | unknownLabel (key : Value)
   deriving DecidableEq
 

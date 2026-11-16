@@ -30,18 +30,18 @@ module reached through one, is not.
 the module it sits in** — the environment the compiler uses for that module's
 initializer — and fails if it is true. So "this module's initializer calls
 `lean_initialize()`" becomes a compile error *in the module*, at the moment
-someone (or `lake shake --fix`, FP-7c2mqw2p) adds a run-time `Lean*` import.
+someone (or `lake shake --fix`) adds a run-time `Lean*` import.
 
 ## Why it must sit IN the module, not in a test that imports it
 
 An importer's environment is not the module's. A `module` importer loads only
 a module's `public` imports, so a private `import Lean.Exception` — exactly
-the line `lake shake --fix` added to `Orm.Table` (af4e3242) — is invisible to
+the line `lake shake --fix` once added to a module in this tree — is invisible to
 it, while the module's own initializer still calls `lean_initialize()`. A
 legacy (non-`module`) importer loads everything at every phase, `meta`
 imports included — so its OWN initializer calls `lean_initialize()` as soon as
 any module it reaches imports `Lean*` at all, meta or not (measured
-2026-11-11, NOTES). That is true of the importer and says nothing about the
+2026-11-11). That is true of the importer and says nothing about the
 module. Only the module's own header is the compiler's input for the module. `LeanFree/Fixture/*` pins both: a private run-time
 `Lean.Exception` is refused in the module itself, and the same module imported
 from a `module` importer passes that importer's check.
@@ -50,14 +50,13 @@ from a `module` importer passes that importer's check.
 
 * **It is about one module's initializer, not an executable.** An executable
   carries libLean if ANY module its root reaches through run-time imports
-  calls `lean_initialize()`; that is FP-194's gate check ("slim stays slim"),
-  which walks the import graph from each root. This command is the per-module
+  calls `lean_initialize()`; that is `#forbid_runtime_imports`' question
+  (`ImportGuard`), which walks the import graph from each root. This command is the per-module
   half: it pins the modules a fix made Lean-free, so they stay so.
 * **It reads the compiler's rule; it does not re-derive it.** If a later Lean
   changes `emitInitFn`'s rule, this follows only as far as `usesModuleFrom`
-  does. The fixtures' verdicts were checked against their emitted C
-  (formality-core/NOTES.md, "`#lean_free_at_runtime`"); that comparison is
-  where a divergence would show.
+  does. The fixtures' verdicts were checked against their emitted C when the
+  command was written; that comparison is where a divergence would show.
 * **Lake's link line is phase-blind** (it links `meta` imports too); such
   modules are dropped by `--gc-sections`. So "Lean-free at run time" is about
   what runs, not what is on the link line.

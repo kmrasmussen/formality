@@ -25,33 +25,34 @@ public section
 `validate schema v` checks a `JsonValue` against a `Json.Schema`, and returns
 the first violation, located. It is total — well-founded on the schema, with
 the array and member loops as the second component — so every theorem about
-it is about the code that runs (`Json.Schema.Soundness`,
-`Json.Schema.Completeness`).
+it is about the code that runs (`JsonSchema2020.Soundness`,
+`JsonSchema2020.Completeness`).
 
 ## What changed from the fork, in this file
 
 * **An object that names a member twice is refused** (`duplicateName`), before
-  any member is read. The fork read each property by `find?` — the first
+  any member is read. The fork read each property by `List.find?` — the first
   member of its name — so `{"role":"user","role":"admin"}` validated against
   `role: enum ["user"]` while a last-wins reader (JavaScript's `JSON.parse`)
-  sees `admin`. That is the parser differential formality-json's
+  sees `"admin"`. That is the parser differential formality-json's
   `json-unique-names` strengthening refuses; a validator that blesses such a
-  document is the same defect one layer up. `validate_object_nodup` is the
-  rule; `uniqueNamesSpec` (`jsonschematest`) its teeth.
+  document is the same defect one layer up. `validateJson_object_nodup` is the
+  rule; `JsonSchemaTest.uniqueNamesSpec` its teeth.
 * **`integer` means an integer value** (2020-12 §6.1.1: "a number with a zero
   fractional part"). The fork accepted any number for `integer`, so `1.5`
   validated against `Nat`'s schema and was refused only by the decoder after
   it. The test is formality-json's `integral?`, the one the integer decoders
   use, so the schema and the decoder cannot disagree about what an integer is.
 * **`additionalProperties: true`** opens an object: unknown members are
-  allowed, and the *named* ones are still validated. (Ndugueo's
-  `forValidation` dropped `properties` to open a schema, so a modelled member
-  of the wrong type passed validation and was refused later by the decoder.)
+  allowed, and the *named* ones are still validated. (Opening a schema by
+  dropping `properties`, the obvious alternative, lets a modelled member of
+  the wrong type pass validation, to be refused later by the decoder; a web
+  framework's validation schema once did exactly that.)
 * **`anyOf`** (was `oneOf`, validated with `anyOf` semantics).
 * **`tooFewItems`** replaces the fork's `typeMismatch` reused for an arity
   error, which its own comment called a stopgap.
 
-Added with the reader (FP-jx15f9gh): **`minLength`/`maxLength`** on a string
+Added with the reader (`JsonSchema2020.Read`): **`minLength`/`maxLength`** on a string
 (its characters, `String.length`) and **`minItems`/`maxItems`** on an array
 (`validateJson_string_length_complete`, `validateJson_array_count_complete`).
 -/
@@ -118,7 +119,7 @@ instance : ToString ValidationError := ⟨ValidationError.toString⟩
 
 end ValidationError
 
-/-- The 2020-12 type name of a value (as `type` would spell it). -/
+/-- The 2020-12 type name of a value (as `"type"` would spell it). -/
 def typeName : JsonValue → String
   | .null => "null"
   | .bool _ => "boolean"
@@ -180,16 +181,9 @@ def checkAdditional (open_ : Bool) (fields : Members) (props : List (String × S
 
 mutual
 /-- **Validate a value against a schema.** Total, so it can be reasoned
-about; the public entry point is `validate`.
-
-PENDING exposure (a procedure, not interface; FP-y3fs7909): one client
-unfolds it — `formality-mcp`'s `Mcp.Client.stringArgs_unchecked`, by `simp
-[validate, validateJson, object]` — and that package was being edited by
-another agent. Its proof becomes `obtain ⟨_, h⟩ :=
-validateJson_object_complete [] [] _ hv; cases h` (measured: closes with
-only `validate` exposed), and then this `@[expose]` goes. Its mutual helpers
-stay hidden. -/
-@[expose] def validateJson (schema : Schema) (json : JsonValue) : Except ValidationError Unit :=
+about; the public entry point is `validate`. A procedure, reached through
+its soundness and completeness theorems. -/
+def validateJson (schema : Schema) (json : JsonValue) : Except ValidationError Unit :=
   match schema.kind with
   | .string =>
       match json with
@@ -365,8 +359,7 @@ end
 `@[expose]`d: it IS `validateJson`, the public name of the validator, and
 exposing that equation (not the validator, which stays hidden) is what lets
 every soundness and completeness theorem about `validateJson` speak about
-`validate` — `formality-mcp`'s `Mcp.Client` reasons about `validate`'s
-verdicts. -/
+`validate` — an MCP client reasons about `validate`'s verdicts. -/
 @[expose] def validate (schema : Schema) (v : JsonValue) : Except ValidationError Unit :=
   validateJson schema v
 

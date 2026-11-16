@@ -41,8 +41,9 @@ public import Parse.Core
 public import Rfc8259.Lexical
 public import Parse.RoundTrip
 import Parse.Laws
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 import all Rfc8259.RoundTrip
 import all Rfc8259.StringRT
@@ -56,7 +57,7 @@ The `Runs`/`RunsUpTo`/`RunsBefore` lemmas that delimited sequences need — `[`
 and `{`, the `,`-prefixed tails a `many` loop reads, `:` between a member's name
 and value, the terminator obligation a greedy element imposes on what follows —
 **stated over parsers and bytes, not over a value type**. Moved here on
-2026-11-11 (FP-nkahmgsx) out of `Array.lean`, `Object.lean` and `Integer.lean`,
+2026-11-11 out of `Array.lean`, `Object.lean` and `Integer.lean`,
 where they sat beside the `Lean.Json` group's container lemmas, so that
 `ValueRoundTrip.lean` (the `JsonValue` round trip) uses them without importing
 the `Lean.Json` view. Each lemma is unchanged, under its old name; `Array`,

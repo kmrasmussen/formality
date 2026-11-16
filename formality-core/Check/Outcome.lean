@@ -5,27 +5,29 @@ module
 
 public import Spec
 import Std.Data.String.ToNat
--- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk
--- (FP-vqdaxvrk), not by `#lean_free_at_runtime` here. That guard's
--- `meta import LeanFree` would put `Lean` in the closure of every legacy
--- (non-`module`) importer, which holds its imports at every phase, so
--- that importer's initializer would call `lean_initialize()`
--- (formality-core/NOTES.md, "A legacy root is never slim").
+-- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk,
+-- not by `#lean_free_at_runtime` here. That guard's `meta import LeanFree`
+-- would put `Lean` in the closure of every legacy (non-`module`) importer,
+-- which holds its imports at every phase, so that importer's initializer
+-- would call `lean_initialize()`: a legacy root is never slim.
 
 /-!
 # `Check.Outcome` — what a suite tells the gate, as a value
+
+"The gate" here is whatever runs a package's suites and decides whether
+they passed: a CI job, or the workspace's own checker. It names the result
+file; the suite writes it.
 
 ## The defect this replaces
 
 Until 2026-10-11 the gate learned what a suite checked by **grepping its log**
 for `N passed` or `passed: N`. The suites in this tree printed at least six
-formats (`1132 checks passed, 0 failed`, `PASS  microblog: 1461 checks`,
+formats (`1132 checks passed, 0 failed`, `PASS  <site>: 1461 checks`,
 `passed 12, failed 0`, `all checks passed`, `ok`, per-section counts with no
 total), so fifteen suites reported `?` — "exited 0, count unknown". Worse, the
 gate and its viewer then *passed* them: a suite that checked 1132 things and a
 suite that checked nothing were drawn the same green. That is the log format
-and its parser agreeing by convention, which is the first defect CLAUDE.md
-names.
+and its parser agreeing by convention: two facts that merely happen to match.
 
 Now a suite **writes its result as a value**, once, from `Check.report`, and
 the gate **reads the same value** with the same function. There is no text to
@@ -36,7 +38,7 @@ scrape and no second definition of the format.
 The gate sets `FL_SUITE_RESULT` (`envVar`) to a fresh path before it runs each
 suite; `Check.report` writes `Outcome.print` there; the gate reads it back with
 `Reported.read`. Three reasons it is a per-suite file and not an event the
-harness appends to `$FL_EVENTS`:
+harness appends to an event stream (`$FL_EVENTS`):
 
 1. **Identity.** The harness does not know which package or executable it is;
    the gate does. A file the gate named for one `(pkg, exe)` attaches the
@@ -44,8 +46,8 @@ harness appends to `$FL_EVENTS`:
 2. **The gate needs the count without a watcher.** Whether a suite passed is
    the gate's verdict, not the viewer's, and it must not depend on `FL_EVENTS`
    being set.
-3. **Size.** `GateEvent` speaks JSON through `Lean.Data.Json`, which links
-   libLean: `fl-event` is 119 MB. `Check` is linked into every suite in the
+3. **Size.** The event stream speaks JSON through `Lean.Data.Json`, which
+   links libLean: its emitter executable is 119 MB. `Check` is linked into every suite in the
    tree. This module imports only `Std.Data.String.ToNat`, so it costs a suite
    nothing — and its format is small enough that the round trip is **proved**
    (`parse_print`), which the JSON route is not (`Json.compress` is `partial`).
@@ -55,8 +57,8 @@ harness appends to `$FL_EVENTS`:
 A suite run is accepted only if it **exited 0 and reported at least one check
 passed and none failed**. `judge_ok_iff` states that exactly, and `judgeSpec`
 exhibits the rule the gate used before — "exit 0 is a pass" — and proves the
-property rejects it. The gate (`fl-suite`) and the viewer (`CiView`, in `fdev`'s CI tab) both call
-`judge`; neither has its own copy of the rule to drift.
+property rejects it. The gate and its viewer both call `judge`; neither has its own copy of the
+rule to drift.
 -/
 
 public section
@@ -70,15 +72,15 @@ structure Outcome where
   /-- Assertions that did not. -/
   failed : Nat
 -- `@[expose]`: a module importer decides equalities of rows that carry an
--- `Outcome` by kernel reduction (formality-ci-view's `honesty_spec` and
--- `cache_honesty_spec`, `by decide` over a reduced event stream). The derived
+-- `Outcome` by kernel reduction (a CI viewer's proofs, `by decide` over a
+-- reduced event stream). The derived
 -- body is a function of this declaration alone, so exposing it costs no cutoff.
 deriving @[expose] DecidableEq, Repr, Inhabited
 
 namespace Outcome
 
 /-- The environment variable the gate uses to name the result file. Spelled
-here once for Lean; `build-tree` spells it once for bash. A disagreement
+here once for Lean; a runner spells it once more in its own language. A disagreement
 between the two is not silent: every suite would then report nothing, and
 `judge` refuses every one of them. -/
 def envVar : String := "FL_SUITE_RESULT"
@@ -200,7 +202,7 @@ deriving DecidableEq, Repr, Inhabited
 /-- **The rule.**
 
 `@[expose]`: this body IS the gate's rule, and downstream proofs compute with
-it — formality-ci-view's specs reject their counters by evaluating concrete
+it — a CI viewer's specs reject their counters by evaluating concrete
 runs through `judge` (`by decide`, via `Row.isGreen`). An edit here is a change
 of the rule, so every proof that relies on it is right to be re-checked. Proofs
 that only need what the rule means use `judge_ok_iff`. -/

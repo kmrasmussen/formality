@@ -11,7 +11,7 @@ public section
 /-!
 # `DiscardedWait.Analysis` — a `Std.Async` wait whose result and error go nowhere
 
-## The defect (FP-jj8f20rr, from FP-vef71xc2)
+## The defect
 
 `Std.Async`'s blocking waits are `@[inline]` and wait with the pure
 `Task.get`:
@@ -26,8 +26,8 @@ public section
 Once that is inlined into a caller that discards the value AND the error, the
 two branches of the `match` continue identically, the `match` goes, and the
 `Task.get` is dead code. The compiler deletes it, and `block` returns without
-waiting. Measured on Lean v4.35.0 (the standalone repro `async-block-discarded-does-not-wait`,
-and the IR read in this branch): `let _ ← x.block.toBaseIO` and
+waiting. Measured on Lean v4.35.0 (a standalone reproduction, and the IR
+read while writing this): `let _ ← x.block.toBaseIO` and
 `try x.block catch _ => pure ()` return at once; `discard x.block` (the error
 still propagates) and a used result wait. `let _ ← (x : BaseAsync Unit).wait`
 loses its wait too: there is no error at all, so an unused value is enough.
@@ -64,17 +64,17 @@ Modelled through: `bind`, `=<<`, `discard`, `*>`, `<*`, `<$>`, `<&>`, the
 lifts, `try … finally`, `ite`, `dite`, `cond`, matchers, `casesOn`/`rec`,
 and the loops `for … in` (`forIn`, `forIn'`), `forM` and `repeat`.
 
-**Precision, measured.** Over the 1422 `.olean`s of this tree's 61 packages
-(2026-11-12) the walk reported exactly the two known discarded sites
-(`formality-http-client`'s `serveOnce`, `formality-compose`'s `DoorFixture`)
-and three `handedOff` sites (`formality-openrouter`'s `guard .io
+**Precision, measured.** Over the 1422 `.olean`s of the 61 packages of the
+project's workspace (2026-11-12) the walk reported exactly the two known
+discarded sites (an HTTP server's one-shot accept loop and a test fixture's
+retry loop) and three `handedOff` sites (an HTTP client's `guard .io
 (EAsync.block …)`, whose `guard` is not inlined, so they did wait). All five
 are now `blockOn`. Every shape in `DiscardedWait.SelfTest` was compiled with
 `lean -c` and its C read for `lean_task_get`; the walk agrees with the C on
 all of them except the three it over-reports on purpose: `EIO.catchExceptions`
 and `<|>` absorb exactly as `try … catch` does, and today the compiler keeps
 their `Task.get` only because it does not inline them; and a `handedOff` to a
-function that is not inlined (`Probe.viaGuard`, the openrouter shape), which
+function that is not inlined (`Probe.viaGuard`, the HTTP client's shape), which
 the walk cannot tell from one that is.
 
 ## The honest wall
@@ -88,8 +88,7 @@ left is where its MODEL of a known function could be wrong:
   instance the term names.
 * A Lean release that changes which of `Std.Async`'s waits are `@[inline]`
   pure-`Task.get` waits (`waiters`), or adds an absorber the table does not
-  name. Re-read `Std/Async/Basic.lean` on every toolchain bump; NOTES.md says
-  so.
+  name. Re-read `Std/Async/Basic.lean` on every toolchain bump.
 * Raw `Task.get` and `MaybeTask.get` are pure functions of a task, not
   actions: an unused pure value is deleted by the language's semantics, and
   `IO.wait` is the effectful wait. Out of scope.
@@ -101,7 +100,7 @@ property of code generation, and the walk's own behaviour is over `Name`s,
 whose equality is `@[extern]` and does not reduce in the kernel. Covered by
 `DiscardedWait.SelfTest` (each planted shape reported, each kept one not, both
 read against the compiled C), by `controlsCaught` and `inlineReaderCaught`
-(the gate's run refuses to answer unless its own controls are reported), and
+(a tree-wide audit refuses to answer unless its own controls are reported), and
 by the mutation rows in `tool/mutations.sh`.
 -/
 
@@ -429,17 +428,17 @@ deletes its wait (`Task.get` is pure), so it returns before the computation has 
     | .inlined => "inside an inlined definition: each caller decides whether its \
 wait survives, and one that discards the result deletes it"
     | .handedOff => "handed to a function that may discard its result and error"
-  s!"{f.decl}: `{f.waiter}` {why} (FP-jj8f20rr). Use `Formality.blockOnResult` \
+  s!"{f.decl}: `{f.waiter}` {why}. Use `Formality.blockOnResult` \
 (or `blockOn`, `blockOnTask`, `blockOnBase`; formality-core `BlockOn`), which \
 waits with `IO.wait`"
 
-/-! ## The control the gate's run checks itself against
+/-! ## The control a tree-wide audit checks itself against
 
 `let _ ← x.block.toBaseIO` in `IO`, exactly as Lean v4.35.0 elaborates it
 (`DiscardedWait.SelfTest` checks it against the elaborated
 `DiscardedWait.Fixture.Planted.toBaseIODiscarded`, so it cannot drift from
-what the elaborator produces). `fl-audit --waits` refuses to judge a package
-unless this is reported. -/
+what the elaborator produces). An audit refuses to judge a package unless
+this is reported. -/
 
 /-- `fun x => let _ ← x.block.toBaseIO; pure ()`, as elaborated. -/
 def controlValue : Expr :=

@@ -16,10 +16,10 @@ The harness is tested with the harness, which sounds circular and is not:
 checks that the harness's *reporting* is right (a passing suite reports 0
 failures, a failing one reports the right count and the right messages).
 
-These suites moved here from `formality-lake/test/LakeTest.lean` with `Check`
-(FP-xqkrtx0d), unchanged. What stayed behind is the gate's own: the scratch
-directory the gate hands a suite (FP-149) is tested there, because what it pins
-is the gate's behaviour, not `Check.Scratch`'s.
+These suites moved here, unchanged, with `Check` from the workspace's CI
+tooling. What stayed behind there is the CI's own: that the runner hands each
+suite a fresh scratch directory is tested with the runner, because what it
+pins is the runner's behaviour, not `Check.Scratch`'s.
 
 `Spec`, `Mints`, `ImportGuard` and `ModuleView` have no runtime suite: their
 checks are elaboration-time (`#guard_msgs` in `Mints.SelfTest`,
@@ -79,7 +79,7 @@ def outcomeSuite : CheckM Unit := do
   checkEqRepr "another version is refused" (Outcome.parse "formality-suite-outcome/2\n1\n0") none
   checkEqRepr "a truncated file is refused" (Outcome.parse "formality-suite-outcome/1\n1") none
   checkEqRepr "an empty file is refused" (Outcome.parse "") none
-  checkEqRepr "the old log line is not an outcome" (Outcome.parse "formality-pm: 1132 checks passed, 0 failed") none
+  checkEqRepr "the old log line is not an outcome" (Outcome.parse "some-package: 1132 checks passed, 0 failed") none
   -- The judge, on the cases the gate meets.
   checkEqRepr "a clean count passes" (judge 0 (.outcome o)) (.passed 1132)
   checkEqRepr "exit code dominates" (judge 1 (.outcome o)) (.exited 1)
@@ -133,7 +133,7 @@ def raceSuite : CheckM Unit := do
     if i == 0 then return () else window
   check "a thread that never enters its window: not together" (!short.together)
 
-/-! ## `BlockOn`: a discarded wait still waits (FP-jj8f20rr)
+/-! ## `BlockOn`: a discarded wait still waits
 
 Each of the four is called in the shape that made `Std.Async`'s `block` return
 at once: result and error both discarded, the call inlined into a caller that
@@ -181,20 +181,20 @@ def blockOnSuite : CheckM Unit := do
   let thrown ← (Formality.blockOn (throw (IO.userError "no") : Async Nat)).toBaseIO
   check "blockOn rethrows the error" (thrown matches .error _)
 
-/-! ## The mutation driver: what refused a mutant (FP-xa4dy8v9, 2026-11-11)
+/-! ## The mutation driver: what refused a mutant (2026-11-11)
 
 Until 2026-11-11 `tool/mutation-driver.sh` counted any failed build as a kill:
-a mutant naming an unknown identifier "broke" with no theorem involved
-(formality-oauth-as H1, FP-peaswj83), and a table could not say "the suite
-must fail" at all, so an OLD test binary was run by hand after the library
-build had failed elsewhere (FP-7bnnrpty). The driver now sorts every error a
+a mutant naming an unknown identifier "broke" with no theorem involved (seen
+in a downstream package's table), and a table could not say "the suite must
+fail" at all, so an OLD test binary was once run by hand after the library
+build had failed elsewhere, and its pass taken as evidence. The driver now sorts every error a
 failed build prints (`tool/mutation-classify.py`, THE RULE) and has a suite
 mode.
 
 This is that check, seen to fail: a scratch Lake package with one mutant of
 every verdict, run through THIS tree's driver for real (`lake`, with the
 package's own toolchain). The old driver, on V1 and V2 below, printed
-`ok … (breaks)` and exited 0 (formality-core/NOTES.md records the run). -/
+`ok … (breaks)` and exited 0. -/
 
 /-- The scratch package: `M/Theory.lean` holds the theorems (so a kill lies in
 ANOTHER module than the mutation), `MSuite` is a suite that reads `M`, `Other`
@@ -235,8 +235,8 @@ def mutEntries : List (String × String × String × String) :=
       "an other error at the mutation itself")
   , ("T1", "M.lean '\"hi\"' '\"ho\"' suite:msuite", "ok", "killed by suite msuite")
   -- Either reason is right, and which one Lake produces depends on whether it
-  -- relinks an unchanged executable (it did on the ThinkPad's rsynced copy,
-  -- 2026-11-14): "predates this build" or "byte-identical to the baseline's".
+  -- relinks an unchanged executable (it did on an rsynced copy of the
+  -- tree, 2026-11-14): "predates this build" or "byte-identical to the baseline's".
   , ("T2", "M.lean '\"hi\"' '\"hey\"' suite:other", "VACUOUS", "the mutation does not reach it")
   , ("T3", "M.lean \"def unused : Nat := 1\" \"def unused : Nat := 2\" suite:msuite", "FAIL", "it passed")
   , ("T4", "M.lean \"n * 3\" \"n * three\" suite:msuite", "VACUOUS", "before suite msuite could run")
@@ -296,8 +296,8 @@ def mutationDriverSuite : CheckM Unit := do
   let ns ← run #["--check"]
   check "a suite the lakefile does not declare is STALE (exit 2)"
     (ns.exitCode == 2 && (ns.stdout.splitOn "suite 'nosuite' is not a lean_exe").length > 1) ns.stdout
-  -- 4. A mutation in a DEPENDENCY, built from the dependent (formality-mcp's
-  -- T3 edits formality-auth's Auth/Bearer.lean). Lake prints the error path
+  -- 4. A mutation in a DEPENDENCY, built from the dependent (a downstream
+  -- table that edits a file of a package it requires). Lake prints the error path
   -- relative to the module's own package (`M.lean`), not to the package being
   -- built; until the classifier looked in the manifest's packages, the path
   -- resolved to nothing and the error counted as a kill "elsewhere". The edit
@@ -320,7 +320,7 @@ def mutationDriverSuite : CheckM Unit := do
       (x.splitOn "in the mutated declaration fact").length > 1)
     s!"{dep.stdout}\n{dep.stderr}"
   -- 5. The classifier alone, on logs written here (no build): a name error
-  -- in a PROOF elsewhere is inert (formality-authz M17 deletes a field that
+  -- in a PROOF elsewhere is inert (a downstream mutant that deletes a field
   -- one theorem projects and seven others genuinely need), in a DEF it
   -- cascades and dominates.
   let classify (log : String) : IO String := do
@@ -354,11 +354,11 @@ def mutationDriverSuite : CheckM Unit := do
   checkEq "the scratch package's M.lean is restored"
     (← IO.FS.readFile (m / "M.lean")) ((mutPkgFiles.lookup "M.lean").getD "")
 
-/-! ## The mutation driver: probes and equivalents (FP-esz6zspk, 2026-11-14)
+/-! ## The mutation driver: probes and equivalents (2026-11-14)
 
-The mutation scan (`tool/mutation-scan.py`) asks the driver, for each
-candidate survivor, what notices it (`probe`, PROBE MODE in the driver), and
-skips the mutants a table declares `equivalent`. This is each verdict seen,
+A mutation discovery scan asks the driver, for each candidate survivor, what
+notices it (`probe`, PROBE MODE in the driver), and skips the mutants a table
+declares `equivalent`. This is each verdict seen,
 on a scratch pair of module-system packages run through THIS tree's driver:
 `p`, and `q`, which requires `p` and holds the only theorem about `limit`, so
 the reverse-dependency build is what kills that mutant. `Stray.lean` is in no

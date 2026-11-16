@@ -5,16 +5,16 @@
 #
 # Each entry is a plausible wrong implementation; each must BREAK the build of
 # the `Rfc8949` library, where the theorem that rules it out is stated. Run
-# under a memory cap (CLAUDE.md, "Cap build memory"). The driver, its exit
-# codes (0 / 1 survived / 2 stale) and `retire` are
+# under a memory cap: a mutated proof can make elaboration use far more
+# memory than the original does.
+# The driver, its exit codes (0 / 1 survived / 2 stale) and `retire` are
 # formality-core/tool/mutation-driver.sh's.
 #
-# Started 2026-11-11 with the ByteArray path (FP-w6qda3a6, branch
-# agent-cbor-bytearray): `Rfc8949.Bytes`' fast encoder and decoder, each proved
-# equal to the List reference and installed with `@[csimp]`, so a fast-path
-# slip that the equality did not catch would be compiled into every caller.
-# The package's earlier hand-run mutations (Appendix A vectors) are recorded in
-# NOTES.md and not transcribed here.
+# Started 2026-11-11 with the ByteArray path: `Rfc8949.Bytes`' fast encoder
+# and decoder, each proved equal to the List reference and installed with
+# `@[csimp]`, so a fast-path slip that the equality did not catch would be
+# compiled into every caller. The package's earlier hand-run mutations
+# (against the Appendix A vectors) were not transcribed here.
 MUT_LIBS=(Rfc8949)
 mutations() {
 # The decoder's leaves: reading the head and the bytes after it.

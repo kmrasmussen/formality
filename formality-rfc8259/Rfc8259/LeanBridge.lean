@@ -8,8 +8,9 @@ public import Rfc8259.LeanJson
 -- So that `parseLean` below compiles against `JsonValue.Fast.parse`: a
 -- `@[csimp]` replacement happens where the caller is compiled.
 import Rfc8259.ValueFastEq
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.LeanJson
 import all Rfc8259.Lexical
 import all Rfc8259.ListJson
@@ -25,10 +26,9 @@ public section
 `Lean.Json` is not meant for use outside Lean (Sebastian Ullrich, on the
 upstream issue), and any module importing it at run time makes an executable
 call `lean_initialize()` at start-up: ~75 MB of libLean linked, ~55 ms and
-~57 MB RSS per start (`studies/json-without-lean`). The stack's value is
+~57 MB RSS per start (measured on Lean 4.33). The stack's value is
 `JsonValue` (`Rfc8259/Value.lean`); this module is the **transitional**
-bridge to the `Lean.Json` that the rest of the tree still consumes
-(FP-3zqf1b9n). Nothing in `Lexical`, `Value`, `ListJson` or the grammar
+bridge for code that still consumes `Lean.Json`. Nothing in `Lexical`, `Value`, `ListJson` or the grammar
 theory imports it.
 
 What lives here, and nothing else:
@@ -43,7 +43,7 @@ What lives here, and nothing else:
 The `Lean.Json`-valued parser and printer themselves (`Rfc8259.parse`,
 `print?`, `printD`, `Decimal.toLean`) are `LeanJson.lean`'s.
 
-**The hub is `JsonValue` (since 2026-11-11, FP-nkahmgsx).** The grammar
+**The hub is `JsonValue` (since 2026-11-11).** The grammar
 development (`Accept`, `Complete`, `Sound`) is stated over `JsonValue`'s
 group and imports no `Lean*` module; `LeanGrammar.lean` derives
 `Rfc8259.parse_ok_iff`, `parse_sound` and `parse_complete` for this view
@@ -221,11 +221,9 @@ mutual
 `TreeMap.Raw` by `insert` in document order (a repeated name's last value
 wins, as `Rfc8259.parseObject` builds it), arrays as `Array`. Lossy on
 objects — order and repeats are gone — which is why the stack's value is not
-`Lean.Json`.
-PENDING exposure (value computation, not interface): formality-oauth's
-`LeanJsonBytes` computes with it (`legacyEmit_eq`, the `printD_mkObj` side
-conditions); NOTES.md, "What is exposed, and why". -/
-@[expose] def toLean : JsonValue → Json
+`Lean.Json`. A procedure, stated by its equations (`toLean_null`, …,
+`toLean_obj`, `toLeanItems_*`, `toLeanMembers_*`, below). -/
+def toLean : JsonValue → Json
   | .null => .null
   | .bool b => .bool b
   | .num n => .num n.toLean
@@ -234,16 +232,35 @@ conditions); NOTES.md, "What is exposed, and why". -/
   | .obj ms => .obj ((toLeanMembers ms).foldl
       (fun m (kv : String × Json) => m.insert kv.1 kv.2) (∅ : Std.TreeMap.Raw String Json))
 
-/-- `toLean` on each item. PENDING exposure with `toLean`. -/
-@[expose] def toLeanItems : List JsonValue → List Json
+/-- `toLean` on each item. -/
+def toLeanItems : List JsonValue → List Json
   | [] => []
   | x :: xs => toLean x :: toLeanItems xs
 
-/-- `toLean` on each member's value. PENDING exposure with `toLean`. -/
-@[expose] def toLeanMembers : List (String × JsonValue) → List (String × Json)
+/-- `toLean` on each member's value. -/
+def toLeanMembers : List (String × JsonValue) → List (String × Json)
   | [] => []
   | (k, v) :: ms => (k, toLean v) :: toLeanMembers ms
 end
+
+/-! `toLean`'s equations, one per constructor, each by `(rfl)`: what a proof
+about bytes emitted through `Lean.Json` computes with. -/
+
+theorem toLean_null : toLean .null = .null := (rfl)
+theorem toLean_bool (b : Bool) : toLean (.bool b) = .bool b := (rfl)
+theorem toLean_num (n : Decimal) : toLean (.num n) = .num n.toLean := (rfl)
+theorem toLean_str (s : String) : toLean (.str s) = .str s := (rfl)
+theorem toLean_arr (items : List JsonValue) :
+    toLean (.arr items) = .arr (toLeanItems items).toArray := (rfl)
+theorem toLean_obj (ms : List (String × JsonValue)) :
+    toLean (.obj ms) = .obj ((toLeanMembers ms).foldl
+      (fun m (kv : String × Json) => m.insert kv.1 kv.2) (∅ : Std.TreeMap.Raw String Json)) := (rfl)
+theorem toLeanItems_nil : toLeanItems [] = [] := (rfl)
+theorem toLeanItems_cons (x : JsonValue) (xs : List JsonValue) :
+    toLeanItems (x :: xs) = toLean x :: toLeanItems xs := (rfl)
+theorem toLeanMembers_nil : toLeanMembers [] = [] := (rfl)
+theorem toLeanMembers_cons (k : String) (v : JsonValue) (ms : List (String × JsonValue)) :
+    toLeanMembers ((k, v) :: ms) = (k, toLean v) :: toLeanMembers ms := (rfl)
 
 mutual
 /-- Forgetting the spelling, then the order: `toJson` factors through
@@ -287,7 +304,8 @@ theorem toLean_parse (s : String) (d : Nat) :
   | error e => rfl
 
 /-- `Rfc8259.parse` as what it is by `toLean_parse`: the `JsonValue` parser,
-then `toLean`. The run-time form of the `Lean.Json` view (FP-5b0sbx72). -/
+then `toLean`. The run-time form of the `Lean.Json` view, so that it runs
+the fast parser. -/
 def parseLean (s : String) (maxDepth : Nat := defaultMaxDepth) : Except Parse.Error Json :=
   (JsonValue.parse s maxDepth).map toLean
 

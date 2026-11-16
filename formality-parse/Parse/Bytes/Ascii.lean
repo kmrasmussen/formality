@@ -38,9 +38,9 @@ public section
 /-!
 # `Parse.Ascii` — what a byte-level fact says about a `String`'s characters
 
-Several grammars in this package are checked on bytes (percent-encoding, base64,
-cookie octets) while their consumers reason about `String`s as `List Char`
-(`HttpAuth.Authorization` splits a `Basic` credential at the first `':'`
+Several grammars are checked on bytes (percent-encoding, base64, cookie
+octets) while their consumers reason about `String`s as `List Char` (an HTTP
+`Authorization` reader splits a `Basic` credential at the first `':'`
 *character*). Crossing that line needs one fact about UTF-8:
 
 > if every byte of `s.toUTF8` satisfies a predicate that only ASCII bytes can
@@ -51,9 +51,9 @@ That is `chars_of_bytes` below. It is true because UTF-8 encodes a character
 bytes `0x80`–`0xBF`), so no byte of a multi-byte character can pass an
 ASCII-only predicate, and an ASCII character is its own single byte.
 
-Written for `Oauth.basicAuthHeader_parses` — "the header the client builds is
-the credential the server parses" needs "percent-encoding emits no `':'`
-character", and percent-encoding is specified on bytes.
+Written for an OAuth client's `client_secret_basic` header — "the header the
+client builds is the credential the server parses" needs "percent-encoding
+emits no `':'` character", and percent-encoding is specified on bytes.
 
 A leaf: imports nothing, like `Parse.BytesTheory`.
 -/

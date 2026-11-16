@@ -1,6 +1,3 @@
--- SPDX-FileCopyrightText: 2026 The Formality Project authors
--- SPDX-License-Identifier: Apache-2.0
-
 import Lake
 open Lake DSL
 
@@ -8,19 +5,23 @@ open Lake DSL
 # formality-parse — total, proof-carrying parser combinators
 
 Pure Lean: no C, no FFI, so none of the native-toolchain configuration a
-package with an `extern_lib` needs.
+package with an `extern_lib` needs. A release adds the package's `version`,
+`license` and `licenseFiles` fields, the same in every released package.
 -/
 
 package «formality-parse» where
+  -- SPDX-FileCopyrightText: 2026 The Formality Project authors
+  -- SPDX-License-Identifier: Apache-2.0
+  version := v!"0.1.0"
+  license := "Apache-2.0"
+  licenseFiles := #["LICENSE", "NOTICE"]
   description := "Total, proof-carrying parser combinators: the parser type indexed by consumption, its theory, round-trip laws"
   keywords := #["parser", "combinators", "verification"]
-  license := "Apache-2.0"
-  licenseFiles := #["LICENSE"]
   leanOptions := #[⟨`autoImplicit, false⟩]
 
 
 -- `Check`, the shared test harness: this package's suites report their counts
--- to the CI gate as a typed `Check.Outcome` (`Check.report`/`reportCounts`), not a log line.
+-- to the runner as a typed `Check.Outcome` (`Check.report`/`reportCounts`), not a log line.
 require «formality-core» from ".." / "formality-core"
 
 
@@ -35,19 +36,13 @@ lean_exe parsetest where
   root := `ParseTest
   srcDir := "test"
 
-/-! ## The proof-side gates live in the gate, not in `lake build`
+/-! ## The proof-side checks are not part of `lake build`
 
-Until 2026-10-22 this file declared two audit executables (`axiomaudit`, a
-`sorry`/`native_decide` check, and `counttheorems`, a theorem census) and a
-`check_proofs` default target that ran both on every `lake build`. They made a
-no-op build cost ~140 CPU-s, once hung a merge gate for 9 h 45 min
-(FP-j546v797), and were weaker copies of `fl-audit`, which the CI gate runs
-on this package after its build: they skipped every `private` declaration.
-
-Retired (FP-6kfs42k6, FP-b1aj7408; Kasper: "Retire them; fl-audit only"). A
-build is now a pure compile. What they enforced is in this package's manifest
-row (`formality-lake/BuildGraph/Tree.lean`): the census floor, the
-`native_decide` ceiling, and the kernel's three axioms only. The row is the one
-copy of those numbers; `fl-sched`'s audit stage turns it into fl-audit's
-arguments, so run the gate (`agent-check`) rather than retyping them.
+A build is a pure compile: a broken proof fails it, and nothing else runs. The
+checks over the proofs — the kernel's three axioms only, no `native_decide`,
+no `sorry`, and a theorem census floor — are an audit run after the build,
+which computes each declaration's axioms from its body, `private` ones
+included (README.md, "Axioms"). An audit declared here as a default target
+would run on every build (it once cost a no-op build ~140 CPU-s), and the
+earlier ones skipped every `private` declaration.
 -/

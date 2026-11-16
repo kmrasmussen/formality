@@ -2,7 +2,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 import Rfc8259
--- Measured against `Lean.Json`, so the bridge by name (FP-5rptb5z3).
+-- Measured against `Lean.Json`, so the bridge by name (the umbrella does not
+-- re-export it).
 import Rfc8259.LeanBridge
 import Rfc8259.Theory
 import Rfc8259.Pretty
@@ -22,7 +23,7 @@ def specParse (s : String) : Except Parse.Error Rfc8259.JsonValue :=
 
 /-- A document shaped like an OpenAPI document: `n` paths, each an object of
 operations nesting six or seven levels deep, with short and long strings —
-the shape whose pretty-printing FP-9dmt81t3 found quadratic. -/
+the shape on which the specification's pretty printer is quadratic. -/
 def apiDoc (n : Nat) : Rfc8259.JsonValue :=
   let str (s : String) := Rfc8259.JsonValue.str s
   let schema (i : Nat) : Rfc8259.JsonValue := .obj [
@@ -64,7 +65,7 @@ def timeIt (label : String) (reps : Nat) (f : Unit → Bool) : IO Unit := do
   IO.println s!"  {label}: {t1-t0} ms / {reps} reps  (ok={ok})"
 
 /-- A request body of the size a service actually receives (~250 bytes): the
-case FP-5b0sbx72 says goes first. Many repetitions, so the total is in
+case to optimise first. Many repetitions, so the total is in
 milliseconds rather than at the timer's resolution. -/
 def smallDoc : String :=
   "{\"grant_type\":\"authorization_code\",\"code\":\"SplxlOBeZQQYbYS6WxSbIA\"," ++
@@ -106,7 +107,7 @@ def main : IO Unit := do
   timeIt "JsonValue " 20 (fun _ => (Rfc8259.JsonValue.parse strs).isOk)
   timeIt "Parse.Json" 20 (fun _ => (Rfc8259.parse strs).isOk)
   timeIt "Lean.Json " 20 (fun _ => (Lean.Json.parse strs).toOption.isSome)
-  -- The pretty printer (FP-9dmt81t3): the specification's code
+  -- The pretty printer: the specification's code
   -- (`prettyAt "" 0`, which no csimp replaces) against what runs
   -- (`pretty`, compiled to `Fast.pretty`), and the compact printer for scale.
   -- The equality is checked at run time too: the theorem is about the

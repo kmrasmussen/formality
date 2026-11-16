@@ -5,7 +5,7 @@ module
 
 public import Parse.Core
 -- The package's own theory sees its own implementation: `Parse.Core`'s
--- procedures are not exposed (NOTES.md, "What is exposed, and why").
+-- procedures are not exposed (`Parse.Core`'s header, "What is exposed").
 import all Parse.Core
 -- Proofs here reduce core String/ByteArray bodies, which modules do not export:
 -- visible to this file only.
@@ -54,13 +54,9 @@ module that proves its printer and parser agree (formality-rfc8259's JSON,
 `Rfc9112`'s HTTP/1.1 heads and chunked bodies) states it in the same
 terms, and none of them reaches another's grammar to do so.
 
-Moved here from `Parse.Rfc.Rfc8259.RoundTrip` on 2026-11-12 (FP-wm6mdjn5),
-where it was written for the JSON round trip and from where `Parse.Rfc9112`
-had been borrowing it: `Rfc9112/Request.lean` recorded that these laws,
-"despite their home, are about the combinators and not about JSON". The
-declarations kept their names and moved from `Parse.Rfc8259` to `Parse`, so an
-old qualified name (`Parse.Rfc8259.runs_bind`) is an unknown identifier rather
-than a silent re-resolution. The greedy-parser half, `RunsBefore`, is
+Written for the JSON round trip and first kept with it, these laws are about
+the combinators and not about JSON, so they live here, in namespace `Parse`,
+for every grammar built on the library. The greedy-parser half, `RunsBefore`, is
 `Parse.RoundTrip.Greedy`.
 
 ## Three predicates, and why one is not enough

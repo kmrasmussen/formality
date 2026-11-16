@@ -13,6 +13,9 @@ keywords = ["formal-verification", "parser", "json", "json-schema", "cbor", "cos
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 defaultTargets = ["Formality"]
+# `lake test`: every package's build and suites, each suite with a fresh
+# FL_SCRATCH (the driver makes it); see Formality.TestDriver.
+testDriver = "testdriver"
 
 [[require]]
 name = "formality-core"
@@ -56,3 +59,7 @@ path = "formality-json-schema"
 
 [[lean_lib]]
 name = "Formality"
+
+[[lean_exe]]
+name = "testdriver"
+root = "Formality.TestDriver"

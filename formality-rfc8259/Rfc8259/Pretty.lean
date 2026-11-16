@@ -7,8 +7,9 @@ import Rfc8259.ValueFastEq
 public import Rfc8259.Lexical
 public import Rfc8259.Value
 public import Rfc8259.ValueFast
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 import all Rfc8259.Value
 import all Rfc8259.ValueFast
@@ -28,15 +29,15 @@ line, indented two spaces. Empty containers are `{}` / `[]`. It is a function
 of the value, member order included, so a regenerated document differs from a
 committed one exactly where the value does.
 
-**The specification** (`flatText`, `prettyAt`, `pretty`) is Ndugueo's
-`jsonPretty` as FP-vbepsh2c wrote it, moved here unchanged (FP-9dmt81t3), so
-the bytes every Ndugueo document is served and committed with are this
-function's by construction. It is written to be read, and it is quadratic:
+**The specification** (`flatText`, `prettyAt`, `pretty`) is the pretty
+printer a downstream web framework first wrote for its documents, moved here
+unchanged, so the bytes those documents are served and committed with are
+this function's by construction. It is written to be read, and it is quadratic:
 `prettyAt` computes the *whole* flat text of every container it meets to
 decide whether that text fits, then — when it does not — recurses into the
 children and does it again one level down. A value of size `n` and depth `k`
-costs `O(n · k)`; ndugueo-workers measured `/openapi.json` 3.5× slower for it
-(NOTES.md there, §4.3).
+costs `O(n · k)`; on a served OpenAPI document it was measured 3.5× slower
+than the linear printer below.
 
 **What runs** is `Fast.pretty`: the same decisions, but the "does it fit?"
 question is answered by `Fast.fitV`, which measures the flat text *only up to

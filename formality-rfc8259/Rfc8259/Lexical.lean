@@ -46,8 +46,10 @@ that names a value type: byte classes (§2, §6, §7), whitespace, strings,
 numbers, the nesting limit, and the two token printers (`printString`,
 `printNumber`). **No `Lean*` module is imported here, at any phase** — so a
 module that needs only these, or only `JsonValue` (`Rfc8259/Value.lean`), puts
-no `lean_initialize()` into an executable's start-up (FP-3zqf1b9n; the
-mechanism is `studies/json-without-lean/NOTES.md` §1).
+no `lean_initialize()` into an executable's start-up: Lean's compiler emits
+`lean_initialize()` (which links libLean) only when some module in the
+run-time closure imports a `Lean*` module, and
+`lean_initialize_runtime_module()` otherwise.
 
 Split out of `Rfc8259.lean` on 2026-11-11, unchanged line for line
 except that a number's value is `Decimal`, this package's own exact decimal,
@@ -299,7 +301,8 @@ Three rejections matter and are easy to get wrong:
 Values land in `Decimal` (the same fields as `Lean.JsonNumber`) — `mantissa : Int`, `exponent : Nat`,
 meaning `mantissa * 10^(-exponent)`. That is **exact base 10**: no `Float`
 appears anywhere in this parser, so none of `Float.toString`'s precision loss
-(`1e-300` renders as `"0.000000"` on this machine) can reach a parsed value.
+(it prints six digits after the point: `1e-300` is `"0.000000"`, Lean 4.35)
+can reach a parsed value.
 
 A negative exponent (`1e5`) has no representation in that type, so it is folded
 into the mantissa by multiplication — `1e5` becomes `⟨100000, 0⟩`. This is
@@ -417,7 +420,7 @@ on every descent into an array or object. So:
   that exceeds it**, because the parameter that bounds it is the same parameter
   that makes the definition well-founded.
 
-`MEASUREMENTS.md` records what this buys: `Lean.Json` aborts the *process* at
+What this buys, measured: `Lean.Json` aborts the *process* at
 ~8,000,000 nesting levels (SIGABRT, uncatchable). Here, exceeding `depth`
 returns a `Parse.Error` like any other rejection.
 -/
@@ -484,14 +487,12 @@ def printString (s : String) : String :=
 
 `Decimal` means `mantissa * 10^(-exponent)`, so an exponent of zero is just
 the integer, and otherwise the decimal point is inserted by hand — deliberately
-avoiding `Float` entirely, since `Float.toString` loses precision (`1e-300`
-renders as `"0.000000"` on this machine).
+avoiding `Float` entirely, since `Float.toString` loses precision (it prints
+six digits after the point: `1e-300` is `"0.000000"`, Lean 4.35).
 Specified by `printNumber_within` (`Rfc8259/Generator.lean`), its round trip
 (`Rfc8259/NumberRT.lean`) and, for an integer, `printNumber_exp_zero` (below).
-PENDING exposure (value computation, not interface): formality-aws's
-`Condition.print?_toJson` simps with this body to print an integer; it
-should cite `printNumber_exp_zero` (NOTES.md, "What is exposed, and why"). -/
-@[expose] def printNumber (n : Decimal) : String :=
+A procedure. -/
+def printNumber (n : Decimal) : String :=
   if n.exponent == 0 then toString n.mantissa
   else
     let neg := n.mantissa < 0

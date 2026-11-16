@@ -5,9 +5,9 @@ module
 
 public import Rfc8949.WellFormed
 public import Rfc8949.Value
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Rfc8949.Item
 import all Rfc8949.Value
 
@@ -73,11 +73,8 @@ def sortedKeys : List (List UInt8) → Bool
 
 mutual
 /-- §4.2.1's core deterministic encoding requirements, decided.
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def Item.deterministic : Item → Bool
+A procedure, reached through its theorems. -/
+def Item.deterministic : Item → Bool
   | .uint w n => w == Width.shortest n
   | .nint w n => w == Width.shortest n
   | .bytes w b => w == Width.shortest b.length
@@ -92,14 +89,12 @@ body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
   -- each simple value has one representation (§3.3); `shaped` already pins it
   | .simple _ _ => true
   | .float p b => floatShortest p b
-/-- `@[expose]`d with `Item.deterministic`, its mutual partner
-(PENDING formality-effects). -/
-@[expose] def Item.detList : List Item → Bool
+/-- `Item.deterministic` over a list. -/
+def Item.detList : List Item → Bool
   | [] => true
   | x :: xs => x.deterministic && Item.detList xs
-/-- `@[expose]`d with `Item.deterministic`, its mutual partner
-(PENDING formality-effects). -/
-@[expose] def Item.detPairs : List (Item × Item) → Bool
+/-- `Item.deterministic` over a map's pairs. -/
+def Item.detPairs : List (Item × Item) → Bool
   | [] => true
   | (k, v) :: kvs => k.deterministic && v.deterministic && Item.detPairs kvs
 end
@@ -243,12 +238,9 @@ def detFloat (x : Nat) : Item :=
 
 mutual
 /-- The deterministic encoding of a data item (§4.2.1), as an item.
-`@[expose]`d: PENDING formality-effects — its Effects/Codec.lean unfolds it
-(its array lemmas) and evaluates it on closed scalars (each scalar codec's
-round-trip and nesting fields); its diff to the `Value.toDet_uint`… rules,
-`toDet_value_scalar` and `depth_toDet_scalar` is in NOTES.md, and then this
-goes. -/
-@[expose] def Value.toDet : Value → Item
+A procedure, stated by §4.2.1's rules (`Value.toDet_uint`, …, `_float`),
+`toDet_value_scalar` and `depth_toDet_scalar`. -/
+def Value.toDet : Value → Item
   | .uint n => .uint (Width.shortest n) n
   | .nint n => .nint (Width.shortest n) n
   | .bytes b => .bytes (Width.shortest b.length) b
@@ -258,14 +250,12 @@ goes. -/
   | .tag t x => .tag (Width.shortest t) t x.toDet
   | .simple v => .simple (if v < 24 then .imm else .w1) v
   | .float x => detFloat x
-/-- `@[expose]`d with `Value.toDet`, its mutual partner
-(PENDING formality-effects). -/
-@[expose] def Value.toDetList : List Value → List Item
+/-- `Value.toDet` over a list. -/
+def Value.toDetList : List Value → List Item
   | [] => []
   | x :: xs => x.toDet :: Value.toDetList xs
-/-- `@[expose]`d with `Value.toDet`, its mutual partner
-(PENDING formality-effects). -/
-@[expose] def Value.toDetPairs : List (Value × Value) → List (Item × Item)
+/-- `Value.toDet` over a map's pairs. -/
+def Value.toDetPairs : List (Value × Value) → List (Item × Item)
   | [] => []
   | (k, v) :: kvs => (k.toDet, v.toDet) :: Value.toDetPairs kvs
 end
@@ -571,11 +561,8 @@ theorem toDet_perm (kvs kvs' : List (Value × Value)) (hp : List.Perm kvs kvs')
 /-- Decode, and refuse anything not deterministically encoded (§4.2:
 "those protocols might also have the decoders check that their input is in
 that deterministic format").
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def decodeDet (d : Nat) (bs : List UInt8) : Except Error Item :=
+A procedure, reached through its theorems. -/
+def decodeDet (d : Nat) (bs : List UInt8) : Except Error Item :=
   match decode d bs with
   | .ok x => if x.deterministic then .ok x else .error .notDeterministic
   | .error e => .error e
@@ -622,13 +609,13 @@ theorem decodeDet_encodeDet (d : Nat) (v : Value) (he : v.encodable = true)
     decodeDet d v.encodeDet = .ok v.toDet :=
   (decodeDet_iff _ _ _).mpr ⟨toDet_shaped v he, toDet_deterministic v hk, hd, rfl⟩
 
-/-! ## Scalars (FP-ptjentba)
+/-! ## Scalars
 
 What a client needs about a scalar's deterministic item, as theorems, so that
 no client unfolds `Value.toDet`. -/
 
 /-- A scalar data item: major types 0–3 and 7. Here, not in the CTAP2
-encoder's module, since FP-ptjentba: the facts below about a scalar's
+encoder's module: the facts below about a scalar's
 deterministic item need only this one.
 `@[expose]`d: a specification — a hypothesis of the published facts
 (`toDet_value_scalar`, `depth_toDet_scalar`, CTAP2's round trip) a client
@@ -651,8 +638,8 @@ theorem toDet_value_scalar (v : Value) (h : v.scalar = true) : v.toDet.value = v
   | _ => simp_all [Value.scalar, Value.toDet, Item.value]
 
 /-- A scalar's deterministic encoding nests nothing. Moved down from
-formality-cose (FP-ptjentba), where it unfolded `Value.toDet`; a codec over
-scalars (formality-effects) discharges its nesting bound with it. -/
+formality-cose, where it unfolded `Value.toDet`; a codec over
+scalars discharges its nesting bound with it. -/
 theorem depth_toDet_scalar {v : Value} (h : v.scalar = true) : depth v.toDet = 0 := by
   cases v with
   | float x => obtain ⟨p, b, e⟩ := detFloat_cases x; simp [Value.toDet, e, depth]
@@ -660,7 +647,7 @@ theorem depth_toDet_scalar {v : Value} (h : v.scalar = true) : depth v.toDet = 0
 
 /-- Distinct scalars have distinct deterministic encodings: what a client
 needs to know two map keys' encodings apart without evaluating the encoder
-(formality-cose's COSE_Key labels, FP-ptjentba). Not true of every
+(formality-cose's COSE_Key labels). Not true of every
 value — two orders of one map's entries are one encoding (`toDet_perm`). -/
 theorem encodeDet_inj_scalar {a b : Value} (ha : a.scalar = true) (hb : b.scalar = true)
     (hea : a.encodable = true) (heb : b.encodable = true) (h : a.encodeDet = b.encodeDet) :

@@ -15,13 +15,13 @@ public section
 /-!
 # `Json.LeanPrettyLayout` — `Lean.Json.pretty`'s layout, over a `JsonValue`
 
-Files the stack records were written for years by `Lean.Json.pretty`: fpm's
-issue store (one committed JSON file per issue, ~2700 files), the migration
-records (`row-surface.json`, `migration-plan.json` and their ledgers, compared
-byte for byte by the gate). Moving their writers onto the stack's own JSON
-(`Rfc8259.JsonValue`, goal FP-vpemghft) must leave those bytes alone:
-a committed file that changes layout diffs in full the next time it is
-written, and a generated file that changes layout fails the gate.
+Files the stack's own tools record were written for years by
+`Lean.Json.pretty`: an issue store (one committed JSON file per issue, some
+2700 files) and migration records (`row-surface.json`, `migration-plan.json`
+and their ledgers, compared byte for byte by their checks). Moving their
+writers onto the stack's own JSON (`Rfc8259.JsonValue`) must leave those bytes
+alone: a committed file that changes layout diffs in full the next time it is
+written, and a generated file that changes layout fails its check.
 
 `layout` is `Lean.Json.render` (Lean 4.35, `Lean/Data/Json/Printer.lean`) —
 the same `Std.Format` document, built from the same combinators in the same
@@ -34,8 +34,8 @@ recorded file.**
 * **Member order is the value's.** `Lean.Json` held an object as a `TreeMap`,
   sorted by name, and `render` wrote it in *descending* order (it folds the map
   into a list by consing). A writer that wants the old bytes declares its
-  members in that order — fpm's `RawIssue` and the migration records do.
-* **Strings are escaped by formality-parse's `printString`**: `\b`, `\t`, `\f`
+  members in that order — the issue store's records and the migration records do.
+* **Strings are escaped by formality-rfc8259's `printString`**: `\b`, `\t`, `\f`
   in the short form, where Lean wrote `\u0008`, `\u0009`, `\u000c`. The same
   string to every reader. Pinned by the differential below as the one
   difference; no recorded file in the tree holds one (checked over every
@@ -47,16 +47,18 @@ recorded file.**
 out as Lean did" has no equation to state. `test/LeanPrettyLayoutDiff.lean`
 (a default-target library nothing links; the only place here `Lean.Data.Json`
 is imported) renders 600 generated values both ways at build time; seen
-failing at width 81 and with a member's `group` dropped (FP-fssrdky4, when
-this lived in formality-migrate as `Migrate.JsonFile`). Each writer adds its
-own corpus check: fpm re-renders every committed issue (`fpmtest`).
+failing at width 81 and with a member's `group` dropped. Each writer of
+recorded files adds its own corpus check (re-rendering every file it has
+committed).
 
-**Moved down from formality-migrate** (FP-zbdz2qe8, 2026-11-12): fpm's store
-needed the same layout, and two copies of one layout are two facts that can
-disagree. formality-migrate's `Migrate.JsonFile.render` is this `render`.
+**One layout, in one place**: two writers of recorded files needed it, and
+two copies of one layout are two facts that can disagree.
 
 **Not the stack's pretty printer.** That is formality-rfc8259's
-`JsonValue.pretty`, which has a read-back law (`parse_pretty`). This module
+(`Rfc8259/Pretty.lean`), which has a read-back law
+(`Rfc8259/PrettyRoundTrip.lean`), named here by file: this package imports
+neither module, so a declaration's name could not be checked against its
+build. This module
 exists so files written before it keep their bytes; a store that is
 regenerated once (all of it, in one commit) can switch.
 -/

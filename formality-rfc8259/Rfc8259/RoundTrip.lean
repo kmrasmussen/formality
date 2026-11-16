@@ -42,8 +42,9 @@ import all Init.Data.Int.Repr
 import all Init.Prelude
 import all Init.Data.Array.Basic
 import all Init.Data.Nat.ToString
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 
 public section
@@ -57,11 +58,11 @@ for `JsonValue` it is propositional (`ValueRoundTrip.lean`). The machinery both
 proofs use is not JSON's: `Runs`, `RunsUpTo` and the combinator laws are
 `Parse.RoundTrip`, `RunsBefore` and the `takeWhile` laws `Parse.RoundTrip.Greedy`,
 the UTF-8 facts `Parse.Bytes.Utf8` (all three moved out of this module and
-`Number.lean` on 2026-11-12, FP-wm6mdjn5, so that `Rfc9112` uses them
+`Number.lean` on 2026-11-12, so that an HTTP/1.1 parser uses them
 without importing JSON). This module re-exports them for the JSON development
 and adds the one fact about JSON's own lexical layer every container case
 needs: the printer writes no whitespace. It **imports no `Lean*` module**
-(since 2026-11-11, FP-3zqf1b9n).
+(since 2026-11-11).
 
 
 ## The shape of the argument

@@ -4,7 +4,7 @@
 module
 
 public import Rfc3986.Syntax
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Syntax
 
 /-!
@@ -55,16 +55,14 @@ instance : DecidableEq UriReference := fun a b =>
 /-! **Exposed, in this file: the parsers and the printers.** `parse?` (here,
 on `Uri` and on `AbsoluteUri`) with the subtype steps `ofComponents?`,
 `Uri.ofReference?`, `AbsoluteUri.ofUri?`, and `Authority.hostKind` below, are
-the decision procedure clients run in the kernel to admit a literal
-(`formality-oauth`'s `Oauth.RedirectUri.ofLiteral`,
-`Oauth.HttpsIdentifier.ofLiteral`, `Oauth.Issuer.ofLiteral`, and its
-`Oauth.DPoP.Specs.target₀`; `Abnf`'s recognizer has the account). The three
-`toString`s are §5.3's recomposition under each type's name (`Components`'
-§5.3 section has the account and the clients: `formality-oauth`'s
-`Oauth.Identifier`, `formality-http-client`'s `HttpClient.Endpoint`).
+the decision procedure clients run in the kernel to admit a literal (a
+redirect URI, an issuer or resource identifier, a request target written in
+a specification; `Abnf`'s recognizer has the account). The three `toString`s
+are §5.3's recomposition under each type's name (`Components`' §5.3 section
+has the account and the clients).
 `RelativeRef`'s `ofReference?`, `parse?` and `toString` and
-`Uri.withoutFragment` are hidden: no client needs their bodies (measured,
-FP-3xbcfa5m). -/
+`Uri.withoutFragment` are hidden: no client needs their bodies (measured by
+hiding them and rebuilding the dependents). -/
 
 /-- The value with these components, if they are valid. -/
 @[expose] def ofComponents? (r : Components) : Option UriReference :=
@@ -132,9 +130,10 @@ theorem toString_injective {u v : UriReference} (h : u.toString = v.toString) : 
 
 /-! ### The components
 
-`@[expose]`d (FP-cgdv0as7): each accessor is a name for the projection
+`@[expose]`d: each accessor is a name for the projection
 `u.toComponents.x`, and dependents rely on the two being the same term
-(`formality-oauth`'s `RedirectUri.classify_sound`). An alias is interface. -/
+(a soundness proof of a redirect-URI classifier is stated through them). An
+alias is interface. -/
 
 @[expose] def scheme (u : UriReference) : Option String := u.toComponents.scheme
 @[expose] def authority (u : UriReference) : Option Authority := u.toComponents.authority
@@ -430,10 +429,8 @@ designated by an optional port number in decimal"*); `none` when there is no
 port or it is empty (*"URI producers and normalizers should omit the port
 component and its ":" delimiter if port is empty"*).
 
-`@[expose]`d: `Uri.dereference` reads the port through it, and the dereference
-examples of `formality-tls` (`formality-tls/PeerCore.lean`) and
-`formality-mcp` (`Endpoint.shape_*`) evaluate that `by kernel_decide` (see
-`Dereference`). -/
+`@[expose]`d: `Uri.dereference` reads the port through it, and dereference
+examples evaluate that `by kernel_decide` (see `Dereference`). -/
 @[expose] def Authority.port? (a : Authority) : Option Nat :=
   match a.port with
   | none => none

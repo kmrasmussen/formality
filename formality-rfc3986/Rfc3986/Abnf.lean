@@ -89,7 +89,7 @@ namespace Abnf
 ASCII upper-case letter (`'A'`–`'Z'`, 65–90) counts as its lower-case letter;
 every other character as itself.
 
-`@[expose]`d with `Lang` and `Plain` (FP-cgdv0as7): these three are the
+`@[expose]`d with `Lang` and `Plain`: these three are the
 SPECIFICATION — RFC 5234 read as a definition — that the recognizer is
 proved against; a statement about a language is a statement about their
 bodies. -/
@@ -142,20 +142,17 @@ rule (as `Grammar` does for each of Appendix A's: `Grammar.scheme_wf`, …). -/
 
 /-! ## The recognizer
 
-**Exposed: the decision procedure for a literal** (FP-3xbcfa5m). `litRest`,
+**Exposed: the decision procedure for a literal.** `litRest`,
 `runRep`, `run` and `accepts` are exposed because clients admit URI literals
-by kernel evaluation, in code that ships: `formality-oauth`'s
-`Oauth.RedirectUri.ofLiteral`, `Oauth.HttpsIdentifier.ofLiteral` and
-`Oauth.Issuer.ofLiteral` discharge their admission proof `by kernel_decide` at
-every call site (`formality-auth`, `formality-mcp`, …), and the kernel can
-only reduce an exposed body. `run` is also the RFC 5234 reference reading of
-`Lang` (proved sound and complete, `accepts_iff`), which is what a client
-relies on when it decides membership of a literal: `formality-http-client`'s
-`HttpClient.Endpoint` proves `scheme.Lang` of `"http"` by
+by kernel evaluation, in code that ships: a type of redirect URIs or issuer
+identifiers whose literal constructor discharges its admission proof
+`by kernel_decide` at every call site, and the kernel can only reduce an
+exposed body. `run` is also the RFC 5234 reference reading of `Lang` (proved
+sound and complete, `accepts_iff`), which is what a client relies on when it
+decides membership of a literal: that `"http"` is in `scheme.Lang` is
 `(accepts_iff scheme_wf).mp (by decide)`. Measured by hiding the recognizer
-and rebuilding the dependents: the kernel checks of `formality-url`'s
-`Url.LoopbackHost.Examples.classify_examples` and `formality-oauth`'s
-`Oauth.RedirectUri.Examples` stop compiling. -/
+and rebuilding the dependents: their kernel-checked examples (a loopback host
+classified, a redirect URI admitted) stop compiling. -/
 
 /-- What follows the literal `p` at the start of `s`, if it is there (ASCII
 letters in either case). -/

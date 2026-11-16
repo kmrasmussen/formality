@@ -20,18 +20,18 @@ error: layering violation: this module's import closure contains [Spec], under f
 #guard_msgs in
 #forbid_imports Spec
 
-/-- info: import closure clear of [Oidc, Auth] -/
+/-- info: import closure clear of [Network, Storage] -/
 #guard_msgs in
-#forbid_imports Oidc Auth
+#forbid_imports Network Storage
 
--- Component-wise prefixes: `Spe` is not a prefix of `Spec`, `Oauth` is not
--- one of `OauthAs.Db`, and `Lean` IS one of `Lean.Elab`. `#guard`, not
+-- Component-wise prefixes: `Spe` is not a prefix of `Spec`, `Client` is not
+-- one of `ClientExt.Db`, and `Lean` IS one of `Lean.Elab`. `#guard`, not
 -- `decide`: `Name` equality is `@[extern]` and does not reduce in the kernel.
 #guard ImportGuard.offenders #[`Spec, `Lean.Elab] #[`Spe] == #[]
-#guard ImportGuard.offenders #[`OauthAs.Db, `Oauth.State] #[`Oauth] == #[`Oauth.State]
+#guard ImportGuard.offenders #[`ClientExt.Db, `Client.State] #[`Client] == #[`Client.State]
 #guard ImportGuard.offenders #[`Spec, `Lean.Elab] #[`Lean] == #[`Lean.Elab]
 
-/-! ## Inside a `module`, `#forbid_imports` refuses (FP-196)
+/-! ## Inside a `module`, `#forbid_imports` refuses
 
 `ModuleView.Fixture.Mint` imports `ModuleView.Fixture.Dep` without `public`.
 At the private level — this file — the closure contains `Dep`, so forbidding
@@ -43,7 +43,7 @@ not quoted: a quoted identifier carries macro scopes, a root with macro
 scopes is a prefix of nothing, and the planted run below first passed for
 that reason alone (seen while writing this). Deleting the `refuseInModule` line
 turns the refusal below into `import closure clear of
-[ModuleView.Fixture.Dep]` — done once; `studies/module-system/NOTES.md` §13. -/
+[ModuleView.Fixture.Dep]` — done once, by hand, when this was written. -/
 
 /--
 error: layering violation: this module's import closure contains [ModuleView.Fixture.Dep], under forbidden root(s) [ModuleView.Fixture.Dep]
@@ -52,7 +52,7 @@ error: layering violation: this module's import closure contains [ModuleView.Fix
 #forbid_imports ModuleView.Fixture.Dep
 
 /--
-error: #forbid_imports refuses to run inside a `module`. Here the environment is built at the exported level, so a module's non-`public` imports are not loaded, so they are not in `moduleNames` and a forbidden module reached through one would pass; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #forbid_imports module-aware first and lift this refusal in the same change (FP-196).
+error: #forbid_imports refuses to run inside a `module`. Here the environment is built at the exported level, so a module's non-`public` imports are not loaded, so they are not in `moduleNames` and a forbidden module reached through one would pass; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #forbid_imports module-aware first and lift this refusal in the same change.
 -/
 #guard_msgs in
 run_cmd do
@@ -127,7 +127,7 @@ def walkFixture (m : Name) : Option (Array Import) :=
 #guard (ImportGuard.runtimeClosure walkFixture `A 1).exhausted
 
 /--
-error: #forbid_runtime_imports refuses to run inside a `module`. Here the environment is built at the exported level, so a module's non-`public` imports are not loaded, so their headers are not here to walk and the closure could not be followed through them; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #forbid_runtime_imports module-aware first and lift this refusal in the same change (FP-196).
+error: #forbid_runtime_imports refuses to run inside a `module`. Here the environment is built at the exported level, so a module's non-`public` imports are not loaded, so their headers are not here to walk and the closure could not be followed through them; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #forbid_runtime_imports module-aware first and lift this refusal in the same change.
 -/
 #guard_msgs in
 run_cmd do

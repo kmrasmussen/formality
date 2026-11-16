@@ -38,8 +38,9 @@ import all Init.Data.Nat.ToString
 import all Init.Prelude
 import all Init.Data.Array.Basic
 public import Rfc8259.Lexical
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 
 public section
@@ -87,10 +88,10 @@ place.
 
 ## The statement that is true: `RunsBefore`
 
-The chosen form (option (b) of the two the brief offered) quantifies over
+The chosen form (the second of two considered) quantifies over
 suffixes rather than introducing a distinguished terminator byte. It is defined,
 with its composition laws and the `takeWhile` theory, in
-`Parse.RoundTrip.Greedy` (here until 2026-11-12, FP-wm6mdjn5: it is about
+`Parse.RoundTrip.Greedy` (here until 2026-11-12: it is about
 greedy parsers, not about JSON, and `Rfc9112` uses it too):
 
 ```lean
@@ -124,7 +125,7 @@ those.
 
 ## What is proved here
 
-All of it, and all kernel-clean (`fl-audit` finds only `propext` /
+All of it, and all kernel-clean (the axiom audit finds only `propext` /
 `Classical.choice` / `Quot.sound`):
 
 * `runsBefore_number (n : Decimal) :`
@@ -1334,9 +1335,11 @@ Everything proved in this file is kernel-checked: no `sorry`, and no
 `native_decide` (which would move a claim from kernel-checked to
 compiler-trusted).
 
-The axiom audit is the gate's `fl-audit`, which computes each declaration's
-axioms from the bodies. The `#print axioms` lines that stood here went when this
-file became a `module` (FP-195): inside a module they read Lean's exported axiom
-summary, the cache FP-187 shows can under-report. -/
+The axiom audit is done by a tool outside this package that computes each
+declaration's axioms from the bodies. The `#print axioms` lines that stood here
+went when this file became a `module`: inside a module they read Lean's
+exported axiom summary, a cache that can under-report (Lean 4.33's
+`exportedAxiomsExt` is inexact on cyclic dependencies, so an imported
+theorem's `#print axioms` can say it uses none). -/
 
 end Rfc8259

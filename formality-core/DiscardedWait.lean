@@ -9,9 +9,9 @@ meta import Lean.Compiler.InlineAttrs
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
 -- The command runs only while a file elaborates, so its analysis is a `meta`
--- import, as in `Mints` and `ImportGuard`. fl-audit, which runs the analysis
--- from its own executable over every module a build produced (`--waits`),
--- imports `DiscardedWait.Analysis` itself.
+-- import, as in `Mints` and `ImportGuard`. An audit executable that runs the
+-- analysis over every module a build produced imports
+-- `DiscardedWait.Analysis` (or `DiscardedWait.Olean`) itself.
 #lean_free_at_runtime
 
 public section
@@ -23,8 +23,9 @@ public section
 and the error both discarded, the compiler deletes the wait
 (`DiscardedWait.Analysis` has the whole story, and what it does not see).
 
-**Where the rule is enforced: the gate, not this command.** `fl-audit --waits`
-runs the same analysis over every module each package's build produced, test
+**Where the rule is enforced: a tree-wide audit, not this command.** In the
+workspace this package comes from, the CI runs the same analysis
+(`DiscardedWait.Olean`) over every module each package's build produced, test
 roots included, after every build. This command is the same check on the
 module it sits in: for the planted controls in `DiscardedWait.SelfTest`, and
 for a file that wants the answer while it is being written.

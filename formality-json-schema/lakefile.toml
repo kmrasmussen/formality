@@ -1,6 +1,7 @@
 name = "formality-json-schema"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
+version = "0.1.0"
 license = "Apache-2.0 AND MIT"
 licenseFiles = ["LICENSE", "LICENSE-MIT", "NOTICE"]
 description = "JSON Schema 2020-12 over JsonValue: a verified validator, and derived schemas every encoding conforms to"
@@ -9,16 +10,16 @@ description = "JSON Schema 2020-12 over JsonValue: a verified validator, and der
 # validator `Json.Schema.validate`, its soundness and completeness, the bridge
 # from formality-json's encoders (`Json.Schema.Conforms`: every encoded value
 # validates against the published schema), and a META-ONLY
-# `deriving Json.Schema.HasSchema, Json.Schema.Conforms` handler. FP-s2429bvj.
+# `deriving Json.Schema.HasSchema, Json.Schema.Conforms` handler.
 #
 # A port of Predictable Machines' lean4-json-schema (MIT, LICENSE-MIT), moved from
 # `Lean.Json` onto `JsonValue`. README.md, "Provenance and licence", lists what changed.
 #
-# THE RUN-TIME LIBRARY IMPORTS formality-parse, formality-json AND LEAN CORE,
-# NOTHING ELSE, and no `Lean*` module at run time: every run-time module carries
+# THE RUN-TIME LIBRARY IMPORTS formality-rfc8259, formality-rfc6901,
+# formality-json AND LEAN CORE, NOTHING ELSE, and no `Lean*` module at run time: every run-time module carries
 # `#lean_free_at_runtime` (formality-core's `LeanFree`). The handler's
 # `Lean.Elab` imports are `meta`.
-defaultTargets = ["FormalityJsonSchema", "jsonschematest"]
+defaultTargets = ["FormalityJsonSchema", "jsonschematest", "JsonSchemaEvaluated"]
 
 [leanOptions]
 autoImplicit = false
@@ -45,8 +46,7 @@ path = "../formality-core"
 # The modules are `JsonSchema2020.*`: the dialect they implement. Not under
 # `Json.` — a lean_lib's root claims every module below it, so Lake would look
 # for `Json.Schema.*` in formality-json — and not `JsonSchema.*`, the fork's
-# root (still Ndugueo's dependency until FP-vbepsh2c, and in the same
-# workspace during that switch). The Lean NAMESPACE is `Json.Schema`, beside
+# root, so the two can be built side by side. The Lean NAMESPACE is `Json.Schema`, beside
 # `Json.Encode`. The census root `JsonSchema2020.All` adds the audits that
 # refuse inside a `module`.
 name = "FormalityJsonSchema"
@@ -61,10 +61,12 @@ root = "JsonSchemaTest"
 srcDir = "test"
 
 # The suite's kernel-evaluated reader facts (`unknownKeywordSpec`, the
-# reader's 2020-12 meanings): the one test module that does `import all`,
-# because `decide` on a closed document needs the reader's body. A library of
-# its own so that `JsonSchemaTest`, which imports it, still elaborates every
-# derived instance against only the exposed surface (FP-y3fs7909).
+# reader's 2020-12 meanings): a PLAIN (non-`module`) file, because `decide` on
+# a closed document needs the reader's body and the bodies it runs on (the
+# repeat detector is formality-parse's, hidden). A library of its own, built by
+# default; `JsonSchemaTest` does not import it (a module cannot import a plain
+# file), so every derived instance there elaborates against only the exposed
+# surface.
 [[lean_lib]]
 name = "JsonSchemaEvaluated"
 srcDir = "test"

@@ -7,8 +7,9 @@ import Rfc8259.ValueFastEq
 public import Rfc8259.ValueFast
 public import Rfc8259.ListJson
 public import Parse.Theory
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 import all Rfc8259.ListJson
 import all Rfc8259.Value
@@ -20,16 +21,16 @@ public section
 /-!
 # A parsed JSON value is no deeper than its budget
 
-**The theorem every JSON consumer's stack safety rests on** (FP-rgaey7e4):
+**The theorem every JSON consumer's stack safety rests on**:
 
 ```
 theorem parse_depth_le (h : parse s d = .ok v) : depth v ≤ d
 theorem parse_depth_le_default (h : parse s = .ok v) : depth v ≤ defaultMaxDepth
 ```
 
-formality-json's recursive decoders, Jose's claim readers, Ndugueo's bodies
-and every other reader of untrusted text recurse over the `JsonValue` the
-parser returns, with no limit of their own. They are stack-safe on hostile
+formality-json's recursive decoders, a JWT library's claim readers, a web
+framework's request bodies and every other reader of untrusted text recurse
+over the `JsonValue` the parser returns, with no limit of their own. They are stack-safe on hostile
 input because that value is at most `defaultMaxDepth` (512) levels deep —
 which, until this file, was a reading of how `parseValue` was written plus
 tests, not a theorem.
@@ -51,7 +52,7 @@ back every value with `depth ≤ d`, and this file refuses every deeper one.
 | `JsonValue.Fast.parse s d` (**the code that runs**) | `JsonValue` | `Fast.parse_depth_le`, through `Fast.parse_eq` |
 | `ListJson.parse s d` (the as-written view JOSE reads) | `ListJson` | `ListJson.parse_depth_le`, of its `toValue`, through `parse_eq_listJson` |
 | formality-json's `Json.decodeText` | a decoded `α` | `Json.decodeText_depth` (formality-json `Json/Text.lean`) |
-| Jose's `Json.parse` (`= (JsonValue.parse s).toOption`, `Jose.Json.parse_eq`) | `Option JsonValue` | `parse_depth_le_default`, by that equation |
+| a reader defined as `(JsonValue.parse s).toOption` | `Option JsonValue` | `parse_depth_le_default`, by that equation |
 
 Every *compiled* call of `JsonValue.parse` runs `Fast.parse` (`@[csimp]
 parse_eq_fast`), and the theorem is about `JsonValue.parse`; `parse_eq` makes
@@ -194,7 +195,7 @@ theorem parseValue_depth_le : ∀ d, Yields (parseValue d) (fun v => depth v ≤
     · exact yields_weaken (yields_map (yields_true _) fun _ _ => by simp [depth])
     · exact yields_weaken (yields_map (yields_true _) fun _ _ => by simp [depth])
 
-/-- **A parsed JSON text is at most `d` deep** (FP-rgaey7e4). -/
+/-- **A parsed JSON text is at most `d` deep**. -/
 theorem parse_depth_le {s : String} {d : Nat} {v : JsonValue} (h : parse s d = .ok v) :
     depth v ≤ d :=
   parseCompleteStr_yields (yields_seqLeft (yields_seqRight (parseValue_depth_le d))) h

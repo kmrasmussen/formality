@@ -3,7 +3,7 @@
 
 import Rfc8259
 -- The differential oracle is `Lean.Json.parse`, so the bridge by name
--- (FP-5rptb5z3: the umbrella no longer re-exports it).
+-- (the umbrella does not re-export it).
 import Rfc8259.LeanBridge
 import Rfc8259.Theory
 open Parse

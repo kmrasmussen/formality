@@ -24,10 +24,9 @@ import all Rfc4648.Codec
 | `base16Lower` | §8, lower case | Table 5, lower | 1, 2 | (never needs it) |
 
 `base64urlUnpadded` exists because §3.2 lets "the specification referring to
-this document" waive padding, and two such specifications are the tree's
-largest base64 users: JOSE (RFC 7515 §2, *"Base64url Encoding … with all
-trailing '=' characters omitted"*) and our signed cookies (a cookie value
-where `=` is a separator). It is a separate encoding, not a flag on
+this document" waive padding, and two common uses do: JOSE (RFC 7515 §2,
+*"Base64url Encoding … with all trailing '=' characters omitted"*) and signed
+cookies (a cookie value where `=` is a separator). It is a separate encoding, not a flag on
 `base64url`: a padded and an unpadded base64url string are different texts.
 
 ## Text typed by its encoding
@@ -36,9 +35,9 @@ where `=` is a separator). It is a separate encoding, not a flag on
 some bytes — which it carries. The point is the index: `Text .base64` and
 `Text .base64url` are different types, so a function that needs §4 base64
 (HTTP Basic credentials, RFC 7617 §2; a `data:` URL, RFC 2397) can say so
-and cannot be handed the other. That confusion is not hypothetical:
-`Oauth.basicAuthHeader` built `"client_secret_basic"` with unpadded base64url
-until 2026-09-27.
+and cannot be handed the other. That confusion is not hypothetical: an OAuth
+client once built its client_secret_basic credentials with unpadded
+base64url.
 
 * `encode e bytes : Text e` — total;
 * `Text.parse? e s : Option (Text e)` — strict: `none` unless `s` is exactly
@@ -55,7 +54,7 @@ namespace Rfc4648
 
 /-! ## The schemes
 
-`@[expose]`d, with `Encoding.scheme` (FP-cgdv0as7): each is the RFC's own
+`@[expose]`d, with `Encoding.scheme`: each is the RFC's own
 parameter table (group size, alphabet, padding), and the §5/§7 statements
 below compute with them. The encoder and decoder (`Rfc4648.Codec`) stay
 unexposed: they are reached through their theorems. -/
@@ -135,7 +134,7 @@ theorem base64urlUnpadded_scheme :
 (`Scheme.encode_bits6_cons3`, `Scheme.encode_bits6_one`,
 `Scheme.encode_bits6_two`, `Scheme.padding_of_padded_false`) take them: 6-bit characters, 3-octet quanta, no
 `=`. With those, a client computes an encoding on closed octets by citing
-the RFC rather than evaluating the codec (FP-npwac33f). -/
+the RFC rather than evaluating the codec, whose bodies are not exposed. -/
 theorem base64urlUnpadded_bits : Encoding.base64urlUnpadded.scheme.alphabet.bits = 6 := rfl
 theorem base64urlUnpadded_q : Encoding.base64urlUnpadded.scheme.q = 3 := rfl
 theorem base64urlUnpadded_padded : Encoding.base64urlUnpadded.scheme.padded = false := rfl
@@ -228,7 +227,7 @@ theorem decode_encodeString (e : Encoding) (bs : ByteArray) : decode e (encodeSt
 /-- **The string is the encoder's bytes, one character each** (§3.1: the
 encoded output is US-ASCII). The `String` layer's meaning, stated so a client
 computes an encoding on closed data through `Scheme.encode_quantum` and the
-tables rather than through this function's body (FP-npwac33f). -/
+tables rather than through this function's body, which is not exposed. -/
 theorem encodeString_eq_ofList (e : Encoding) (bs : ByteArray) :
     encodeString e bs = String.ofList ((e.scheme.encode bs.data.toList).map fun b => Char.ofNat b.toNat) :=
   (rfl)
@@ -275,21 +274,21 @@ theorem length_encodeString_of_unpadded {e : Encoding} (hp : e.scheme.padded = f
 /-- **The empty input encodes to the empty string**, in every encoding
 (§10's first vector of each, `BASE64("") = ""`, for all five). Stated so
 that a client needing the fact cites it instead of evaluating the codec
-(FP-npwac33f: the codec's bodies are not exposed). -/
+(the codec's bodies are not exposed). -/
 @[simp] theorem encodeString_empty (e : Encoding) : encodeString e ByteArray.empty = "" := by
   simp [encodeString, asciiString, Scheme.encode_nil]
 
 /-- **The empty string decodes to the empty input**, in every encoding:
-`encodeString_empty` read backwards. What `formality-jose` (an empty JWS
-segment) and `formality-webauthn` (an empty user handle) evaluated the
-decoder for until FP-npwac33f. -/
+`encodeString_empty` read backwards. What a client reading an empty field
+needs (an empty JWS segment, an empty WebAuthn user handle), stated so that
+it does not evaluate the decoder. -/
 @[simp] theorem decode_empty (e : Encoding) : decode e "" = some ByteArray.empty := by
   simpa using decode_encodeString e ByteArray.empty
 
 /-- **Only the empty input encodes to the empty string**: a nonempty input
-has a nonempty encoding (`Scheme.encode_ne_nil`). What `formality-jose` (no
-JWS segment of nonempty octets is empty) and `formality-webauthn` (a user
-handle's fallback name is not empty) need. -/
+has a nonempty encoding (`Scheme.encode_ne_nil`). What a client needs to
+know an encoded field is never empty (no JWS segment of nonempty octets is
+empty; a name derived from a nonempty identifier is not). -/
 theorem encodeString_eq_empty_iff (e : Encoding) (bs : ByteArray) :
     encodeString e bs = "" ↔ bs = ByteArray.empty := by
   constructor
@@ -318,9 +317,9 @@ theorem decode_injective {e : Encoding} {s t : String} {bs : ByteArray}
 that is no alphabet entry (and, in a padded scheme, not `=`) does not occur in
 any string `decode e` accepts.
 
-The fact token formats built on this codec use as a delimiter argument —
-`Crypto.signToken` splits at `.` because `.` "is not in the base64url
-alphabet" — as a theorem rather than a sentence. -/
+The fact token formats built on this codec use as a delimiter argument — a
+signed token split at `.` because `.` "is not in the base64url alphabet", as
+JWS Compact Serialization is — as a theorem rather than a sentence. -/
 theorem not_mem_of_decode {e : Encoding} {s : String} {bs : ByteArray}
     (h : decode e s = some bs) {c : Char}
     (hc : ∀ i, i < 2 ^ e.scheme.alphabet.bits → (e.scheme.alphabet.enc i).toNat ≠ c.toNat)

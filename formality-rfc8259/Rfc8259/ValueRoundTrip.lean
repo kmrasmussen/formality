@@ -40,8 +40,9 @@ import all Init.Data.Nat.ToString
 import Rfc8259.StringRT
 public import Rfc8259.Number
 import Rfc8259.RoundTrip
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.ContainerRT
 import all Rfc8259.Lexical
 import all Rfc8259.Number
@@ -55,7 +56,7 @@ public section
 /-!
 # The round trip for `JsonValue`, propositionally
 
-**The law** (`JsonValue.parse_print`, FP-3zqf1b9n criterion (b)):
+**The law** (`JsonValue.parse_print`):
 
 ```
 print j = some out → parse out = .ok j
@@ -77,10 +78,10 @@ writes it in that order, and the parser reads it back in that order — so the
 value comes back *equal*, and the `Equiv`/`WFObj`/`ObjLeaf` apparatus has no
 counterpart here.
 
-**Repeated names need no side condition**, though the issue anticipated one:
+**Repeated names need no side condition**, though one was anticipated:
 the parser keeps repeats (`{"a":1,"a":2}` reads as both members), so a value
 with repeats prints and parses back to itself. A *decoder* that refuses
-repeats (decision point 4, not taken) would add the side condition there, in
+repeats (a decoder's decision, not taken here) would add the side condition there, in
 the decode layer, not here.
 
 **How.** The `Runs`/`RunsUpTo`/`RunsBefore` calculus of `RoundTrip.lean`,
@@ -94,7 +95,7 @@ over, with no `TreeMap` rebuild to identify.
 **Teeth.** `printerSpec`: the law, as a property of printers, separates
 `print` from `printNoEscape` — the printer that writes a string's characters
 without escaping them, which is the mistake someone makes who has only ever
-printed identifiers. Mutation-checked: NOTES.md, "A Lean-free JSON value".
+printed identifiers. Mutation-checked: `tool/mutations.sh`.
 -/
 
 namespace Rfc8259
@@ -829,7 +830,7 @@ theorem runs_parseObject_cons (d : Nat) (hd : Spec) (tail : List Spec)
 
 /- The printer's equations: its specification, one per constructor and one per
 entry point — what a client cites instead of reducing the body, which is
-hidden (formality-jose's `JwsHeader.text_eq_printD` is proved from these
+hidden (a JWS header's proof that two printers agree is proved from these
 alone). They are stated HERE, beside the round trip, rather than beside the
 definition in `Value.lean`, for the mutation table's sake: each restates the
 body, so it refuses a printer mutant (V1–V5) by itself; in this module the
@@ -1258,7 +1259,7 @@ theorem parse_print? {d : Nat} {j : JsonValue} {out : String} (h : print? d j = 
   parseComplete_of_runsBefore (runsBefore_parseValue d j out h)
     (print?_size_pos h) (print?_head_not_ws h)
 
-/-- **The round-trip law, propositionally** (FP-3zqf1b9n (b)): whatever `print`
+/-- **The round-trip law, propositionally**: whatever `print`
 writes, `parse` reads back as the *same* value — every value, objects in
 objects and repeated names included. The only condition is `print`'s own:
 nesting within `defaultMaxDepth`, the nesting `parse` accepts
@@ -1270,7 +1271,7 @@ theorem parse_print {j : JsonValue} {out : String} (h : print j = some out) :
 /-! ## Which values print: exactly those within the depth bound
 
 `depth`, `depthItems`, `depthMembers` are `Value.lean`'s, beside the type
-(since 2026-11-11, FP-rgaey7e4): the parser's bound
+(since 2026-11-11): the parser's bound
 (`Rfc8259/Depth.lean`) and this file's printer bound share one definition. -/
 
 theorem depthItems_le {items : List JsonValue} {d : Nat} (h : depthItems items ≤ d) :

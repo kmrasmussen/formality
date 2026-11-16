@@ -16,12 +16,11 @@ parser is the member-list parser with each number's spelling forgotten:
 JsonValue.parse s d = (ListJson.parse s d).map ListJson.toValue
 ```
 
-Since 2026-11-11 (FP-nkahmgsx) the grammar theorems are *proved* for
+Since 2026-11-11 the grammar theorems are *proved* for
 `JsonValue` — `JsonValue` is the hub — and `ListJson` inherits them across
 that equation; the denotation (`ListJson.Den`) needs the spellings, so it is
-proved for `ListJson` and carried here. FP-3zqf1b9n's criterion (c) —
-*ListJson's grammar and denotation theorems hold for the new type* — is this
-table:
+proved for `ListJson` and carried here. That `ListJson`'s grammar and
+denotation theorems hold for `JsonValue` is this table:
 
 | theorem | `JsonValue` | `ListJson` |
 |---|---|---|
@@ -39,11 +38,11 @@ without reference to the parser), with its spellings forgotten. So every
 member name, at every depth, is the characters its token denotes; members
 and items keep document order and repeats; numbers are their exact values.
 
-**No `Lean*` module of formality-parse is under this file** (since
+**No `Lean*`-importing module of this package is under this file** (since
 2026-11-11; until then every proof here passed through the `Lean.Json` group
 and the bridge). `KernelDecide`, which the kernel-checked instances use, is
-formality-core's and still imports the elaborator at run time (goal
-FP-vpemghft's KernelDecide issue). A plain file (not a `module`), as the
+formality-core's; its `Lean` imports are `meta` only, so nothing of Lean
+reaches run time through it. A plain file (not a `module`), as the
 other grammar files are.
 -/
 
@@ -167,7 +166,7 @@ def printNoEscape (j : JsonValue) : Option String :=
   | j => print j
 
 /-- **The printer policy**: whatever the printer writes, `parse` reads back as
-the value it was given — FP-3zqf1b9n criterion (b) as a property of printers.
+the value it was given — the round-trip law as a property of printers.
 The counter is `printNoEscape`: `.str "\""` prints as `"""`, which does not
 parse. -/
 def printerSpec : Formality.Spec (JsonValue → Option String) where

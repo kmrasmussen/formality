@@ -33,19 +33,19 @@
 #   suite:EXE        the build must SUCCEED, and the test executable EXE (a
 #                    `lean_exe` of the package that builds) must then FAIL.
 #
-# WHAT REFUSED IT (FP-xa4dy8v9, 2026-11-11). A failed build is no longer a
+# WHAT REFUSED IT (2026-11-11). A failed build is no longer a
 # kill by itself. `mutation-classify.py`, beside this file, reads every located
 # error and decides KILLED or VACUOUS — the mutant was never a well-formed
 # program (an unknown identifier, a parse error, a type error at the edit), or
 # nothing located refused it (an OOM, a link error). Its header is THE RULE and
-# where it can misclassify. Measured on its first day: formality-oauth-as H1
-# "broke" on an unknown identifier and was counted a kill (FP-peaswj83).
+# where it can misclassify. Measured on its first day: an entry in a downstream
+# table "broke" on an unknown identifier and had been counted a kill.
 #
 # SUITE MODE. For a property only a test can see — a call site in an `IO`
-# driver (FP-82pj7syn's Queue/Run.lean). The suite runs from THIS build only:
-# its binary must have been written after the build started, and must differ
-# from the baseline's (else the mutation never reached it, and the suite would
-# run unmutated code: FP-7bnnrpty ran an old fqtest after the library build had
+# driver. The suite runs from THIS build only: its binary must have been
+# written after the build started, and must differ from the baseline's (else
+# the mutation never reached it, and the suite would run unmutated code: an old
+# test binary was once run, and its pass believed, after the library build had
 # failed elsewhere). Each suite named is built and must PASS at the baseline.
 # It runs from its package directory with a fresh FL_SCRATCH, bounded by
 # MUT_SUITE_TIMEOUT (default 900 s); a timeout or signal is not a kill.
@@ -53,19 +53,18 @@
 # An entry may take a SIXTH argument, a BUILD TARGET `DIR:LIB[,LIB…]` — the
 # package directory (relative to this package) and the libraries to build
 # there instead of MUT_LIBS. For a theorem stated in a library this package
-# does not import: formality-mcp's table pins formality-auth's `Auth.Flow`,
-# which no MCP library imports, so building MUT_LIBS would report every such
-# mutant as a survivor. Every target an entry names is built at the baseline
-# too, so its `breaks` cannot be vacuous. (Added 2026-11-10,
-# agent-auth-client-followups.)
+# does not import: a table may pin a theorem in a dependency's library that
+# none of its own libraries imports, and building MUT_LIBS would then report
+# every such mutant as a survivor. Every target an entry names is built at the
+# baseline too, so its `breaks` cannot be vacuous. (Added 2026-11-10.)
 #
 # `retire NAME REASON` keeps a mutation whose property was REDESIGNED AWAY in
 # the table, with the reason, instead of deleting it: it is printed on every
 # run and counted, and never applied.
 #
 # `equivalent FILE OLD NEW REASON` declares a mutation NO property can refuse
-# (the mutant computes the same function), for the mutation scan
-# (mutation-scan.py, FP-esz6zspk) to skip. Never applied; a stale one is
+# (the mutant computes the same function), for a mutation discovery scan to
+# skip. Never applied; a stale one is
 # informational. See `equivalent()` below. The scan's confirmation stage is
 # this driver's PROBE MODE, at the end of this file.
 #
@@ -76,13 +75,13 @@
 #   ONLY=@3f2a91c0 tool/…       just the entry with that content id (below)
 #
 # AN ENTRY'S IDENTITY IS ITS CONTENT; ITS LABEL IS A NOTE (2026-11-11).
-# The first word of NAME ("G1", "R1") is the entry's LABEL: what NOTES tables
-# cite and what `ONLY=` selects by. Labels are chosen by hand, one branch at a
+# The first word of NAME ("G1", "R1") is the entry's LABEL: what notes and
+# reviews cite and what `ONLY=` selects by. Labels are chosen by hand, one branch at a
 # time, so two branches that each add the next free label pick THE SAME ONE —
-# on 2026-11-11 two branches each added `R1` to formality-parse's table. Each
+# on 2026-11-11 two branches each added `R1` to one package's table. Each
 # was fine alone; merged, this driver called the duplicate STALE, exit 2,
-# "nothing was tested", and the merge gate went red over a table whose every
-# pattern still applied.
+# "nothing was tested", and CI went red over a table whose every pattern
+# still applied.
 #
 # So the entry's identity is its CONTENT ID: `@` and the first 8 hex digits of
 # SHA-256 over FILE, OLD, NEW and the build target, NUL-separated — the
@@ -91,7 +90,7 @@
 # A label that two entries share is then a fact about naming, not about what
 # is tested: the preflight prints SHARED LABEL with both entries' table lines
 # and the commit that wrote each (`git blame`), both entries run, and the exit
-# code is unaffected. Rename one when convenient; NOTES that cite the label
+# code is unaffected. Rename one when convenient; notes that cite the label
 # keep working, and can cite the content id when a label is ambiguous.
 # What is still STALE: the SAME mutation twice with CONTRADICTING
 # expectations (one says `breaks`, the other `builds`) — two claims about one
@@ -101,11 +100,10 @@
 # TheoDD-comment-required: made unrepresentable — two entries cannot share an
 #   identity by accident, because the identity is the mutation's content, not
 #   a hand-picked label; a shared label no longer has a failure mode to rule
-#   out. The R1/R1 merge is reproduced by formality-lake's fltest
-#   ("mutation driver: the R1/R1 merge"), against a real git merge.
+#   out. The R1/R1 merge is reproduced, against a real git merge, by a test in
+#   the workspace's CI tooling.
 #
-# EXIT STATUS — three outcomes, kept apart on purpose (the gate reads them:
-# formality-lake's `fl-mutations`, `Mutations.Preflight.ofExit`):
+# EXIT STATUS — three outcomes, kept apart on purpose (CI reads them):
 #   0  every mutation did what it is expected to (killed, or built where marked);
 #      VACUOUS entries are REPORTED but do not change the code, unless
 #      MUT_VACUOUS=fail (below)
@@ -120,31 +118,27 @@
 # MUT_VACUOUS=report (the default) | fail. Report-only is a policy choice, not
 # a judgement that vacuous entries are fine: the tables carried them unseen
 # until 2026-11-11, and failing every full run on the day the classifier
-# arrived would block the tables that still hold them. Proposed for Kasper:
-# `fail` as the default once each table is clean (formality-core/NOTES.md,
-# "What refused a mutant"). The gate runs only `--check`, which builds
+# arrived would block the tables that still hold them. Proposed: `fail` as
+# the default once each table is clean. CI runs only `--check`, which builds
 # nothing and so cannot see vacuity at all; the flag governs full runs.
 #
-# WHY IT EXISTS (FP-bjh9xc6c, 2026-11-10). Three packages carried a copy of the
-# same driver, word for word, and in each a pattern that no longer matched
-# printed one line among forty and the run went on. Measured that day: 6 of
-# formality-mcp's entries, 7 of formality-authz's 36 and 10 of
-# formality-oauth-as's 51 had silently stopped checking anything when their
-# code moved. A stale entry is a defect of the TABLE, not a surviving mutant,
+# WHY IT EXISTS (2026-11-10). Three packages carried a copy of the same
+# driver, word for word, and in each a pattern that no longer matched printed
+# one line among forty and the run went on. Measured that day: 6 of one
+# package's entries, 7 of another's 36 and 10 of a third's 51 had silently
+# stopped checking anything when their code moved. A stale entry is a defect of the TABLE, not a surviving mutant,
 # so it is reported before any build, with its own exit code. A pattern must
 # occur EXACTLY once: two occurrences would mutate whichever comes first, which
 # may not be the code the entry names. And the baseline must build, or every
 # `breaks` would pass vacuously.
 #
-# The driver came from formality-mcp's improved copy (agent-mcp-mutations-scopes,
-# 586e29db); this is the only copy. NOTES: formality-core/NOTES.md, "The
-# mutation driver".
+# The driver came from the most improved of those copies; this is now the only
+# copy.
 #
 # TheoDD-comment-required: regression check added — the preflight (exit 2 on a
-#   pattern that does not occur exactly once) is run by formality-lake's gate
-#   for every declared script (`fl-mutations`, phase 0d), which first runs a
-#   planted stale table (formality-core/test/mutation-control) and refuses to
-#   judge anything if that control does not fail. Not a theorem: "this text
+#   pattern that does not occur exactly once) is run by the workspace's CI for
+#   every declared script, which first runs a planted stale table and refuses
+#   to judge anything if that control does not fail. Not a theorem: "this text
 #   still names the code a theorem pins" is a fact about two files' bytes, not
 #   a Lean proposition.
 
@@ -154,7 +148,7 @@ set -u
 _mut_driver_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # The package directory is the parent of the calling script's directory, or
 # MUT_PACKAGE_DIR when the caller says so (a probe table generated outside the
-# package by mutation-scan.py; see PROBE MODE).
+# package by a mutation scan; see PROBE MODE).
 cd "${MUT_PACKAGE_DIR:-$(dirname "$0")/..}" || { echo "mutation-driver: cannot enter the package directory" >&2; exit 2; }
 MUT_SCRIPT="$(basename "$0")"
 
@@ -268,7 +262,7 @@ _mut_hash() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
 
 # `_mut_suite_run DIR BIN`: run a suite binary from its package directory,
 # with its own fresh scratch directory (Check.Scratch refuses to run without
-# one, CI.md §13) and a bound (MUT_SUITE_TIMEOUT seconds, default 900).
+# one) and a bound (MUT_SUITE_TIMEOUT seconds, default 900).
 # Prints nothing; returns the suite's exit code (124: the bound).
 # `ONLY` is this driver's selector, not the suite's: unset for the suite, or a
 # suite that itself runs a mutation table (coretest's driver checks) selects
@@ -396,8 +390,8 @@ mutate() {
   fi
   # A suite's binary must come from THIS build and carry the mutation: built
   # after the build started, and different from the baseline's binary. Else
-  # the suite would run code the mutation never reached (FP-7bnnrpty: an old
-  # fqtest ran after the library build failed elsewhere).
+  # the suite would run code the mutation never reached (an old test binary
+  # once ran, and passed, after the library build had failed elsewhere).
   local bin="" fresh=""
   if [ -n "$exe" ] && [ $rc -eq 0 ]; then
     bin=$(_mut_suite_bin "$dir" "$exe")
@@ -446,9 +440,8 @@ mutate() {
 
 # `equivalent FILE OLD NEW REASON`: a mutation that NO property can refuse,
 # because the mutant computes the same function (an `n * 1` for `n`, a bound
-# the type already enforces), with the reason. The mutation scan
-# (mutation-scan.py, FP-esz6zspk) reads these and does not report the mutant
-# as a gap; nothing else does anything with it. It is never applied.
+# the type already enforces), with the reason. A mutation discovery scan
+# reads these and does not report the mutant as a gap; nothing else does anything with it. It is never applied.
 #
 # Keyed by CONTENT: the entry's content id is the one a `mutate` entry with the
 # same FILE, OLD and NEW has (`_mut_cid`), which is how the scan matches a
@@ -591,12 +584,11 @@ mutation_main() {
 }
 
 # ---------------------------------------------------------------------------
-# PROBE MODE (FP-esz6zspk, 2026-11-14) — the mutation scan's confirmation stage.
+# PROBE MODE (2026-11-14) — a mutation scan's confirmation stage.
 #
 # A table entry is a CLAIM ("this mutant must die"); a probe is a QUESTION:
-# what, if anything, notices this mutant? The mutation scan
-# (mutation-scan.py, beside this file) finds candidate survivors fast with
-# Mutate.lean, which elaborates one concatenated, non-module source in
+# what, if anything, notices this mutant? The workspace's mutation scan
+# (not part of this release) finds candidate survivors fast with Mutate.lean, which elaborates one concatenated, non-module source in
 # process; each candidate is then asked here, against the real tree: the real
 # file edited, the real `lake build` of every package named, the real test
 # executables run. A probe table is GENERATED by the scan, never written by
@@ -629,15 +621,14 @@ mutation_main() {
 #
 # Bounds, all optional: MUT_BUILD_TIMEOUT (seconds per build), MUT_SUITE_TIMEOUT
 # (as above), MUT_PROBE_DEADLINE (epoch seconds; later probes are unjudged),
-# MUT_BUILD_WRAP (an array prefixed to each build: the nightly passes
-# formality-lake's `memcap --run …`).
+# MUT_BUILD_WRAP (an array prefixed to each build, e.g. a memory cap).
 #
 # TheoDD-comment-required: not provable — what a build and a test binary do
 #   with a mutant is the behaviour of Lake, Lean and a process, which no Lean
 #   proposition here describes. Covered by coretest's "mutation driver: probe"
 #   controls (a scratch package with one mutant of each verdict, run through
-#   this driver for real) and by mutation-scan.py's `control`, which every
-#   night runs first and refuses to judge anything unless it sees each verdict.
+#   this driver for real) and by the scan's own control, which it runs first,
+#   refusing to judge anything unless it sees each verdict.
 
 _mut_nsuites() { if [ "${MUT_PROBE_SUITES+set}" = set ]; then echo ${#MUT_PROBE_SUITES[@]}; else echo 0; fi; }
 

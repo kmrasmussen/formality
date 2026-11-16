@@ -22,8 +22,7 @@ This file and `Sound.lean` are stated over `JsonValue`'s mutual group
 (`Rfc8259/Value.lean`) and import no `Lean*` module, so a run-time module may
 import them — and the theorems built on them (`ListJsonGrammar`,
 import Rfc8259.Number
-`ListJsonDenote`, `ValueGrammar`) — without linking libLean (FP-nkahmgsx,
-goal FP-vpemghft). The other two views inherit the results by theorems, not
+`ListJsonDenote`, `ValueGrammar`) — without linking libLean. The other two views inherit the results by theorems, not
 by second proofs: `ListJson`'s through `JsonValue.parse_eq_listJson`
 (`ListJsonGrammar.lean`), and `Lean.Json`'s through `JsonValue.toLean_parse`
 (`LeanGrammar.lean`, the `LeanJson.*` theorems).
@@ -1371,12 +1370,12 @@ theorem JsonValue.parse_printD_ok (j : JsonValue) :
 
 /-! ### The names the RFC 8259 matrix cites at this file
 
-`formality-standards/RFC8259-MATRIX.md` cites `parse_complete`,
+The workspace's RFC 8259 requirement matrix cites `parse_complete`,
 `parse_complete_default`, `parse_printD_ok` and `parse_bom_rejected` here, from
 when the development was stated over `Lean.Json`. They are kept, as
 deprecated aliases of the `JsonValue` theorems — the parser the rows are now
 about, of which `Rfc8259.parse` is the `toLean` image (`toLean_parse`) — until
-the matrix is re-pointed (a formality-standards edit, outside this package).
+the matrix is re-pointed (an edit outside this package).
 The `Lean.Json` view's own statements are `LeanJson.*` (`LeanGrammar.lean`). -/
 
 @[deprecated JsonValue.parse_complete (since := "2026-11-11")]

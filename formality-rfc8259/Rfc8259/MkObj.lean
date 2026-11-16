@@ -27,8 +27,9 @@ last; the lemmas say nothing about that case, and no publisher needs it.
 They are statements about Lean core (`Lean.Json`) and Std (`TreeMap.Raw`), and
 they belong upstream; until then this is the lowest layer of the tree that owns
 `Lean.Json` (it is `Rfc8259`'s value type). Written for RFC 8414 / 9728's
-"claims with zero elements MUST be omitted" (`Oauth.MetadataMembers`), which is
-a statement about the published object, not the list.
+"claims with zero elements MUST be omitted" (an authorization server's
+published metadata), which is a statement about the published object, not
+the list.
 -/
 
 namespace Rfc8259
@@ -91,9 +92,9 @@ theorem mkObj_eq_obj (l : List (String × Json)) :
 /-- **A list sorted by name is read back as itself.** `ofList` of a list whose
 names strictly increase under `compare` lists exactly that list — order and
 all — so `Json.mkObj` of a sorted list prints the list in its own order.
-(Written 2026-11-11 for formality-jose's `JwsHeader.text_eq_printD`: the
-Lean-free printer writes a header's members in order, `Lean.Json`'s printer
-in sorted order, and for a sorted header they are one string.) -/
+(Written for a JWS header's proof that two printers agree: the Lean-free
+printer writes a header's members in order, `Lean.Json`'s printer in sorted
+order, and for a sorted header they are one string.) -/
 theorem toList_ofList_of_sorted {l : List (String × Json)}
     (hk : (l.map Prod.fst).Pairwise (fun a b => compare a b = .lt)) :
     (Std.TreeMap.Raw.ofList l compare).toList = l := by

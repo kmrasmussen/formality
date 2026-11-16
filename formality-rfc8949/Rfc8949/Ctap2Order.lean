@@ -4,9 +4,9 @@
 module
 
 public import Rfc8949.Ctap2
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Rfc8949.Ctap2
 
 /-!
@@ -25,7 +25,7 @@ the agreement as CTAP's claim. This module proves it:
 * `sortedCtap2_eq_sortedKeys` — so a map whose keys are all scalar is sorted
   in CTAP2's order exactly when it is sorted in §4.2.1's.
 
-That is the fact the COSE rung needs: COSE labels are integers and text
+That is the fact COSE (formality-cose) needs: COSE labels are integers and text
 strings (RFC 9052 §1.5), so a COSE map is CTAP2-sorted iff it is
 §4.2.1-sorted, and one encoder serves both profiles.
 

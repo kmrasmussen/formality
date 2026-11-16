@@ -15,7 +15,7 @@
 #       exit 0 when some .lean file under a ROOT declares NAME (preflight: an
 #       entry's named killer still exists), 1 otherwise.
 #
-# THE RULE (FP-xa4dy8v9, 2026-11-11). Every `error: FILE:LINE:COL: MSG` line in
+# THE RULE (2026-11-11). Every `error: FILE:LINE:COL: MSG` line in
 # the build log is located and sorted on two axes.
 #
 #   REGION  site       on the lines the edit changed (NEW less the prefix and
@@ -231,8 +231,8 @@ def read(path):
 def package_roots(build_dir, mutated_abs):
     """Where a log's relative paths may start. Lake prints a module's path
     relative to ITS package, not to the package being built: an error in a
-    dependency (formality-auth's `Auth/Bearer.lean`, built from formality-mcp)
-    is `Auth/Bearer.lean`. So: the build's package, every package its
+    dependency (`Client/Session.lean` of a package `client`, built from a
+    package that requires it) is `Client/Session.lean`. So: the build's package, every package its
     lake-manifest.json names (path packages by `dir`, git packages under
     `.lake/packages`), and the mutated file's package."""
     import json

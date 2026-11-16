@@ -15,7 +15,7 @@ public section
 /-!
 # `Json.Schema.ofValue` — reading a received schema document
 
-FP-jx15f9gh. A client of MCP receives a tool's `inputSchema` and `outputSchema`
+A client of MCP receives a tool's `"inputSchema"` and `"outputSchema"`
 as JSON; MCP requires it to support JSON Schema 2020-12, to validate by the
 schema's declared or default dialect, and to refuse an unsupported dialect
 with an error saying so (base protocol, "JSON Schema Usage"). This module
@@ -29,7 +29,7 @@ checks instances against — or says why it cannot.
 * **The dialect.** A `$schema` other than `https://json-schema.org/draft/2020-12/schema`
   is refused, by name (`unsupportedDialect`), before anything else is read —
   so a draft-07 document is told "dialect not supported", not "unknown
-  keyword `definitions`". An absent `$schema` means 2020-12: MCP, "Schema
+  keyword `"definitions"`". An absent `$schema` means 2020-12: MCP, "Schema
   Dialect", rule 1: "When a schema does not include a `$schema` field, it
   defaults to JSON Schema 2020-12".
 * **Every keyword outside `Keyword` is refused, never ignored.** 2020-12 says
@@ -37,10 +37,10 @@ checks instances against — or says why it cannot.
   that is right for a validator that implements the whole vocabulary, and
   wrong for one that implements part of it: `{"type":"string","pattern":"^[a-z]+$"}`
   read by ignoring `pattern` validates every string, and an attacker-supplied
-  schema says what the attacker likes. A declared strengthening (NOTES.md,
-  "Reading a schema"). The annotations (`Vocabulary`) are the exception, by
-  2020-12's own statement that they assert nothing — `format` among them
-  since FP-3dxmqs3z: 2020-12 §7.2.1 makes it an annotation by default (its
+  schema says what the attacker likes. A declared strengthening of 2020-12
+  (README.md: "a document is read only if all of it will be enforced"). The annotations (`JsonSchema2020.Vocabulary`) are the exception, by
+  2020-12's own statement that they assert nothing — `format` among them:
+  2020-12 §7.2.1 makes it an annotation by default (its
   assertion "MUST be disabled by default"), so reading it as one is
   conformant, and it is read as nothing more.
 * **Every combination outside what the validator implements is refused.**
@@ -48,19 +48,19 @@ checks instances against — or says why it cannot.
   `anyOf` node never looks at `minimum`. Where 2020-12 would apply both, the
   reader refuses (`unsupportedCombination`) or rewrites to an equivalent the
   validator does implement — never to one that checks less:
-  * `type` with `anyOf` or `oneOf`, either with a type-specific keyword or
-    with `enum`/`const`, and `anyOf` with `oneOf`: refused (an intersection;
-    `Json.Schema` has no `allOf`).
+  * `"type"` with `"anyOf"` or `"oneOf"`, either with a type-specific keyword
+    or with `"enum"`/`"const"`, and `"anyOf"` with `"oneOf"`: refused (an
+    intersection; `Json.Schema` has no `"allOf"`).
   * `oneOf` alone is read as itself (`Kind.oneOf`): exactly one alternative
     (2020-12 §10.2.1.3), validated so — never as `anyOf`, which admits more.
   * `type: [a, b]`: `anyOf [{type a, …}, {type b, …}]`, each alternative with
     every keyword — 2020-12's type-specific keywords ignore other types, so
     each alternative means what the original did for its type.
-  * A type-specific keyword without `type` (`{"minimum": 3}`): the same
+  * A type-specific keyword without `"type"` (`{"minimum": 3}`): the same
     split, over every type (`Kind.everyType`): a string still passes, a
     number must be at least 3.
-  * `enum`/`const`, strings and `null` only: the types the values admit
-    intersect `type` (`{"enum":["a",null]}` is a string enum or `null`).
+  * `"enum"`/`"const"`, strings and `null` only: the types the values admit
+    intersect `"type"` (`{"enum":["a",null]}` is a string enum or `null`).
   * `additionalProperties` absent with `properties` present: **open**, as in
     2020-12 (the absent keyword "behaves as an empty schema", §10.3.2.3). Not
     `Json.Schema`'s own default, `false`, which is a *derived* type's.
@@ -72,14 +72,14 @@ checks instances against — or says why it cannot.
   dereference a network URI); any other pointer is `unsupportedRef`. A cycle
   is refused when it closes (`recursiveRef`): `Json.Schema` is a finite tree
   and a recursive schema has no inlining. `$ref` with a sibling assertion is
-  refused (2020-12 applies both; there is no `allOf`).
+  refused (2020-12 applies both; there is no `"allOf"`).
 * **Bounds** (`Bounds`), against a hostile document (MCP, "Composition-Keyword
   Resource Use"): `maxDepth` nesting, which is also the reader's termination
   measure, and `maxRefs` expansions in all, which bounds the inlined tree —
   without it, twenty definitions each referring twice to the next inline to
   a million nodes.
 
-What is proved about it is in `Json.Schema.ReadTheory`: the round trip
+What is proved about it is in `JsonSchema2020.ReadTheory`: the round trip
 `ofValue (toValue s) = .ok s`, refusal of every unknown keyword at every
 schema position, of every foreign dialect, and of every non-local `$ref`.
 -/
@@ -104,7 +104,7 @@ inductive SchemaError.Reason where
   /-- A member name that is no 2020-12 keyword. -/
   | unknownKeyword (name : String)
   | duplicateKeyword (name : String)
-  /-- A name twice in `properties`, `$defs`, `required` or `type`. -/
+  /-- A name twice in `"properties"`, `"$defs"`, `"required"` or `"type"`. -/
   | duplicateName (keyword : String) (name : String)
   | invalidValue (keyword : String) (expected : String)
   | notASchema (actual : String)
@@ -228,7 +228,7 @@ def strings (k : Keyword) : List JsonValue → Except SchemaError (List String)
   | .str s :: rest => (s :: ·) <$> strings k rest
   | _ :: _ => bad k "an array of strings"
 
-/-- `required`: distinct names (the meta-schema's `stringArray`). -/
+/-- `required`: distinct names (the meta-schema's `#/$defs/stringArray`). -/
 def readRequired : Option JsonValue → Except SchemaError (List String)
   | none => .ok []
   | some (.arr vs) => do
@@ -238,7 +238,7 @@ def readRequired : Option JsonValue → Except SchemaError (List String)
     | none => .ok ns
   | some _ => bad .required "an array of strings"
 
-/-- One `type` name. -/
+/-- One `"type"` name. -/
 def typeKind : JsonValue → Except SchemaError Kind
   | .str t =>
     match Kind.ofTypeName? t with
@@ -246,7 +246,7 @@ def typeKind : JsonValue → Except SchemaError Kind
     | none => bad .type "a type name (string, integer, number, boolean, array, object, null)"
   | _ => bad .type "a type name or a non-empty array of them"
 
-/-- `type`: one name, or a non-empty array of distinct ones. -/
+/-- `"type"`: one name, or a non-empty array of distinct ones. -/
 def readTypes : Option JsonValue → Except SchemaError (Option (List Kind))
   | none => .ok none
   | some (.arr ts) => do
@@ -449,7 +449,7 @@ def readMembers (r : JsonValue → ReadM Schema) :
     let ss ← readMembers r rest
     pure ((n, s) :: ss)
 
-/-- An array of subschemas, each read by `r`; `i` is the first's index. -/
+/-- An array of subschemas, each read by `r`; the `Nat` is the first's index. -/
 def readEach (r : JsonValue → ReadM Schema) : List JsonValue → Nat → ReadM (List Schema)
   | [], _ => pure []
   | v :: rest, i => do
@@ -473,7 +473,7 @@ def readItems (r : JsonValue → ReadM Schema) : Option JsonValue → ReadM (Opt
   | some v => some <$> within (.member Keyword.items.name) (r v)
 
 /-- `prefixItems`, `anyOf`, `oneOf`: a non-empty array of subschemas (the
-meta-schema's `schemaArray`). -/
+meta-schema's `#/$defs/schemaArray`). -/
 def readList (k : Keyword) (r : JsonValue → ReadM Schema) :
     Option JsonValue → ReadM (Option (List Schema))
   | none => pure none
@@ -489,8 +489,8 @@ def readChildren (r : JsonValue → ReadM Schema) (m : KwMap) : ReadM Children :
   let oneOf ← readList .oneOf r (m.get .oneOf)
   pure { properties, items, prefixItems, anyOf, oneOf }
 
-/-- **A schema object, classified.** `r` reads a subschema; `expand name d`
-reads definition `d`, named `name`, in place of a `$ref` to it. -/
+/-- **A schema object, classified.** `r` reads a subschema; `expand` reads a
+definition, given its name and its value, in place of a `$ref` to it. -/
 def readNode (r : JsonValue → ReadM Schema) (expand : String → JsonValue → ReadM Schema)
     (defs : List (String × JsonValue)) (stack : List String) (m : KwMap) : ReadM Schema := do
   liftE (checkNode m)

@@ -6,7 +6,7 @@ module
 public import Rfc3986.Path
 public import Rfc3986.Reference
 public import Rfc3986.Percent
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Reference
 
 /-!
@@ -83,14 +83,13 @@ end Abnf
 
 /-! ## The classes (§2.2, §2.3, §3.3, §3.4)
 
-**Exposed: RFC data** (FP-3xbcfa5m). Each class is its rule's set of single
+**Exposed: RFC data.** Each class is its rule's set of single
 characters written as a table (proved equal to the rule below, `*_iff`), not
 an implementation of anything. Clients decide facts over all 128 ASCII
-characters through them: `formality-http-client`'s
-`HttpClient.Endpoint.isRegNameChar_of_host` (`decide`),
-`HttpClient.OriginForm.isQueryChar_of_origin`,
-`HttpClient.OriginForm.isHexDigit_of_hex` (by `h`: the two definitions are one
-term), `formality-html`'s `Html.LocalPath`. -/
+characters through them: that every character a host grammar admits is a
+`reg-name` character (`decide`), that every character of an origin-form
+target's query is a `query` character, that a hex-digit test elsewhere is
+this one (by `rfl`: the two definitions are one term). -/
 
 /-- §2.3 `unreserved`: `ALPHA / DIGIT / "-" / "." / "_" / "~"`. -/
 @[expose] def isUnreservedChar (c : Char) : Bool :=

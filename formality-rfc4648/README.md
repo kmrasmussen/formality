@@ -4,7 +4,7 @@ RFC 4648 — base64, base64url, base32, base32hex and base16 — as one encoder
 and one strict, canonical decoder, with the specification proved about them.
 It exists so that every call site names its encoding: unpadded base64url sent
 where an HTTP Basic header needs §4 base64 is a real defect, and the first
-rung of the standards ladder that every encoding user in the tree sits on.
+rung of the standards ladder that every encoding user above it sits on.
 
 ## What it is
 
@@ -66,6 +66,34 @@ nothing outside Lean core. Each alphabet table being a bijection onto
 printable US-ASCII without `=` is one boolean the kernel decides per table
 (`decide +kernel`); a table that broke it would not elaborate.
 
+## What is exposed, and why
+
+Every module is a Lean `module`, and a body is `@[expose]`d only when it IS
+the specification a client is entitled to compute with — never because some
+client happened to evaluate it. Exposure means interface.
+
+* **Exposed: the RFC's data.** The pad character, the alphabet tables
+  (`Alphabet.base64` … `base16Lower`, `tableEnc`/`Alphabet.enc`), the schemes
+  (`Scheme.base64`, `base32`, `base16`, `Encoding.scheme`) and §3.2's
+  exception (`Scheme.unpadded`). They are the RFC's normative content, not an
+  implementation of it, so dependents may decide facts over them.
+* **Hidden: the codec.** The encoder, the decoder and their workers are
+  reached through their theorems. A client that needs an encoding of closed
+  data inside an exported proof cites the RFC's procedure, stated as
+  theorems: `Scheme.encode_quantum`, `Scheme.chunk_bits6`,
+  `Scheme.encode_bits6_cons3`, `Scheme.encode_bits6_one` and
+  `Scheme.encode_bits6_two` (§4's 24-bit group, in the form
+  `simp only` applies down a closed list), `encodeString_eq_ofList`,
+  `encodeString_empty`, `decode_empty`. A leaf example that consumes nothing
+  can instead live in a non-`module` file, which sees every body.
+* **Inside the package**, a module that reasons about or evaluates a
+  sibling's hidden body uses `import all` of it (`Codec`, `Encoding`,
+  `Vectors`, the suite): a package's own proofs see its own implementation.
+
+A public theorem proved by the term `rfl` would be exported as a `@[defeq]`
+lemma, which Lean refuses over a hidden body; such laws are proved by `(rfl)`
+instead, so they stay theorems rather than unfolding rules.
+
 ## Axioms
 
 `#print axioms`, run on the exported tree of the first release (Lean v4.35.0) from a plain file importing Rfc4648:
@@ -122,17 +150,13 @@ theorems (first measurement, 2026-10-23). The proofs use no `sorry` and no
 * [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648), *The Base16, Base32,
   and Base64 Data Encodings*: §3.1–§3.5 (the implementation requirements),
   §4 base64, §5 base64url, §6 base32, §7 base32hex, §8 base16, §10 test
-  vectors. The RFC's text is kept unmodified in `spec/`, with its SHA-256 and
-  licence terms in `spec/PROVENANCE.md`.
+  vectors.
 
-Coverage, as of the matrix's last revision (2026-11-09): every one of the 16
-clauses (4 correctness requirements, 3 options, 5 encoding definitions,
-4 groups of test vectors) is **PROVED**, graded strong, and so are all 49
-catalogue rows they cover; none is missing, residual or not provable. Every
-citation is a theorem or definition of the library itself, never of the test
-suite. The requirement-by-requirement matrix is maintained (and mechanically
-checked by its matrix checker) in the Formality workspace and is not yet part of
-this mirror.
+Coverage, clause by clause (2026-11-09): every one of the RFC's 16 clauses
+(4 correctness requirements, 3 options, 5 encoding definitions, 4 groups of
+test vectors) is **PROVED** by a theorem or definition of the library itself,
+never of the test suite, and so are all 49 finer requirements they cover;
+none is missing, partial or not provable.
 
 ## Building and testing
 

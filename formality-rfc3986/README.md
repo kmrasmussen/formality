@@ -168,19 +168,16 @@ theorems (first measurement, 2026-10-23).
   §3 (components), §4 (reference kinds), §5.2–§5.4 (resolution,
   recomposition, examples), §6.2.2–§6.2.3 (syntax- and scheme-based
   normalization), §7.2–§7.5 (security considerations for dereferencers),
-  Appendix A (the collected ABNF), Appendix B (the component split). The
-  RFC's text is kept unmodified in `spec/`, with its SHA-256 and licence
-  terms in `spec/PROVENANCE.md`.
+  Appendix A (the collected ABNF), Appendix B (the component split).
 * [RFC 5234](https://www.rfc-editor.org/rfc/rfc5234), *Augmented BNF for
   Syntax Specifications: ABNF*: the operators Appendix A uses (§2.3, §3.1,
   §3.2, §3.4, §3.6–§3.8) and the core rules `ALPHA`, `DIGIT`, `HEXDIG`
   (Appendix B.1). Not a general ABNF library: no prose values, incremental
   alternatives, rule names as data or recursion.
 
-Coverage, as of the matrix's last revision (2026-11-11): of 57 clauses,
-**51 are PROVED**, 4 are NOT-PROVABLE and 2 are N/A; none is missing.
-Counted by catalogue row, 152 of 195 rows are PROVED, 21 NOT-PROVABLE and 22
-N/A. The four NOT-PROVABLE clauses bind an application in ways no theorem
+Coverage, clause by clause (2026-11-11): of 57 clauses, **51 are PROVED**,
+4 are NOT-PROVABLE and 2 are N/A; none is missing. Counted by finer
+requirement, 152 of 195 are PROVED, 21 NOT-PROVABLE and 22 N/A. The four NOT-PROVABLE clauses bind an application in ways no theorem
 here can state: that a server decodes only after splitting, that security
 checks run after decoding, care with file-system back ends (§7.3), and the
 requirements on authors, browsers and other client software, and operators. The two N/A clauses are
@@ -189,11 +186,9 @@ requirements on scheme specifications, IDNA and URIs in running text, and
 and IPv6 literals, which binds producers of IP literals; no producer here
 writes one. Five PROVED clauses are
 graded *weak* (6.1, 3.1 scheme errors, 3.2.2 host producers, 7.2
-no-decoding-on-the-wire, 7.3 NUL) and one is mixed (7.2 ports): their
-evidence about the whole stack partly lies in other Formality packages that
-use this one. The requirement-by-requirement matrix is maintained (and
-mechanically checked by its matrix checker) in the Formality workspace and is not
-yet part of this mirror.
+no-decoding-on-the-wire, 7.3 NUL) and one is mixed (7.2 ports): what they
+require of a whole system partly lies in the programs that use this
+library.
 
 ## Building and testing
 

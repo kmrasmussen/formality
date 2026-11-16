@@ -5,8 +5,9 @@ module
 
 public import Rfc8259.Value
 public import Parse.Laws
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 import all Rfc8259.Value
 
@@ -15,7 +16,7 @@ public section
 /-!
 # RFC 8259 — the member-list view: objects as written, numbers as spelled
 
-**No `Lean*` module is imported here** (FP-3zqf1b9n): `ListJson`, its parser
+**No `Lean*` module is imported here**: `ListJson`, its parser
 and its repeat detector run without libLean.
 
 `ListJson` is the value as written. It is `JsonValue` plus one thing: each
@@ -35,7 +36,7 @@ the decision has already been taken for it: RFC 7515 §4 / §10.12, RFC 7517 §4
 / §5 and RFC 7519 §4 make names unique a MUST and let a parser either *refuse*
 a repeated name or read the *lexically last* one (ECMAScript 5.1 §15.12). A
 JWT reader that refuses an exponent-form `exp` must also see which spelling it
-got. Hence this view, which formality-jose reads (JOSE rung T7).
+got. Hence this view, which a JOSE reader reads.
 
 ## One parser, three views — not a second JSON parser
 
@@ -197,8 +198,8 @@ def names : ListJson → List String
   | _ => []
 
 /-- The first element of `ns` that occurs again later in it, if any — the
-package's one detector, `Parse.firstRepeated` (`Parse/Distinct.lean`), which
-RFC 9112's request renderer shares (`Rfc9112.Request.repeatedName?`). -/
+stack's one detector, `Parse.firstRepeated` (`Parse/Distinct.lean`), which an
+HTTP message reader shares for repeated field names. -/
 abbrev firstRepeated (ns : List String) : Option String := Parse.firstRepeated ns
 
 /-- **A member name the object repeats**, if any (the first, in document

@@ -20,16 +20,14 @@ runs compiled code; kernel-checked vectors are theorems); the difference is that
 case failed and can assert the rejection *position*, which is what stops a test
 passing for the wrong reason.
 
-The JSON suites left with formality-rfc8259 (`rfc8259test`, slice S1 of the
-parse split, FP-q4qxw1zn); the query-codec and `text/event-stream` suites with
-formality-url and formality-event-stream (S4, S5, FP-tgrhhk4z).
+The grammars built on this library (JSON, HTTP, URLs, …) are tested in their
+own packages' suites (formality-rfc8259's `rfc8259test`, for one).
 -/
 
 /-! ## `Parse.Text` — patterns, against CPython's `re` as the oracle
 
 Every expected span below was produced by CPython 3.13's `re.finditer(p, s,
-re.I)` on the same pattern and string (the command is in
-`formality-parse/NOTES.md`, "Parse.Text"). They pin what `run_isSome_iff`
+re.I)` on the same pattern and string. They pin what `run_isSome_iff`
 cannot: WHICH match is reported — leftmost start, then Python's backtracking
 priority (lazy before greedy, left alternative first) — and the empty-match
 stepping of `finditer`. -/
@@ -67,13 +65,10 @@ def textSuite : CheckM Unit := do
 
 /-- The whole suite, through the shared harness.
 
-Until 2026-10-11 this ran each section through `ParseHarness.run`, which
-printed `  RFC 8259 (JSON): N checks passed` per section and no total. The CI
-gate grepped for `N passed` and found none, so it reported `parsetest ?` — a
-suite with a hundred-odd assertions, and the gate could not tell it from one
-with none. `Check.main` reports the total to the gate as a typed
-`Check.Outcome`, and runs the same negative control `ParseHarness` contributed
-to `Check` in the first place. -/
+`Check.main` reports the total as a typed `Check.Outcome` — a runner can tell
+a suite of a hundred assertions from one of none, which a per-section
+"N checks passed" line did not let it do — and first runs a negative control
+of deliberately failing assertions. -/
 def main : IO UInt32 :=
   Check.main "formality-parse"
     [ ("Parse.Text (patterns vs CPython re)", textSuite) ]

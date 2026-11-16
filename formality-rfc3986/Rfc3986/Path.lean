@@ -4,7 +4,7 @@
 module
 
 public import Rfc3986.Syntax
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Syntax
 
 /-!
@@ -227,9 +227,9 @@ no `/`.
 
 `@[expose]`d with `dropLastSegment`: part of §5.2.4's remove_dot_segments, an
 RFC procedure whose reference implementation this is (`Resolve` has the
-account): `formality-oauth`'s `Oauth.Rfc.Rfc9449.Specs` and
-`ndugueo-project`'s `Ndugueo.PathNorm` evaluate path normalization through it
-`by kernel_decide`. -/
+account): clients evaluate path normalization through it
+`by kernel_decide` (DPoP's `"htu"` comparison, a server dispatching on the
+normalized path). -/
 @[expose] def upToLastSlash (p : List Char) : List Char := (p.reverse.dropWhile (· ≠ '/')).reverse
 
 /-- §5.2.4 rule C's *"remove the last segment and its preceding "/" (if any)

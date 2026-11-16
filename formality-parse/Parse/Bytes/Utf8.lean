@@ -57,10 +57,8 @@ What a byte-level parser needs to know about `String.toUTF8` and
 * `toUTF8_append`, and `char_toNat_le` (a `Char` is a Unicode scalar value).
 
 Not one of them mentions a grammar. They were written for the JSON round trip
-(`Rfc8259/RoundTrip.lean`, `Number.lean`, `Size.lean`) and moved here on
-2026-11-12 (FP-wm6mdjn5), names unchanged, namespace `Parse.Rfc8259` →
-`Parse`, so that HTTP (`Rfc9112/Request.lean`), JSON Pointer and the packages
-downstream (formality-jose, parfit-frontdesk) reach them without reaching JSON.
+and live here so that HTTP, JSON Pointer and other UTF-8 consumers (JOSE, for
+one) reach them without reaching JSON.
 
 **Upstream candidates.** `fromUTF8?_toUTF8`, `toUTF8_append`,
 `utf8ByteSize_ofList`, `utf8ByteSize_join`, `length_le_utf8ByteSize` and

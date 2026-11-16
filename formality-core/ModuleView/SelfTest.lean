@@ -10,7 +10,7 @@ import ModuleView.Fixture.Mint
 A check never seen to fail is not yet a check. Everything below runs against
 environments **Lean assembled** from the `module` fixtures in
 `ModuleView/Fixture/` — at the exported level, as a `module` importing them is
-elaborated, and at the private level, as this file and fl-audit see them.
+elaborated, and at the private level, as this file and an audit executable see them.
 
 1. The bit itself: `seesEverything` is false at the exported level and true at
    the private one.
@@ -18,7 +18,7 @@ elaborated, and at the private level, as this file and fl-audit see them.
    closes one this file fails and says the refusal may be liftable:
    a non-exposed `def` has no value, and a private import is not in
    `moduleNames`.
-3. `requireFullView`, the executables' half (fl-audit, fl-vacuity): refuses
+3. `requireFullView`, the executables' half (an audit that reads `.olean`s): refuses
    the exported environment, accepts the private one.
 -/
 
@@ -58,13 +58,13 @@ private:  issue has a value: true · Dep in moduleNames: true
 /-! ## 3. The executables' guard -/
 
 /--
-info: exported: refused — fl-audit: the environment it built is at the exported level
+info: exported: refused — audit: the environment it built is at the exported level
 private: accepted
 -/
 #guard_msgs in
 #eval show IO Unit from do
   let verdict (env : Environment) : String :=
-    match requireFullView "fl-audit" env with
+    match requireFullView "audit" env with
     | .ok () => "accepted"
     | .error e => s!"refused — {(e.splitOn ", so").head!}"
   IO.println s!"exported: {verdict (← importAsModule #[`ModuleView.Fixture.Mint])}"

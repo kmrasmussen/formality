@@ -55,13 +55,16 @@ root's):
 
 ```sh
 lake build                     # every package, through the umbrella
+lake test                      # every package's build and test suites
 cd formality-json
 lake build
 FL_SCRATCH=$(mktemp -d) lake exe jsontest
 ```
 
 Every suite reads a fresh scratch directory from `FL_SCRATCH` and refuses to
-run without one. Building an executable needs a C toolchain (`cc`), as for
+run without one; `lake test` at the root makes one for each suite itself (the
+umbrella's test driver, `Formality/TestDriver.lean`, generated from the same list
+as the CI workflow). Building an executable needs a C toolchain (`cc`), as for
 any Lean executable; `formality-core`'s `coretest` also runs `bash`,
 `python3` and GNU `stat` (its mutation-driver suite), so it runs on Linux.
 
@@ -80,7 +83,7 @@ the MIT licence (`formality-json-schema/LICENSE-MIT`); those files are
 ## Provenance
 
 This tree is exported from the Formality Project's workspace (revision
-`7073f4199e09e7981fbe02920e31584ca07aa411`) by its release tool, which copies exactly the files an
+`fbadabe59a37aed70d0686219e86f2345509559f`) by its release tool, which copies exactly the files an
 explicit allow-list names, adds the licence material above, and refuses to
 write the tree if a scan for secrets, host names, personal paths or addresses
 finds anything. Contributions are welcome as issues and pull requests here;

@@ -5,18 +5,17 @@ module
 
 -- The Lean-free core: tokens, `Decimal`, `JsonValue` and its parser and
 -- printer, `ListJson`. A run-time module that needs JSON imports these, not
--- this file (FP-3zqf1b9n).
+-- this file.
 public import Rfc8259.Lexical
 public import Rfc8259.Value
 public import Rfc8259.ListJson
 -- What runs: `JsonValue.parse` compiles to `JsonValue.Fast.parse`, by the
--- `@[csimp]` theorem `parse_eq_fast` (FP-5b0sbx72). A run-time module that
+-- `@[csimp]` theorem `parse_eq_fast`. A run-time module that
 -- imports `Value` alone gets the specification's code, which is correct and
 -- 5× slower; import this one, or `ValueFastEq`.
 public import Rfc8259.ValueFastEq
--- No `Lean.Json` view (FP-5rptb5z3, 2026-11-12). Until then this umbrella
--- re-exported `LeanJson`/`LeanBridge` TRANSITIONALLY, so every importer linked
--- libLean. A module that needs `Lean.Json` (a byte differential, a reader of a
+-- No `Lean.Json` view: re-exporting `LeanJson`/`LeanBridge` here would make
+-- every importer link libLean. A module that needs `Lean.Json` (a byte differential, a reader of a
 -- file still written by `Lean.Json`) imports `Rfc8259.LeanJson` or
 -- `.LeanBridge` itself, by name. Pinned: `Rfc8259.All`'s
 -- `#forbid_runtime_imports from Rfc8259 : Lean`.
@@ -41,9 +40,9 @@ exist, let alone prove one.
 
 Until 2026-11 this module re-derived only the parser and the printer and
 reused Lean's value type (`Lean.Json`, `Lean.JsonNumber`), so that it was a
-drop-in for `Ndugueo`, `formality-openrouter` and `harness`. **That changed
-with FP-3zqf1b9n** (goal FP-vpemghft, "service executables need no libLean at
-run time"): `Lean.Json` is not meant for use outside Lean, and importing it at
+drop-in for the JSON-speaking packages built on it. **That changed in
+2026-11**, with the aim that service executables need no libLean at run
+time: `Lean.Json` is not meant for use outside Lean, and importing it at
 run time costs every executable ~75 MB of libLean and ~55 ms per start. The
 value is now the stack's own:
 
@@ -56,14 +55,16 @@ value is now the stack's own:
 | `toLean`, `toJson`, the lockstep theorems | `Rfc8259/LeanBridge.lean` | no — not re-exported here |
 
 "Does ours agree with Lean's?" stays directly executable through the bridge:
-`test/Conformance.lean` runs the differential oracle against `Lean.Json.parse`.
+`test/Rfc8259Conformance.lean` runs the differential oracle against
+`Lean.Json.parse`.
 
-**This module is now an umbrella**: it re-exports all five, the `Lean.Json`
-view included, so that nothing that imports it changes meaning.
+**This module is an umbrella** for the Lean-free three and the fast parser;
+the `Lean.Json` view is imported by name where it is needed (see the imports
+above).
 
 ## The measured motivation
 
-`MEASUREMENTS.md` in `formality-json/` records this, and it corrects an
+A measurement (Lean 4.33, on the stack's first JSON package) corrects an
 overstated claim rather than supporting one. `Lean.Json` survives **7,000,000**
 levels of array nesting and dies at **8,000,000** (~16 MB of input) with
 `Stack overflow detected. Aborting.` — SIGABRT, core dumped.
@@ -96,6 +97,6 @@ That package is the model for this one, and its discipline is worth naming:
 These files are layers 1 and 4. Layers 2 and 3 for the parser are
 `Rfc8259/ValueFast.lean` (the implementation) and `Rfc8259/ValueFastEq.lean`
 (`JsonValue.Fast.parse_eq_fast : @JsonValue.parse = @Fast.parse`, registered
-`@[csimp]`), FP-5b0sbx72. The specification is kept, deliberately, as the thing
+`@[csimp]`). The specification is kept, deliberately, as the thing
 theorems are stated against; the compiler runs the implementation.
 -/

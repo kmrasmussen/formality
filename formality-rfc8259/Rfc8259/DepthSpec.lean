@@ -134,7 +134,7 @@ theorem slip_arrayInMember_read :
     (Slip.parse arrayInMember 2).toOption = some arrayInMemberValue := by
   kernel_decide
 
-/-- **The depth policy** (FP-rgaey7e4): whatever a parser returns at budget
+/-- **The depth policy**: whatever a parser returns at budget
 `d` is at most `d` deep — the property every recursive reader of untrusted
 JSON in the stack relies on. The implementation is `parse` (and so the fast
 parser that runs, `Fast.parse_depth_le`); the counter is `Slip.parse`, which

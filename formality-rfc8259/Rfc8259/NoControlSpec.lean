@@ -51,7 +51,7 @@ end Slip
 /-- The slipped printer writes `"a⏎b"` with the line feed raw. -/
 theorem slip_print?_lf : Slip.print? 1 (.str "a\nb") = some "\"a\nb\"" := by decide
 
-/-- **The line-safety policy** (FP-pvvnqsjs): whatever a printer writes holds
+/-- **The line-safety policy**: whatever a printer writes holds
 no character below U+0020 — the property a line-framed transport (MCP stdio,
 an event-stream `data:` line) puts the text on one line by. The
 implementation is `print?` (so `print`, `printD`, `jsonText`); the counter is

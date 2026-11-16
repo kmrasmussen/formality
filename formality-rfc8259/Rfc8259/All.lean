@@ -38,7 +38,7 @@ import Rfc8259.Bounded
 import ImportGuard
 
 /-!
-# `Rfc8259.All` — everything formality-rfc8259 declares, for the gate's audit
+# `Rfc8259.All` — everything formality-rfc8259 declares, for the axiom audit
 
 The census root. `Rfc8259` (the umbrella) is a module and cannot import a
 plain file; the grammar development (`Grammar`, `Accept`, `Sound`,
@@ -47,11 +47,11 @@ the kernel-evaluated vectors (`KernelChecked`) are plain files, because
 `decide +kernel` and the grammar proofs unfold bodies a module importing them
 may not. This file imports all of it, so the census covers every declaration.
 
-Moved with the package from formality-parse's `Parse.All` (slice S1 of the
-parse split, FP-q4qxw1zn).
+Moved with the package from formality-parse's `Parse.All` when RFC 8259
+became its own package.
 -/
 
-/-! ## The JSON umbrella links no `Lean` (FP-5rptb5z3)
+/-! ## The JSON umbrella links no `Lean`
 
 Until 2026-11-12 the umbrella re-exported the `Lean.Json` view (`LeanJson`,
 `LeanBridge`), so every module importing the umbrella, and every executable
@@ -59,8 +59,8 @@ reaching it, linked libLean. The walk names the import path if a run-time
 `Lean*` import comes back anywhere under it. Not `#lean_free_at_runtime` in the
 umbrella itself: its closure reaches `Lean` only at run time or not at all,
 never through a `meta` import, so `meta import LeanFree` would put
-`Lean.Elab.Command` in every legacy importer's closure (formality-core NOTES,
-"The guard is not free for a module whose closure is Lean-free"). -/
+`Lean.Elab.Command` in every legacy importer's closure: the guard itself is
+not free for a module whose closure is otherwise Lean-free. -/
 
 /-- info: run-time import closure of Rfc8259 clear of [Lean, Lake] -/
 #guard_msgs in

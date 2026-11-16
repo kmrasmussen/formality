@@ -5,7 +5,7 @@ module
 
 public import Parse.Core
 -- The package's own theory sees its own implementation: `Parse.Core`'s
--- procedures are not exposed (NOTES.md, "What is exposed, and why").
+-- procedures are not exposed (`Parse.Core`'s header, "What is exposed").
 import all Parse.Core
 import all Init.Prelude
 import all Init.Data.String.Basic
@@ -45,9 +45,10 @@ public section
 # Theory — what is actually proved about the combinators
 
 **No `sorry` in this file.** The headline results rest only on `propext`,
-`Classical.choice` and `Quot.sound`; the gate's `fl-audit` checks that, from
-the bodies (this file is a `module`, where `#print axioms` would read Lean's
-exported axiom summary instead — FP-187, FP-195).
+`Classical.choice` and `Quot.sound`; an axiom audit that computes each
+declaration's axioms from its body checks that (this file is a `module`, where
+`#print axioms` would read Lean's exported axiom summary instead, which has
+been observed to under-report).
 
 ## Where the totality proof actually lives
 
@@ -149,7 +150,7 @@ them produces a cursor is `Cursor.next` (see `Cursor.next_input`). But the
 *type* does not enforce it, so the theorems below take it as a hypothesis rather
 than pretending. Closing this properly means making `Parser` a function
 `(c : Cursor) → Result' c.input`, indexing the result by the input — a real
-improvement, and a listed gap in NOTES.md. `@[expose]`d: a Prop specification — its body is its meaning. -/
+improvement, and a gap the README's honest wall lists. `@[expose]`d: a Prop specification — its body is its meaning. -/
 @[expose] def Preserves (p : Parser c₁ α) : Prop :=
   ∀ (c : Cursor) (a : α) (rest : Cursor), p.run c = .ok a rest → rest.input = c.input
 
@@ -522,7 +523,7 @@ where
       *increasing* `remaining`. Every combinator in `Parse.Core` preserves the
       input (they only ever call `Cursor.next`, and `Cursor.next_input` says so),
       but that is a property of those definitions, not of the type — see the
-      `Preserves` gap discussed in NOTES.md. -/
+      `Preserves` gap in the README's honest wall. -/
   measure_decreases (p : Parser true α) (hp : Consuming p) (c : Cursor)
       (a : α) (rest : Cursor) (heq : p.run c = .ok a rest)
       (hsame : rest.input.size = c.input.size)
@@ -711,10 +712,10 @@ theorem RoundTrip.injective {ser : α → ByteArray} {p : Parser c₁ α}
 
 /-! ## Axioms
 
-The axiom audit is the gate's `fl-audit`, which computes each declaration's
-axioms from the bodies. The `#print axioms` lines that stood here went when this
-file became a `module` (FP-195): inside a module they read Lean's exported axiom
-summary, the cache FP-187 shows can under-report. -/
+The axiom audit computes each declaration's axioms from the bodies (README.md,
+"Axioms"). There are no `#print axioms` lines here because this file is a
+`module`: inside one they read Lean's exported axiom summary, a cache that has
+been observed to under-report. -/
 
 end Theory
 end Parse

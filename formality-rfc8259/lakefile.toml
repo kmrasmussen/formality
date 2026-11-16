@@ -1,6 +1,7 @@
 name = "formality-rfc8259"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
+version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 8259 JSON on formality-parse: a total parser accepting exactly the grammar, its printers, proved round trips"
@@ -8,12 +9,10 @@ description = "RFC 8259 JSON on formality-parse: a total parser accepting exactl
 # Interchange Format: the Lean-free value `JsonValue`, a total parser proved
 # sound and complete against the RFC's grammar (stated as data), the compact
 # and pretty printers with their round trips, the member-list view that keeps
-# repeated names, and the `Lean.Json` bridge outside the umbrella. NOTES.md is
-# the account; formality-standards/RFC8259-MATRIX.md is the requirement-by-
-# requirement evidence.
+# repeated names, and the `Lean.Json` bridge outside the umbrella. README.md
+# is the account.
 #
-# Split out of formality-parse on 2026-11-14 (slice S1 of FP-ntxf3cpe): the
-# parser combinators and their theory stay there; this package is one
+# Split out of formality-parse on 2026-11-14: the parser combinators and their theory stay there; this package is one
 # standard on top of them.
 #
 # formality-core is required by the LIBRARY, not only the suite: `Spec`
@@ -47,7 +46,7 @@ root = "Rfc8259Test"
 srcDir = "test"
 
 # The Lean-free JSON value in an executable that links no libLean
-# (FP-3zqf1b9n criterion (a)): its root imports only `Rfc8259.ValueFastEq`
+# (`test/SlimJson.lean`): its root imports only `Rfc8259.ValueFastEq`
 # and `Check`. Checks a parse, the repeat detector and the round trip at run
 # time; exits non-zero on failure.
 [[lean_exe]]
@@ -58,7 +57,7 @@ srcDir = "test"
 # JSONTestSuite conformance and the differential oracle against `Lean.Json`.
 # Takes the path to a `test_parsing/` directory; the corpus is NOT vendored
 # (a separate repository with its own licence), so this is not a default
-# target and not in the gate:
+# target and not run by CI:
 #   git clone --depth 1 https://github.com/nst/JSONTestSuite /tmp/JSONTestSuite
 #   lake exe conformance /tmp/JSONTestSuite/test_parsing
 [[lean_exe]]
@@ -66,7 +65,7 @@ name = "conformance"
 root = "Rfc8259Conformance"
 srcDir = "test"
 
-# Throughput against `Lean.Json`. Not a default target and not in the gate: a
+# Throughput against `Lean.Json`. Not a default target and not run by CI: a
 # timing is not a check.
 [[lean_exe]]
 name = "rfc8259bench"

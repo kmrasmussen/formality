@@ -4,10 +4,10 @@
 module
 
 import Rfc8949
--- `import all` (FP-ptjentba): the `Spec`s' `rejects` and the counters'
+-- `import all`: the `Spec`s' `rejects` and the counters'
 -- verdicts are the kernel EVALUATING the codec on closed bytes, which needs
--- its bodies; the owner's suite sees them, no client does (NOTES.md, "What is
--- exposed, and why").
+-- its bodies; the owner's suite sees them, no client does (a client sees a
+-- body only where it is interface).
 import all Rfc8949.Bytes
 import Spec
 import Check

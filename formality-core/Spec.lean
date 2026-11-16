@@ -3,12 +3,11 @@
 
 module
 
--- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk
--- (FP-vqdaxvrk), not by `#lean_free_at_runtime` here. That guard's
--- `meta import LeanFree` would put `Lean` in the closure of every legacy
--- (non-`module`) importer, which holds its imports at every phase, so
--- that importer's initializer would call `lean_initialize()`
--- (formality-core/NOTES.md, "A legacy root is never slim").
+-- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk,
+-- not by `#lean_free_at_runtime` here. That guard's `meta import LeanFree`
+-- would put `Lean` in the closure of every legacy (non-`module`) importer,
+-- which holds its imports at every phase, so that importer's initializer
+-- would call `lean_initialize()`: a legacy root is never slim.
 
 /-!
 # `Spec` — a property, and evidence that it has teeth

@@ -14,10 +14,10 @@ meta import Lean.Compiler.InlineAttrs
 
 Every shape below is elaborated by Lean, inspected, and then **rolled back**
 (`probe` restores the environment), so the planted discards never reach this
-module's `.olean`. That matters: `fl-audit --waits` reads every module a build
-produced, and a planted control that stayed in the `.olean` would need an
-exemption — the usual way a check in this tree gets silenced (CI.md). There is
-none: this package passes the gate's run like every other.
+module's `.olean`. That matters: a tree-wide audit (`DiscardedWait.Olean`) reads every module a
+build produced, and a planted control that stayed in the `.olean` would need
+an exemption — the usual way a check gets silenced. There is none: this
+package passes that audit like every other.
 
 Each shape was first checked against the compiled code it stands for: the IR
 of `let _ ← x.block.toBaseIO` is `BaseIO.asTask …; dec` (no `Task.get`), that
@@ -133,7 +133,7 @@ run_cmd report #[
         let act := x.block
         let _ ← act.toBaseIO
         IO.println "after"),
-  -- `repeat`, formality-compose's DoorFixture before this branch
+  -- `repeat`: a test fixture's retry loop, before it used `blockOn`
   ← `(command| open Std.Async in
       def Probe.inRepeat (x : Async Unit) : IO Unit := do
         repeat
@@ -166,7 +166,7 @@ run_cmd report #[
       def Probe.inIf (x : Async Unit) (b : Bool) : IO Unit := do
         if b then try x.block catch _ => pure ()
         IO.println "after"),
-  -- formality-compose's DoorFixture, before this branch
+  -- a test fixture's loop, before it used `blockOn`
   ← `(command| open Std.Async in
       def Probe.inLoop (xs : List (Async Unit)) : IO Unit := do
         for x in xs do
@@ -240,9 +240,9 @@ run_cmd report #[
         discard <| Formality.blockOnResult x)
 ]
 
-/-! ## The gate's control is what Lean elaborates
+/-! ## The audit's control is what Lean elaborates
 
-`controlValue`, which `fl-audit --waits` checks itself against before it
+`controlValue`, which a tree-wide audit checks itself against before it
 judges a package, is the term Lean produces for the canonical discarded wait
 — not a hand-written approximation of it. -/
 
@@ -269,7 +269,7 @@ run_cmd do
 /-! ## The command, on this module
 
 Nothing above stayed in the environment, so this file is clean, which is what
-the gate's run over formality-core reads too. -/
+a tree-wide audit over formality-core reads too. -/
 
 /-- info: no discarded wait in this module's 4 declaration(s) -/
 #guard_msgs in

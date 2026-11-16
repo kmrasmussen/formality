@@ -6,7 +6,7 @@ module
 public import Json.Object
 public import Rfc8259.NumberText
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Object
 
 -- No `Lean*` module is imported at run time, here or below.
@@ -35,10 +35,11 @@ public section
 
 A JSON number is an exact `Decimal`. A decoder for an integer type accepts a
 number whose **value** is an integer — `1`, `1.0`, `1E+03` — and refuses a
-fraction. That is JSON Schema's `integer` (draft 2020-12, Validation §6.1.1:
+fraction. That is JSON Schema's `"integer"` (draft 2020-12, Validation §6.1.1:
 "any number with a zero fractional part"), so the decoder accepts exactly what
-the schema the type will publish (FP-s2429bvj) admits. Lean's `FromJson Nat`
-refuses `1.0`; the difference is deliberate and recorded in NOTES.md.
+the JSON Schema the type publishes (formality-json-schema) admits. Lean's `FromJson Nat`
+refuses `1.0`; the difference is deliberate, so that a decoder and the schema
+it publishes accept the same numbers.
 
 **`UInt64` and `Int64` are written as strings.** RFC 7493 (I-JSON) §2.2: a
 number beyond ±(2^53 − 1) is not exactly interchangeable, "it is RECOMMENDED to
@@ -47,8 +48,8 @@ are strings — as Lean's own `ToJson UInt64` writes them, so a recorded artefac
 reads back unchanged. The string holds a JSON number and is read by the same
 `number` parser the JSON reader uses (`Rfc8259.NumberText`). `Nat` and
 `Int` are unbounded and stay numbers: a `Nat` beyond 2^53 is written exactly,
-and a peer that reads numbers as IEEE doubles will round it (NOTES.md, the
-honest wall).
+and a peer that reads numbers as IEEE doubles will round it (README.md, "The
+honest wall").
 
 ## `JsonValue`: lawful only on what it accepts
 
@@ -92,12 +93,11 @@ not, `⟨100, 2⟩` (`1.00`) is `1`.
 
 `@[expose]`d: specification vocabulary, the meaning of "a JSON number that is
 an integer" which the `Int`/`Nat` decoders and formality-json-schema's
-`"integer"` type are stated in. Clients compute it on closed decimals:
-`ndugueo-project`'s `Ndugueo.Api.Compat`
-(`Json.integral? ⟨-1, 0⟩ = some (-1) := rfl`, inside
-`Ndugueo.Api.Teeth.minusOne_refused_by_nat`) and `formality-json-schema`'s
-suite (`JsonSchemaTest.read_type_anyOf_refused`, by `decide`). Measured:
-hiding it breaks both (FP-3xbcfa5m). -/
+`"integer"` type are stated in. Clients compute it on closed decimals (a
+web framework's proof that `-1` is refused as a `Nat`,
+`Json.integral? ⟨-1, 0⟩ = some (-1) := rfl`; `formality-json-schema`'s
+suite, `JsonSchemaTest.read_type_anyOf_refused`, by `decide`). Measured:
+hiding it breaks both. -/
 @[expose] def integral? (d : Decimal) : Option Int :=
   let p : Int := 10 ^ d.exponent
   if d.mantissa % p = 0 then some (d.mantissa / p) else none
@@ -225,7 +225,7 @@ instance : NeverNull Int32 := ⟨fun _ h => nomatch h⟩
 
 /-- An integer written as a JSON string holding a JSON number.
 
-`@[expose]`d (FP-cgdv0as7): a WIRE FORM, the JSON shape the codec writes;
+`@[expose]`d: a WIRE FORM, the JSON shape the codec writes;
 `formality-json-schema`'s conformance proofs are statements about it. -/
 @[expose] def encodeIntString (i : Int) : JsonValue := .str (printNumber ⟨i, 0⟩)
 
@@ -264,11 +264,10 @@ instance : LawfulCodec Int64 where
     simp [Functor.map, Except.map]
 instance : NeverNull Int64 := ⟨fun _ h => nomatch h⟩
 
-/-- **`Int64` refuses, never wraps** — `2^63` is not `-2^63`. Ndugueo's own
-`FromJson Int64` was `Int64.ofInt` of any integer until 2026-10, which reduces
-modulo 2^64: a request that asked for one value got its opposite. Its
-regression theorem (`Ndugueo.int64_refuses_overflow`) moved here with the
-codec (FP-vbepsh2c). -/
+/-- **`Int64` refuses, never wraps** — `2^63` is not `-2^63`. A decoder that
+reads `Int64.ofInt` of any integer reduces modulo 2^64, so a request that
+asked for one value gets its opposite; that defect was real, in a web
+framework's own `FromJson Int64`, and this is its regression theorem. -/
 theorem decode_int64_overflow :
     (decode (α := Int64) (encodeIntString (2 ^ 63))) matches .error _ := by
   simp only [decode, decodeIntString, encodeIntString, Rfc8259.parseCompleteStr_number_printNumber]
@@ -282,16 +281,9 @@ theorem decode_int64_max :
 
 /-! ## Lists and arrays -/
 
-/-! `decodeItems` here, and `repeatIn`, `repeatInItems`, `repeatInMembers`
-below, are exposed: PENDING formality-mcp (value computation, not
-interface; FP-3xbcfa5m): they are in a derived decoder's evaluation closure,
-which formality-mcp's `Mcp.Theory` and `Mcp.Unsealed` run by `rfl`. The note
-at `Json.Reader` (`Json/Object.lean`) has the clients, the measurement and the
-way out. -/
-
 /-- Read the items of an array from position `i`, locating a refusal by its
 index. -/
-@[expose] def decodeItems {α : Type u} [Decode α] (i : Nat) : List JsonValue → Except DecodeError (List α)
+def decodeItems {α : Type u} [Decode α] (i : Nat) : List JsonValue → Except DecodeError (List α)
   | [] => .ok []
   | v :: vs =>
     match decode v with
@@ -349,9 +341,9 @@ instance {α : Type u} {β : Type v} [Encode α] [Encode β] : NeverNull (α × 
   ⟨fun _ h => nomatch h⟩
 
 /-- A one-member object, the tagged form of a constructor with a payload:
-Lean's `ToJson` convention, `{"tag": payload}`.
+`Lean.ToJson`'s convention, `{"tag": payload}`.
 
-`@[expose]`d (FP-cgdv0as7): a WIRE FORM, the JSON shape the codec writes;
+`@[expose]`d: a WIRE FORM, the JSON shape the codec writes;
 `formality-json-schema`'s conformance proofs are statements about it. -/
 @[expose] def encodeTagged (tag : String) (payload : JsonValue) : JsonValue := .obj [(tag, payload)]
 
@@ -389,7 +381,7 @@ mutual
 /-- The first repeated member name anywhere in a value (an object's own names
 before its members' values, then left to right), with the path to the object
 that repeats it. -/
-@[expose] def repeatIn : JsonValue → Option (List Step × String)
+def repeatIn : JsonValue → Option (List Step × String)
   | .null | .bool _ | .num _ | .str _ => none
   | .arr items => repeatInItems 0 items
   | .obj ms =>
@@ -398,7 +390,7 @@ that repeats it. -/
     | none => repeatInMembers ms
 
 /-- `repeatIn` over the items of an array, from position `i`. -/
-@[expose] def repeatInItems : Nat → List JsonValue → Option (List Step × String)
+def repeatInItems : Nat → List JsonValue → Option (List Step × String)
   | _, [] => none
   | i, v :: vs =>
     match repeatIn v with
@@ -406,7 +398,7 @@ that repeats it. -/
     | none => repeatInItems (i + 1) vs
 
 /-- `repeatIn` over the values of an object's members. -/
-@[expose] def repeatInMembers : List (String × JsonValue) → Option (List Step × String)
+def repeatInMembers : List (String × JsonValue) → Option (List Step × String)
   | [] => none
   | (n, v) :: ms =>
     match repeatIn v with

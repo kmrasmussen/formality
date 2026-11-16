@@ -37,8 +37,9 @@ import all Init.Data.Array.Basic
 import all Init.Data.Repr
 import all Init.Data.Int.Repr
 import all Init.Data.Nat.ToString
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 import all Rfc8259.Value
 import all Rfc8259.ValueFast
@@ -1294,8 +1295,8 @@ theorem parse_eq (s : String) (d : Nat) : JsonValue.parse s d = Fast.parse s d :
 
 /-- **The empty text is not a JSON text** (RFC 8259 §2: `JSON-text = ws value
 ws`, and no `value` is empty), at every nesting budget. Stated so that a client
-need not evaluate the reader to know it (formality-jose's
-`toUTF8_size_pos_of_parse` did, with `import all` of this package's bodies). -/
+need not evaluate the reader to know it (one once did, with `import all` of
+this package's bodies). -/
 theorem parse_empty (d : Nat) : ∃ e, JsonValue.parse "" d = .error e := by
   rw [parse_eq]
   have hb : "".toUTF8 = ByteArray.empty := rfl

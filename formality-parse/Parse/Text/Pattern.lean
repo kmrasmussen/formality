@@ -41,9 +41,9 @@ public section
 ## Why this exists
 
 Lean 4.33 has no regular-expression engine — not in `Init`, `Std` or `Lean`.
-The first program in this tree that needed one is the port of roomindexer's
-Facebook-post heuristics (`roomieloomie/Roomieloomie/Referenced/`), which are
-~60 Python regular expressions tuned against real posts. Re-deriving each one
+The first program that needed one was a port of a housing-listing classifier's
+heuristics for social-media posts: ~60 Python regular expressions tuned
+against real posts. Re-deriving each one
 as a hand-written scanner would produce 60 small parsers that each *merely
 happen* to agree with the expression they replace — the exact compromise this
 project exists to refuse. So the engine is built once, here, at the lowest
@@ -82,7 +82,7 @@ before the later, a greedy quantifier's longest attempt before its shorter.
 `run` tries alternatives and iterations in exactly that order, so its first
 success is Python's `re` result. That is a statement about agreement with
 CPython's `sre` engine — another program — and it is checked differentially
-(the roomindexer oracle runs both over real posts), not proved. Stated, not
+(a differential oracle runs both over real posts), not proved. Stated, not
 assumed.
 
 ## What is not here
@@ -141,8 +141,8 @@ re.match(r'\w', chr(i))]`. `@[expose]`d: data — CPython's table, the reference
 /-- **On Latin-1, `\w` is exactly CPython's.** The module header claimed
 "exact on Latin-1" before this was a theorem, and it was false: `²` (U+00B2)
 was not a word character, so the heuristics' `m²\b` never matched and every
-"81 m²" in a real post lost its size. Found by the roomindexer differential
-oracle (8 of 31 real posts).
+"81 m²" in a real post lost its size. Found by the differential oracle
+against the Python original (8 of 31 real posts).
 
 TheoDD-comment-required: regression theorem added — this one; it fails under
 the mutation that drops the `ª ² ³ …` list (checked). -/

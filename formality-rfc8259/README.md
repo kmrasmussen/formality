@@ -82,10 +82,10 @@ three standard axioms (`propext`, `Classical.choice`, `Quot.sound`) under the
 results above; nothing rests on `sorryAx`, on `Lean.ofReduceBool`
 (`native_decide`) or on an axiom of the package's own. Inside a `module`,
 `#print axioms` reads Lean's exported axiom summary, which has been observed to
-under-report; the Formality workspace's audit computes each declaration's
-axioms from its body instead, and holds this package to: the kernel's three
-axioms only, `native_decide` 0, no `@[extern]`, `opaque` or `axiom` of its own,
-and a census floor that a drop fails.
+under-report; so the release was checked by computing each declaration's
+axioms from its body instead, which holds this package to the kernel's three
+axioms only, `native_decide` 0, and no `@[extern]`, `opaque` or `axiom` of its
+own.
 
 ## The honest wall
 
@@ -169,10 +169,9 @@ both roots.
 |---|---|
 | [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) — JSON | The grammar of §2–§7 as a parser and two printers (compact and pretty), with §9's three limits; a Lean transcription of the ABNF (`Rfc8259.Grammar`) the parser is proved against. |
 
-The text of RFC 8259 is kept in `spec/`, unmodified. Its coverage matrix in the
-Formality workspace (every requirement with its status and the theorems that
-carry it, checked by `matrixcheck`) has 13 clauses, all PROVED by this
-package's theorems.
+The RFC's text is not redistributed here (it is the IETF Trust's); read it at
+the link above. Clause by clause, its 13 clauses (every requirement, with the
+theorems that carry it) are all PROVED by this package's theorems.
 
 ## Building and testing
 

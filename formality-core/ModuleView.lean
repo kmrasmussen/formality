@@ -10,7 +10,7 @@ public section
 /-!
 # `ModuleView` — does this environment see every body and every import?
 
-## Why this exists (FP-196)
+## Why this exists
 
 Lean 4.33 builds an environment at one of three levels
 (`Lean.OLeanLevel`: `exported`, `server`, `private`). Which one is decided in
@@ -28,8 +28,8 @@ Either way, `finalizeImport` records the outcome as
 bit is what this module reads.
 
 At `.exported`, three things a tool of ours relies on are missing, each
-measured (`studies/module-system/NOTES.md` §6, and pinned in this package's
-self-tests against real module fixtures, `ModuleView/Fixture/`):
+measured, and pinned in this package's self-tests against real module
+fixtures (`ModuleView/Fixture/`):
 
 * **Values.** An imported theorem, and an imported `def` that is not
   `@[expose]`d, arrive as an axiom with no value. A walk over values (`#mints`,
@@ -79,7 +79,7 @@ def refusal (tool hidden : String) : String :=
 the exported level, so {hidden}; its answer would be an under-report that reads \
 like a pass. Run it from a file without a `module` header (such a file imports \
 everything, at the private level), or make {tool} module-aware first and lift \
-this refusal in the same change (FP-196)."
+this refusal in the same change."
 
 /-- For an elaborator: throw `refusal` unless the current environment sees
 everything. Call it FIRST, before the command reads anything, so that no
@@ -89,16 +89,17 @@ def refuseInModule (tool hidden : String) : CommandElabM Unit := do
     throwError (refusal tool hidden)
 
 /-- For an executable that assembles its own environment at run time
-(`fl-audit`, `fl-vacuity`): an error unless `env` sees everything. What
+(an audit that reads `.olean`s): an error unless `env` sees everything. What
 decides this is the `level` the executable passed to `importModules`, not
 whether its own source is a `module` — see the module header. -/
 def requireFullView (tool : String) (env : Environment) : Except String Unit :=
   if seesEverything env then .ok ()
   else .error s!"{tool}: the environment it built is at the exported level, so \
 theorem bodies, unexposed definitions and private declarations are not in it. \
-No verdict may rest on the exported part only (FP-187: the exported axiom \
-summary is the cache whose cycle defect fl-audit's certified table exists to \
-avoid). Import at OLeanLevel.private. Nothing was examined."
+No verdict may rest on the exported part only (it carries Lean's per-module \
+axiom summary, a cache that is inexact on cyclic inductives in Lean v4.35.0; \
+the fix, lean4#15556, came later). \
+Import at OLeanLevel.private. Nothing was examined."
 
 /-! ## For the negative controls
 
@@ -114,7 +115,7 @@ themselves convert. -/
 /-- The environment a `module` whose header imports `mods` is elaborated in:
 Lean's own `importModules` at `OLeanLevel.exported`. Not a hand-built
 imitation: the header bit and the missing bodies are Lean's. Extensions are
-not loaded (`loadExts := false`, as fl-audit imports): `processHeaderCore`
+not loaded (`loadExts := false`, as an audit executable imports): `processHeaderCore`
 loads them, but that needs `enableInitializersExecution`, which an elaboration
 of this package has not run, and nothing a refusal or a gap measurement reads
 lives in an extension. -/
@@ -122,7 +123,7 @@ def importAsModule (mods : Array Name) : IO Environment :=
   importModules (mods.map ({ module := · })) {} (level := .exported)
 
 /-- The same imports at `OLeanLevel.private`: what a file without a `module`
-header, or fl-audit, sees. The other half of each gap measurement. -/
+header, or an audit executable, sees. The other half of each gap measurement. -/
 def importAsLegacy (mods : Array Name) : IO Environment :=
   importModules (mods.map ({ module := · })) {} (level := .private)
 

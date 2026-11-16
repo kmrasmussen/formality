@@ -5,8 +5,9 @@ module
 
 public import Rfc8259.Lexical
 public import Parse.Distinct
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 
 public section
@@ -17,8 +18,7 @@ public section
 **No `Lean*` module is imported here, at any phase.** An executable whose
 run-time closure reaches only this module (and `Lexical`, `Parse.Core`) has no
 `lean_initialize()` in its start-up and links no libLean — measured, not
-assumed: `test/SlimJson.lean` and NOTES.md, "A Lean-free JSON value"
-(FP-3zqf1b9n, under goal FP-vpemghft).
+assumed: `test/SlimJson.lean` is such an executable, and runs.
 
 ## The type
 
@@ -29,10 +29,9 @@ assumed: `test/SlimJson.lean` and NOTES.md, "A Lean-free JSON value"
 | number | `Decimal` (exact) | `Decimal` **and its spelling** | `JsonNumber` (exact) |
 | string | `String` | `String` | `String` |
 
-Three decisions, each Kasper's (FP-1y3bafv6), assumed here at the study's
-recommended defaults while he is away and recorded as assumptions in NOTES.md:
+Three design decisions:
 
-1. **Home: formality-parse**, beside the parser that produces it.
+1. **Home: this package**, beside the parser that produces it.
 2. **Numbers are exact decimals** (`Decimal`, `Rfc8259/Lexical.lean`), with no
    `Float` in the value. A number's spelling (`1E+03` vs `1000`) is not part of
    the value; `ListJson` keeps it for the readers that need it (JOSE).
@@ -43,8 +42,8 @@ recommended defaults while he is away and recorded as assumptions in NOTES.md:
 
 Repeated names are **representable and kept**: the parser does not refuse
 `{"a":1,"a":2}`, and the round trip needs no side condition about them.
-Whether a *decoder* refuses them (the I-JSON rule) is decision point 4, not
-taken; `duplicateName?` is here so that a reader that must refuse can.
+Whether a *decoder* refuses them (the I-JSON rule) is the decoder's decision,
+not taken here; `duplicateName?` is here so that a reader that must refuse can.
 
 ## One parser, three views
 
@@ -156,7 +155,7 @@ instance : DecidableEq JsonValue := decEq
 /-! ## `Repr`
 
 Written out too: `deriving Repr` on a nested inductive compiles to a
-`partial def`, an opaque constant that the gate's trust surface counts
+`partial def`, an opaque constant whose equations the kernel never sees
 (measured 2026-11-11: `instReprJsonValue.repr`). This one is structural. -/
 
 mutual
@@ -293,12 +292,9 @@ emitting a text the reader rejects. -/
 
 /-- Serialize at nesting budget `depth`; `none` when the value nests deeper.
 Stated by its equations (`print?_zero`, `print?_null`, …, `print?_arr`,
-`print?_obj`, in `Rfc8259/ValueRoundTrip.lean`).
-PENDING exposure (value computation, not interface): formality-aws's
-`PostPolicy` proofs (`Condition.print?_toJson`, `Condition.print?_arr`,
-`policyJson_text`) simp with this body; each should cite the equations
-(NOTES.md, "What is exposed, and why"). -/
-@[expose] def print? : Nat → JsonValue → Option String
+`print?_obj`, in `Rfc8259/ValueRoundTrip.lean`). A procedure: a client
+computes with the equations, never the body. -/
+def print? : Nat → JsonValue → Option String
   | 0, _ => none
   | _ + 1, .null => some "null"
   | _ + 1, .bool true => some "true"
@@ -317,38 +313,24 @@ PENDING exposure (value computation, not interface): formality-aws's
 /-- **Serialize** at the default depth, `parse`'s. `none` only for a value
 nested deeper than `defaultMaxDepth` — which `parse` cannot produce, and
 would refuse.
-Stated by `print_eq` (`Rfc8259/ValueRoundTrip.lean`).
-PENDING exposure (value computation, not interface): formality-webauthn's
-`Store.Core.strsColumn_print` and formality-auth-passkey's
-`FactorClaims.encode_print` unfold it, as does formality-aws's
-`policyJson_text`; they should cite `print_eq_some_printD` / `print_eq`
-(NOTES.md, "What is exposed, and why"). -/
-@[expose] def print (j : JsonValue) : Option String := print? defaultMaxDepth j
+Stated by `print_eq` (`Rfc8259/ValueRoundTrip.lean`). -/
+def print (j : JsonValue) : Option String := print? defaultMaxDepth j
 
 /-- Serialize, falling back to `"null"` for a value nested deeper than
 `defaultMaxDepth` — `Rfc8259.printD`'s contract, for an emitter that wants a
 `String` and builds values of bounded depth (a token's claims, a metadata
 document). It *lies* about an over-deep value, which is why `print` is the
 honest one; an emitter that cannot bound its depth uses `print`.
-Stated by `printD_eq` (`Rfc8259/ValueRoundTrip.lean`).
-PENDING exposure (value computation, not interface): formality-webauthn's
-`Store.Core.strsColumn_print` and formality-auth-passkey's
-`FactorClaims.encode_print` unfold it, as does formality-aws's
-`policyJson_text`, and formality-oauth-as's `AccessTokenLegacy`
-(`accessHeader_text`, `answerSigningInput_legacy`) and formality-oidc-op's
-`IdClaims.payload_parse` simp with it; they
-should cite `print_eq_some_printD` / `printD_eq` (NOTES.md, "What is exposed,
-and why"). -/
-@[expose] def printD (j : JsonValue) : String := (print j).getD "null"
+Stated by `printD_eq` and, within the depth bound, `print_eq_some_printD`
+(`Rfc8259/ValueRoundTrip.lean`). -/
+def printD (j : JsonValue) : String := (print j).getD "null"
 
 /-! ## Members -/
 
 /-- An object's member names in document order, repeats included; `[]` for
-anything that is not an object.
-PENDING exposure (value computation, not interface): formality-webauthn's
-`ClientData.ofJson_names_distinct` relies on it definitionally; it should cite
-`duplicateName?_eq` and `names_obj`. -/
-@[expose] def names : JsonValue → List String
+anything that is not an object. Stated by `names_obj` and the other
+`names_*` equations below. -/
+def names : JsonValue → List String
   | .obj ms => ms.map (·.1)
   | _ => []
 
@@ -359,11 +341,9 @@ PENDING exposure (value computation, not interface): formality-webauthn's
 /-- **A member name the object repeats**, if any (the first, in document
 order); `none` exactly when its names are pairwise distinct. The detector is
 the package's one, `Parse.firstRepeated` (`Parse/Distinct.lean`), so its
-theorem `firstRepeated_eq_none_iff` is this function's.
-PENDING exposure (value computation, not interface): formality-webauthn's
-`ClientData.ofJson_names_distinct` relies on it definitionally; it should cite
-`duplicateName?_eq` and `names_obj`. -/
-@[expose] def duplicateName? (v : JsonValue) : Option String :=
+theorem `firstRepeated_eq_none_iff` is this function's. Stated by
+`duplicateName?_eq`. -/
+def duplicateName? (v : JsonValue) : Option String :=
   Parse.firstRepeated v.names
 
 /-- `duplicateName?` is the package's repeat detector on the names: its
@@ -374,19 +354,15 @@ theorem duplicateName?_eq (v : JsonValue) : v.duplicateName? = Parse.firstRepeat
 or a value that is not an object. On an object whose names are distinct
 (`duplicateName? = none`) it is also the last, so first-wins and last-wins
 readers agree; on one with repeats, which to read is the caller's decision,
-not this function's to hide.
-PENDING exposure (value computation, not interface): ndugueo-project's
-`Api/Compat.lean`, formality-mcp's `ClientListing.lean` and formality-oauth-as's
-`Wire.lean` unfold it; the
-`lookup_*` equations below state it. -/
-@[expose] def lookup (v : JsonValue) (key : String) : Option JsonValue :=
+not this function's to hide. Stated by the `lookup_*` equations below. -/
+def lookup (v : JsonValue) (key : String) : Option JsonValue :=
   match v with
   | .obj ms => (ms.find? (·.1 == key)).map (·.2)
   | _ => none
 
 /-! `names` and `lookup` are hidden procedures; these are their equations, one
-per constructor, for a client that computes with them (formality-jose's
-`lookup_eq_parse`). -/
+per constructor, for a client that computes with them (a JOSE header's
+member lookup, proved equal to a parse). -/
 
 @[simp] theorem lookup_obj (ms : List (String × JsonValue)) (key : String) :
     (JsonValue.obj ms).lookup key = (ms.find? (·.1 == key)).map (·.2) := (rfl)

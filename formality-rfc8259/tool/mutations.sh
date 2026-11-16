@@ -5,14 +5,14 @@
 #
 # Each entry is a plausible wrong implementation; each must BREAK the build of
 # the `Rfc8259` library (roots `Rfc8259` and `Rfc8259.All`), where the theorems
-# that rule it out are stated. Run under a memory cap (CLAUDE.md, "Cap build
-# memory"). The driver, its exit codes (0 / 1 survived / 2 stale) and `retire`
+# that rule it out are stated. Run under a memory cap: a mutant can send
+# elaboration into unbounded memory use. The driver, its exit codes (0 / 1 survived / 2 stale) and `retire`
 # are formality-core/tool/mutation-driver.sh's.
 #
-# Moved from formality-parse's table with the package (slice S1 of the parse
-# split, FP-q4qxw1zn, 2026-11-14): every entry about RFC 8259, unchanged but
-# for the paths, which are now relative to this package. Started there on
-# 2026-11-11 with the Lean-free JSON value (FP-3zqf1b9n).
+# Moved from formality-parse's table with the package (2026-11-14, when RFC
+# 8259 became its own package): every entry about RFC 8259, unchanged but for
+# the paths, which are now relative to this package. Started there on
+# 2026-11-11 with the Lean-free JSON value.
 MUT_LIBS=(Rfc8259)
 mutations() {
 # The printer: each of these writes a text that does not read back as the
@@ -39,11 +39,11 @@ mutate "V6 the parser builds an object's members in reverse" Rfc8259/Value.lean 
   '           Parser.pure (JsonValue.obj (first :: rest.toList)))' \
   '           Parser.pure (JsonValue.obj (first :: rest.toList).reverse))' breaks
 # The Spec must not be satisfiable by its own counter. Its killer is its own
-# `satisfies`, inside the edited declaration — so named (FP-xa4dy8v9).
+# `satisfies`, inside the edited declaration — so named.
 mutate "V7 printerSpec's implementation is the printer that does not escape strings" Rfc8259/ValueGrammar.lean \
   '  impl := print' \
   '  impl := printNoEscape' breaks:printerSpec
-# The proof hub (FP-nkahmgsx, branch agent-json-proof-hub, 2026-11-11): the
+# The proof hub (2026-11-11): the
 # grammar theory is stated over JsonValue's group. A mutant of one group's
 # combinators is stopped first by the simulation tying the groups together
 # (ListJson.lean — measured: a `:`/`=` mutant of Value.lean hits sim_rest),
@@ -62,16 +62,16 @@ mutate "P2 a five-digit exponent is read (the grammar's limit is four)" Rfc8259/
 mutate "L1 the Lean.Json group's name-separator is also read as \`=\`" Rfc8259/LeanJson.lean \
   '        ws *>> Parser.bytes1 ":".toUTF8 *>> ws *>>' \
   '        ws *>> Parser.orElse (Parser.bytes1 ":".toUTF8) (Parser.bytes1 "=".toUTF8) *>> ws *>>' breaks
-# FP-ed7jsfqn: the read-back of a printed number-free document (what makes
-# Jose's header read-back a theorem) must not be satisfiable by a reader that
-# collapses repeated names. Its killer is its own `satisfies`, in the edited
-# declaration — so named (FP-xa4dy8v9).
+# The read-back of a printed number-free document (what makes a JOSE header's
+# read-back a theorem) must not be satisfiable by a reader that collapses
+# repeated names. Its killer is its own `satisfies`, in the edited
+# declaration — so named.
 mutate "R1 readsBackSpec's implementation is the collapsing reader" Rfc8259/ListJsonGrammar.lean \
   '  impl := fun s => parse s
   satisfies := fun _ _ h hj' \
   '  impl := collapsingParse
   satisfies := fun _ _ h hj' breaks:readsBackSpec
-# The fast parser (FP-5b0sbx72, branch agent-json-parser-perf, 2026-11-11):
+# The fast parser (2026-11-11):
 # `JsonValue.Fast.parse` runs wherever `JsonValue.parse` is called, by the
 # `@[csimp]` theorem `parse_eq_fast`. Each mutant is a fast path that diverges
 # from the specification on one input class; the equality proof
@@ -106,7 +106,7 @@ mutate "F7 an object's members are read without the name-separator check (\`{\"a
 mutate "F8 a closed string's end offset is the quote, not past it" Rfc8259/ValueFast.lean \
   '      | some s => .ok s (i + 1)' \
   '      | some s => .ok s i' breaks
-# The fast printer (same branch): `emit` threads one accumulator; `print?_eq_fast`
+# The fast printer (the same change): `emit` threads one accumulator; `print?_eq_fast`
 # proves `emit d j acc = (print? d j).map (acc ++ ·)` and is `@[csimp]`.
 mutate "W1 the escape test forgets the quote (a \`\"\` pushed raw)" Rfc8259/ValueFast.lean \
   "@[inline, expose] def needsEscape (c : Char) : Bool := c == '\"' || c == '\\\\' || c.toNat < 0x20" \
@@ -120,7 +120,7 @@ mutate "W3 the printer ignores the depth budget (writes nothing when it runs out
 mutate "W4 an array is closed with a brace" Rfc8259/ValueFast.lean \
   "  | [], acc => some (acc.push ']')" \
   "  | [], acc => some (acc.push '}')" breaks
-# The depth bound (FP-rgaey7e4, branch agent-parse-depth-bound, 2026-11-11):
+# The depth bound (2026-11-11):
 # `parse_depth_le` (Rfc8259/Depth.lean) — a parsed value is at most as deep as
 # the budget — and `depthSpec` (Rfc8259/DepthSpec.lean), whose counter charges
 # no level for an array in a member's value. `depth` is Value.lean's.
@@ -136,8 +136,7 @@ mutate "D3 depth does not count an object's own level (the counter's slip goes u
 mutate "D4 depthSpec's implementation is the parser that does not charge for an array in a member" Rfc8259/DepthSpec.lean \
   '  impl := fun s d => parse s d' \
   '  impl := fun s d => Slip.parse s d' breaks
-# The linear pretty printer (FP-9dmt81t3, branch agent-ndugueo-pretty-linear,
-# 2026-11-12): `Fast.pretty` decides "does it fit?" by measuring only up to the
+# The linear pretty printer (2026-11-12): `Fast.pretty` decides "does it fit?" by measuring only up to the
 # remaining width (`fitV`), and writes into one accumulator. `fitV_eq`,
 # `fits_eq` and `emitPretty_eq` (Rfc8259/Pretty.lean) prove it is the
 # specification (`@[csimp] pretty_eq_fast`). Each mutant is a plausible slip in
@@ -163,7 +162,7 @@ mutate "Y6 a broken array closes on its last item's line" Rfc8259/Pretty.lean \
 mutate "Y7 a member's value is fitted as if its name took no columns" Rfc8259/Pretty.lean \
   '  | [(k, v)], acc => emitPretty ind (strWidth k + 2) v (emitString (acc ++ ind) k ++ ": ")' \
   '  | [(k, v)], acc => emitPretty ind 0 v (emitString (acc ++ ind) k ++ ": ")' breaks:emitPrettyMembers_eq
-# The read-back law (same branch): `parse_pretty` (Rfc8259/PrettyRoundTrip.lean)
+# The read-back law (the same change): `parse_pretty` (Rfc8259/PrettyRoundTrip.lean)
 # holds of any layout with whitespace only where RFC 8259 §2 allows it, so its
 # teeth are the Spec's counter; the bytes are pinned by the kernel-checked
 # examples (Rfc8259/PrettyGrammar.lean). Z2 changes the layout in both the
@@ -175,20 +174,20 @@ mutate "Z1 prettyReadsBackSpec's implementation is the printer that writes a mem
 mutate "Z2 the line is 120 columns, not 80 (every committed document's layout moves)" Rfc8259/Pretty.lean \
   'def prettyWidth : Nat := 80' \
   'def prettyWidth : Nat := 120' breaks:pretty_broken_example
-# --- 2026-11-12, FP-5rptb5z3: the umbrella re-exports no Lean.Json view.
+# --- 2026-11-12: the umbrella re-exports no Lean.Json view.
 mutate "U1 the JSON umbrella re-exports the Lean.Json view again" Rfc8259.lean \
   'public import Rfc8259.ValueFastEq
 ' \
   'public import Rfc8259.ValueFastEq
 public import Rfc8259.LeanJson
 ' breaks
-# --- S5 moved here with JSON (parse split, slice S1, FP-q4qxw1zn): RFC 8259's
+# --- S5 moved here with JSON from formality-parse's table: RFC 8259's
 # digit value; killed by `Number.lean`'s `digitVal_ofNat` and the JSON boundary
 # theorems, so it names no killer.
 mutate "S5 JSON's digit value is one off" Rfc8259/Lexical.lean \
   '@[inline, expose] def digitVal (b : UInt8) : Nat := (b - 0x30).toNat' \
   '@[inline, expose] def digitVal (b : UInt8) : Nat := (b - 0x31).toNat' breaks
-# Line safety (FP-pvvnqsjs, 2026-11-15): the printer writes no character
+# Line safety (2026-11-15): the printer writes no character
 # below U+0020, so a line-framed transport (MCP stdio, an event-stream line)
 # needs no re-check. N1 is the Spec's own counter, killed by its `satisfies`;
 # N2 is the slip in the printer itself. Measured 2026-11-15: the first to

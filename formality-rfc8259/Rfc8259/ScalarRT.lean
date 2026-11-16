@@ -38,8 +38,9 @@ import all Init.Data.Nat.ToString
 import all Init.Prelude
 import all Init.Data.Array.Basic
 public import Parse.RoundTrip
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Equiv
 import all Rfc8259.LeanJson
 import all Rfc8259.Lexical
@@ -50,8 +51,8 @@ public section
 /-!
 # The `Lean.Json` group's scalar round trips: literals and strings
 
-Split out of `RoundTrip.lean` and `StringRT.lean` on 2026-11-11
-(FP-3zqf1b9n), unchanged: every declaration here names the `Lean.Json`-valued
+Split out of `RoundTrip.lean` and `StringRT.lean` on 2026-11-11,
+unchanged: every declaration here names the `Lean.Json`-valued
 parser (`Rfc8259.literal`, `Rfc8259.parseValue`, `Rfc8259.parse`, `printD`),
 so it lives on the bridge side. What it was split from is now Lean-free —
 `RoundTrip` (the `Runs`/`RunsUpTo` calculus), `StringRT` (`jsonString` reads

@@ -12,8 +12,8 @@ Two jobs, both pinned with `#guard_msgs` so a Lean release that changes any of
 them fails this build rather than silently changing what the tree relies on.
 
 1. **What `private mk ::` does and does not stop** in Lean 4.33, written from
-   outside `Mints.Control` — the measurement first made on `agent-principal`
-   (`LeanProbe/PrivateCtor.lean`), repeated here beside the tool it motivates.
+   outside `Mints.Control` — a measurement first made in a standalone probe,
+   repeated here beside the tool it motivates.
 2. **That `#mints` and `crossModule` see the bypasses.** The listing below must
    show both planted forgeries as `CROSS-MODULE`; if it stops doing so, the
    detector has gone blind and this file stops building.
@@ -94,7 +94,7 @@ info: mints of Formality.Mints.Control.Minted (constructor private to Mints.Cont
 #guard_msgs in
 #mints Formality.Mints.Control.Minted
 
--- What `fl-audit` would report for the forging module: all three routes, each
+-- What `crossModule` reports for the forging module: all three routes, each
 -- with its kind, and nothing for the honest caller.
 /--
 info: forge  Formality.Mints.ControlForge.Wrapped.mk._flat_ctor applies Formality.Mints.Control.Minted.mk (private)
@@ -112,7 +112,7 @@ forge  Formality.Mints.ControlForge.viaExtends applies Formality.Mints.Control.M
 #eval show Lean.Elab.Command.CommandElabM _ from do
   return Formality.Mints.selfCheck (← Lean.getEnv)
 
-/-! ## 5. Inside a `module`, `#mints` and `#uses` refuse (FP-196)
+/-! ## 5. Inside a `module`, `#mints` and `#uses` refuse
 
 A `module` file is elaborated at the exported level, where `Token.issue` and
 `Token.reissue` — public, not `@[expose]`d — have no value. The listings would
@@ -122,8 +122,8 @@ The commands are run below by their own elaborators (`elabMints`,
 `elabUses`) in an environment Lean assembled at that level from the real
 `module` fixture `ModuleView.Fixture.Mint`. Each must refuse. Delete the
 `refuseInModule` line from either elaborator and its block here shows the
-silent under-report instead — that was done once, and is recorded in
-`studies/module-system/NOTES.md` §13.
+silent under-report instead — that was done once, by hand, when this was
+written.
 
 The private-level listing comes first, so the refusal is not passing because
 the fixture has nothing to find. -/
@@ -143,7 +143,7 @@ info: uses of Formality.ModuleView.Fixture.Token.issue (declarations whose value
 #uses Formality.ModuleView.Fixture.Token.issue
 
 /--
-error: #mints refuses to run inside a `module`. Here the environment is built at the exported level, so every imported theorem, and every imported `def` that is not `@[expose]`d, is an axiom with no value, and a mint or a call inside such a body is invisible to the walk; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #mints module-aware first and lift this refusal in the same change (FP-196).
+error: #mints refuses to run inside a `module`. Here the environment is built at the exported level, so every imported theorem, and every imported `def` that is not `@[expose]`d, is an axiom with no value, and a mint or a call inside such a body is invisible to the walk; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #mints module-aware first and lift this refusal in the same change.
 -/
 #guard_msgs in
 run_cmd do
@@ -152,7 +152,7 @@ run_cmd do
   Formality.ModuleView.withEnvironment env (elabMints stx)
 
 /--
-error: #uses refuses to run inside a `module`. Here the environment is built at the exported level, so every imported theorem, and every imported `def` that is not `@[expose]`d, is an axiom with no value, and a mint or a call inside such a body is invisible to the walk; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #uses module-aware first and lift this refusal in the same change (FP-196).
+error: #uses refuses to run inside a `module`. Here the environment is built at the exported level, so every imported theorem, and every imported `def` that is not `@[expose]`d, is an axiom with no value, and a mint or a call inside such a body is invisible to the walk; its answer would be an under-report that reads like a pass. Run it from a file without a `module` header (such a file imports everything, at the private level), or make #uses module-aware first and lift this refusal in the same change.
 -/
 #guard_msgs in
 run_cmd do

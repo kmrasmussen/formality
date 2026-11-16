@@ -5,7 +5,7 @@ module
 
 public import Rfc3986.Resolve
 public import Rfc3986.Percent
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Rfc3986.Resolve
 import all Rfc3986.Percent
 
@@ -59,7 +59,7 @@ open Grammar Abnf
 
 namespace Normalize
 
-/-! ## What this file exposes, and why (FP-3xbcfa5m)
+/-! ## What this file exposes, and why
 
 §6.2.2 is a set of rules on characters, each one a function here; nothing
 is computed twice, so there is no fast version to hide, only the procedure
@@ -68,21 +68,20 @@ it and rebuilding the dependents:
 
 * **The decision procedure for a literal.** `lower`, `lowIf`, `pctNorm`,
   `lowerString`, `normString`: `Authority.hostValue` normalizes a reg-name
-  through them, and `formality-oauth`'s `Oauth.RedirectUri.ofLiteral` (and its
-  `Examples`) classify a literal's host by kernel evaluation (see `Abnf`'s
-  recognizer).
+  through them, and a client classifies a literal's host by kernel evaluation
+  (a redirect URI admitted at compile time; see `Abnf`'s recognizer).
 * **Clients evaluate normalization in the kernel.** `Normalize.normPath`,
-  `hasDotSegment`, `hasEncodedUnreserved`, `pctCase`, `normalUpToCase`:
-  `ndugueo-project`'s `Ndugueo.PathNorm` decides its examples and its
-  `Ndugueo.dispatchPathSpec` / `Ndugueo.normalFormSpec` counters with them,
-  and unfolds `normalUpToCase` (`simp [normalUpToCase]`; `normalUpToCase_iff`
+  `hasDotSegment`, `hasEncodedUnreserved`, `pctCase`, `normalUpToCase`: a
+  web server that dispatches on the normalized path decides its examples, and
+  the counter-implementations its specifications refute, with them, and
+  unfolds `normalUpToCase` (`simp [normalUpToCase]`; `normalUpToCase_iff`
   would do). `normPort`, `Authority.normalize`, `Components.normalize`,
-  `Components.schemeNormal`: `formality-oauth`'s `Oauth.Rfc.Rfc9449.Specs`
-  compare the `"htu"` claim through them `by kernel_decide`
-  (`Oauth.DPoP.htuKey`). `Components.lowerSchemeHost`,
-  `AbsoluteUri.lowerSchemeHost`: `formality-oauth`'s `Oauth.Identifier`
-  reasons through them (`show … recompose a.components.lowerSchemeHost`) and
-  evaluates them (`resourceMatches_*`).
+  `Components.schemeNormal`: a DPoP proof's `"htu"` claim (RFC 9449 §4.3) is
+  compared with the request's URI through them `by kernel_decide`.
+  `Components.lowerSchemeHost`, `AbsoluteUri.lowerSchemeHost`: a client's
+  identifier type reasons through them
+  (`show … recompose a.components.lowerSchemeHost`) and evaluates them on
+  literals.
 * **Specifications**: `Normal`, `SameUpToHexCase` — a `Prop` whose body is
   its meaning.
 
@@ -477,9 +476,9 @@ theorem pctWF_of_optLang {a : Abnf} (ha : pctSafe a = true) {o : Option String} 
 /-! ## Normalizing a URI
 
 `lowerString`, `normString` (the literal decision procedure) and
-`Normalize.normPath` (evaluated by `ndugueo-project`'s `Ndugueo.PathNorm` and
-`formality-oauth`'s `Oauth.Rfc.Rfc9449.Specs`) are exposed: the file's
-exposure note, at `namespace Normalize`. -/
+`Normalize.normPath` (evaluated by a path-dispatching server and by DPoP's
+`"htu"` comparison) are exposed: the file's exposure note, at
+`namespace Normalize`. -/
 
 /-- §6.2.2.1 for the scheme: lower case. -/
 @[expose] def lowerString (s : String) : String := String.ofList (s.toList.map lower)
@@ -509,7 +508,7 @@ theorem normPath_idem {p : List Char} (h : pctWF p = true) : normPath (normPath 
 A triplet never spans a `/` (`/` is not a hex digit), a decoded unreserved
 character is never `/`, and a triplet that encodes `/` (`%2F`, reserved)
 stays a triplet. So §6.2.2.1–2 neither creates nor removes a separator
-(`pctNorm_count_slash`, moved here from Ndugueo's `Ndugueo.PathNorm`), and it
+(`pctNorm_count_slash`), and it
 normalises each segment on its own (`pctNorm_splitOn`). -/
 
 theorem isUnreserved_ne_slash {c : Char} (h : isUnreserved c = true) : c ≠ '/' := by
@@ -668,9 +667,8 @@ theorem splitOn_eq_map_pctNorm_iff {p q : List Char} :
 /-! ## Dot-segments, written plainly or percent-encoded
 
 `hasDotSegment` here and, in the next section, `hasEncodedUnreserved`,
-`pctCase`, `normalUpToCase` are exposed because `ndugueo-project`'s
-`Ndugueo.PathNorm` evaluates them `by kernel_decide` (the file's exposure
-note). -/
+`pctCase`, `normalUpToCase` are exposed because a path-dispatching server
+evaluates them `by kernel_decide` (the file's exposure note). -/
 
 /-- **The path holds a dot-segment**: a segment that is `.` or `..`, written
 plainly or percent-encoded in either case (`%2E`, `%2e`, `.%2E`, …). `.` is
@@ -1087,9 +1085,8 @@ open Normalize
 delimiter that separates host from port if the port component is empty."*
 
 `@[expose]`d with `Authority.normalize`, `Components.normalize` and
-`Components.schemeNormal`: evaluated by `formality-oauth`'s
-`Oauth.Rfc.Rfc9449.Specs` (the file's exposure note, at
-`namespace Normalize`). -/
+`Components.schemeNormal`: evaluated in DPoP's `"htu"` comparison (the
+file's exposure note, at `namespace Normalize`). -/
 @[expose] def normPort : Option String → Option String
   | some p => if p.toList.isEmpty then none else some p
   | none => none
@@ -1296,8 +1293,8 @@ under which two hosts are §6.2.2.1-equivalent — not §6.2.2.1's normal form,
 which writes those digits upper case (`Authority.normalize` does). Used where
 a URI is compared with its scheme and host case-insensitively and everything
 else exactly: MCP's resource identifiers ("implementations SHOULD accept
-uppercase scheme and host components"), formality-oauth's
-`Oauth.HttpsIdentifier.canonical`. -/
+uppercase scheme and host components"), and an OAuth issuer or resource
+identifier's canonical form. -/
 
 namespace Normalize
 
@@ -1386,8 +1383,8 @@ end Normalize
 
 open Normalize in
 /-- §6.2.2.1 on the scheme and the host: both lower-cased, everything else as
-written. `@[expose]`d with `AbsoluteUri.lowerSchemeHost`: `formality-oauth`'s
-`Oauth.Identifier` reasons through and evaluates it (the file's exposure
+written. `@[expose]`d with `AbsoluteUri.lowerSchemeHost`: a client's
+identifier type reasons through and evaluates it (the file's exposure
 note). -/
 @[expose] def Components.lowerSchemeHost (r : Components) : Components :=
   { r with scheme := r.scheme.map lowerString

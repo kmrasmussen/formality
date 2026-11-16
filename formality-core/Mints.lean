@@ -9,9 +9,8 @@ meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
 -- The commands run only while a file elaborates, so their analysis is a `meta`
 -- import and this module's initializer does not call `lean_initialize()`.
--- Until FP-vqdaxvrk it was also imported at run time, for fl-audit, which
--- calls `crossModule` from its own executable: every file pinning `#mints`
--- (mock-op's `Mock`, gittest's `ZlibTest`, passkeytest, policyaudit) then
+-- It was once also imported at run time, for an audit executable that calls
+-- `crossModule`: every executable reaching a file that pins `#mints` then
 -- linked libLean. A run-time caller imports `Mints.Analysis` itself.
 #lean_free_at_runtime
 
@@ -19,7 +18,7 @@ public section
 
 /-! The `#uses` and `#mints` commands. Their analysis is `Mints.Analysis`,
 imported `meta` (the commands run it while a file elaborates). Code that runs
-the analysis in an executable — fl-audit's `crossModule` and `selfCheck` —
+the analysis in an executable — `crossModule` and `selfCheck` —
 imports `Mints.Analysis` directly, which is where its libLean belongs. -/
 open Lean
 
@@ -28,12 +27,12 @@ namespace Formality.Mints
 /--
 `#uses f` — every declaration in the current environment whose value applies
 the constant `f`, with its module. The same walk as `#mints`, for the other
-half of a capability's story: a public mint such as `Git.Writable.unsafeMk`
-that is safe only while it has the callers its docstring names. Pinned under
+half of a capability's story: a public mint such as a write capability's
+`unsafeMk`, safe only while it has the callers its docstring names. Pinned under
 `#guard_msgs`, "it has one caller" becomes a build-checked fact rather than a
 sentence that is true on the day it was written.
 
-**Refuses inside a `module`** (FP-196), for the reason `hiddenInModule` gives.
+**Refuses inside a `module`**, for the reason `hiddenInModule` gives.
 -/
 syntax (name := usesCmd) "#uses " ident : command
 
@@ -55,7 +54,7 @@ mint — a forgery by `constructor`, a structure extending `T`, or an honest
 new smart constructor nobody reviewed — then changes the output and stops the
 build, and the diff names it.
 
-**Refuses inside a `module`** (FP-196): there, the bodies it walks are not in
+**Refuses inside a `module`**: there, the bodies it walks are not in
 the environment, and the listing would come out short — `(none)` for a type
 whose every mint is in an unexposed `def` — which a `#guard_msgs` pin would
 record as the truth. The refusal stays until the walk can read the private

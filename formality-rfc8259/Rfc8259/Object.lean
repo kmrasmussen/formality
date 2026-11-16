@@ -41,8 +41,9 @@ import Rfc8259.NumberRT
 import Rfc8259.StringRT
 import Rfc8259.RoundTrip
 import Parse.Laws
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Array
 import all Rfc8259.ContainerRT
 import all Rfc8259.Equiv
@@ -1307,9 +1308,11 @@ carries its own well-formedness), not something this package can do.
 
 /-! ## Axioms
 
-The axiom audit is the gate's `fl-audit`, which computes each declaration's
-axioms from the bodies. The `#print axioms` lines that stood here went when this
-file became a `module` (FP-195): inside a module they read Lean's exported axiom
-summary, the cache FP-187 shows can under-report. -/
+The axiom audit is done by a tool outside this package that computes each
+declaration's axioms from the bodies. The `#print axioms` lines that stood here
+went when this file became a `module`: inside a module they read Lean's
+exported axiom summary, a cache that can under-report (Lean 4.33's
+`exportedAxiomsExt` is inexact on cyclic dependencies, so an imported
+theorem's `#print axioms` can say it uses none). -/
 
 end Rfc8259

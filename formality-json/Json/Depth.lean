@@ -9,7 +9,7 @@ public import Json.Text
 public import Rfc8259.Bounded
 public import Rfc8259.Depth
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Codec
 import all Json.Object
 import all Json.Instances
@@ -60,7 +60,7 @@ The two "none" rows are not omissions. A `JsonValue` field can hold anything,
 so its depth is a property of the value: hold a `JsonValue.Bounded k`
 instead (from `Bounded.parse`, whose bound is the parser's, or from
 `Bounded.check?`, the named run-time check). A recursive type's depth is
-unbounded by construction — a `Tree` can be as deep as memory allows — and
+unbounded by construction — a value of a tree type can be as deep as memory allows — and
 `deriving EncodeDepth` refuses it, naming `Bounded.check?` as the honest path.
 
 ## Member level
@@ -167,8 +167,8 @@ bound. -/
 theorem le_max_of_le_right {a b c : Nat} (h : a ≤ c) : a ≤ max b c := by omega
 
 /-- A constructor field's bound, from a function whose FIRST binder is the
-field: the handler writes `argDepthOf (fun a => fun b => C a b)` for field
-`a` of `C`, so the binder's type is inferred from the constructor and never
+field: the handler writes `argDepthOf (fun a => fun b => C a b)` for the
+first field of `C a b`, so the binder's type is inferred from the constructor and never
 written. `@[expose]`d, as `depthOf` is: its body is an instance's index. -/
 @[expose, reducible] def argDepthOf {α : Type u} {β : Sort v} (_ : α → β) [EncodeField α]
     {d : Nat} [EncodeFieldDepth α d] : Nat := d

@@ -38,8 +38,9 @@ import all Init.Data.Int.Repr
 import all Init.Prelude
 import all Init.Data.Array.Basic
 import all Init.Data.Nat.ToString
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.LeanJson
 import all Rfc8259.Lexical
 
@@ -199,10 +200,12 @@ theorem print_of_print?_le {d : Nat} (h : d ≤ defaultMaxDepth) (j : Json) {out
 
 /-! ### Axioms
 
-The axiom audit is the gate's `fl-audit`, which computes each declaration's
-axioms from the bodies. The `#print axioms` lines that stood here went when this
-file became a `module` (FP-195): inside a module they read Lean's exported axiom
-summary, the cache FP-187 shows can under-report. -/
+The axiom audit is done by a tool outside this package that computes each
+declaration's axioms from the bodies. The `#print axioms` lines that stood here
+went when this file became a `module`: inside a module they read Lean's
+exported axiom summary, a cache that can under-report (Lean 4.33's
+`exportedAxiomsExt` is inexact on cyclic dependencies, so an imported
+theorem's `#print axioms` can say it uses none). -/
 
 /-! ### The printer, kernel-checked
 
@@ -233,8 +236,9 @@ theorem printNumber_int : printNumber ⟨123, 0⟩ = "123" := by rfl
 theorem printNumber_neg : printNumber ⟨-5, 0⟩ = "-5" := by rfl
 theorem printNumber_frac : printNumber ⟨15, 1⟩ = "1.5" := by rfl
 
-/-- Exact base-10, with no `Float` in the path: `Float.toString 1e-300` returns
-`"0.000000"` on this machine, and nothing here can reach that. -/
+/-- Exact base-10, with no `Float` in the path: Lean's `Float.toString` prints
+six digits after the point (`1e-300` is `"0.000000"`, Lean 4.35), and nothing
+here can reach that. -/
 theorem printNumber_small : printNumber ⟨1, 3⟩ = "0.001" := by rfl
 
 /-- Recursion through a container, also kernel-checked. -/

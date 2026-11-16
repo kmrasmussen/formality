@@ -113,11 +113,8 @@ end Width
 
 /-- `be k n`: the `k` low-order bytes of `n`, most significant first ("network
 byte order", §3).
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def be : Nat → Nat → List UInt8
+A procedure, reached through its theorems. -/
+def be : Nat → Nat → List UInt8
   | 0, _ => []
   | k + 1, n => UInt8.ofNat (n / 256 ^ k % 256) :: be k n
 
@@ -180,11 +177,8 @@ theorem be_beNat (l : List UInt8) : be l.length (beNat l) = l := by
     simp
 
 /-- A head (§3): the initial byte, then the argument's bytes.
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def head (mt : Nat) (w : Width) (n : Nat) : List UInt8 :=
+A procedure, reached through its theorems. -/
+def head (mt : Nat) (w : Width) (n : Nat) : List UInt8 :=
   UInt8.ofNat (mt * 32 + w.ai n) :: be w.bytes n
 
 /-- §3's layout of a head, stated: the initial byte (`32·mt + ai`), then the
@@ -264,11 +258,8 @@ def readArg (mt : Nat) (w : Width) (bs : List UInt8) : Except Error (Head × Lis
   | .error e => .error e
 
 /-- Read one head (§3).
-`@[expose]`d: PENDING formality-effects — transportSpec's rejects, in its
-Effects/Declared.lean evaluates the codec on closed bytes, and reaches this
-body. Its one-proof diff (to its own round-trip theorem) is in NOTES.md,
-"What is exposed, and why"; then this goes. -/
-@[expose] def readHead : List UInt8 → Except Error (Head × List UInt8)
+A procedure, reached through its theorems. -/
+def readHead : List UInt8 → Except Error (Head × List UInt8)
   | [] => .error .eof
   | b :: r =>
     let mt := b.toNat / 32

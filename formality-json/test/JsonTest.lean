@@ -7,7 +7,7 @@ import Json
 import Spec
 import Check
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
--- `import all`: this package's own proofs see its own bodies; no other package does (FP-cgdv0as7).
+-- `import all`: this package's own proofs see its own bodies; no other package does.
 import all Json.Error
 import all Json.Codec
 import all Json.Object
@@ -20,12 +20,11 @@ import all Json.Depth
 -- The suite is the slim witness: derived codecs, the parser and the printer at
 -- run time, and no `Lean*` module in this module's run-time closure. Its
 -- emitted C calls `lean_initialize_runtime_module()`, never
--- `lean_initialize()`; formality-lake's row declares `jsontest` slim, so the
--- gate's SlimCheck walks its import graph and refuses a regression.
+-- `lean_initialize()`.
 #lean_free_at_runtime
 
 /-!
-# `jsontest` — derived codecs, compiled; the refusals; and one `Formality.Spec`
+# `lake exe jsontest` — derived codecs, compiled; the refusals; and one `Formality.Spec`
 
 The round trips are theorems (`deriving LawfulCodec` below proves one per
 type; `Json.decodeText_encodeText` lifts it to text). This suite adds what a
@@ -37,7 +36,7 @@ teeth:
   (RFC 7493 §2.3), over decoders of a two-field `Grant`. **Counter: the
   last-wins decoder** — what `JSON.parse` does, and the plausible "be liberal"
   implementation. On `{"role":"user","user":"u","role":"admin"}` it returns
-  role `admin`, while a first-wins reader of the same bytes sees `user`: the
+  role `"admin"`, while a first-wins reader of the same bytes sees `"user"`: the
   parser differential the strengthening exists to refuse. The derived decoder
   refuses the document.
 -/
@@ -95,7 +94,7 @@ structure Grant where
 
 /-- A parametric structure with a field of the parameter under `Option`: its
 round trip needs `[NeverNull α]`, which `deriving LawfulCodec` adds
-(`Json.Derive.lawfulBinders`; FP-vbepsh2c — it failed to synthesize before). -/
+(`Json.Derive.lawfulBinders`; it failed to synthesize before). -/
 structure Labelled (α : Type) where
   item : α
   label : Option α
@@ -119,7 +118,7 @@ inductive Delta where
   | chunk (contentText : String) (indexNo : Nat)
   deriving Encode, Decode, LawfulCodec
 
-/-! ## Recursive, nested and mutual types (FP-nsaj7aj9)
+/-! ## Recursive, nested and mutual types
 
 Derived by well-founded recursion (`Json.Recursive`): no `partial def`, and
 `deriving LawfulCodec` proves each round trip. One of every shape the handler
@@ -167,7 +166,7 @@ private inductive Forest where
 /-! ## The wire form, kernel-checked
 
 The round trip cannot see the wire form — any injective encoding round-trips —
-so the shapes FP-vbepsh2c relies on (the text Lean's `ToJson` wrote, so a
+so the shapes a migration from `Lean.ToJson` relies on (the text it wrote, so a
 recorded artefact reads back unchanged) are pinned here by `rfl`. -/
 
 theorem point_wire : encode (⟨1, 2, none⟩ : Point) =
@@ -236,9 +235,12 @@ def uniqueNamesSpec : Formality.Spec GrantDecoder where
     cases hv
     exact absurd hn (by decide)
 
-/-- The derived decoder refuses the escalation document, naming the repeat. -/
+/-- The derived decoder refuses the escalation document, naming the repeat.
+Through `decodeObject_duplicate` and the repeat detector's equations, not by
+evaluation: `Parse.firstRepeated` is formality-parse's procedure, hidden. -/
 theorem decode_escalation :
-    decode (α := Grant) escalation = .error (.here (.duplicate "role")) := (rfl)
+    decode (α := Grant) escalation = .error (.here (.duplicate "role")) :=
+  decodeObject_duplicate _ (by simp [names, Parse.firstRepeated_cons])
 
 /-! ## What the handler refuses, pinned -/
 
@@ -252,7 +254,7 @@ inductive Paired where
 /--
 error: deriving Json.Encode: field `p` of `JsonTest.Refused.Paired.node` contains a type of its own `mutual` block other than as that type (at its own parameters) under `List`, `Array` and `Option`:
   Nat × Paired
-A total codec is derived only through those (formality-json NOTES.md). Write the instances by hand.
+A total codec is derived only through those (formality-json's README, "The honest wall"). Write the instances by hand.
 -/
 #guard_msgs in
 deriving instance Encode for Paired
@@ -512,10 +514,10 @@ def refusals : CheckM Unit := do
   check "…and the same text at depth 255 reads"
     ((decodeText (spineText 255) : Except ReadError Tree) matches .ok _)
   -- The two counts, reconciled: a spine of tree depth `n` is a JSON text of
-  -- depth `2·n + 1` in formality-parse's convention (`JsonValue.depth`, a
+  -- depth `2·n + 1` in formality-rfc8259's convention (`JsonValue.depth`, a
   -- scalar is 1), so 255 is 511 ≤ `defaultMaxDepth` and 256 is 513 > it. The
-  -- exact boundary (512, even) is pinned in formality-parse's own suite.
-  checkEq "a spine of tree depth 255 is JSON depth 511 (formality-parse's count)"
+  -- exact boundary (512, even) is pinned in formality-rfc8259's own suite.
+  checkEq "a spine of tree depth 255 is JSON depth 511 (formality-rfc8259's count)"
     ((Rfc8259.JsonValue.parse (spineText 255)).toOption.map Rfc8259.JsonValue.depth)
     (some 511)
   check "not a JSON text" ((decodeText "{\"x\":1,}" : Except ReadError Point) matches .error (.parse _))
@@ -528,7 +530,7 @@ def pointerEscaping : CheckM Unit := do
     (DecodeError.pointer { path := [.member "a/b", .member "m~n", .index 3], reason := .missing })
     "/a~1b/m~0n/3"
 
-/-! ## Depth bounds in the type (FP-pvvnqsjs, FP-thvcgcsj)
+/-! ## Depth bounds in the type
 
 `deriving Json.EncodeDepth` computes each type's nesting bound; the examples
 pin the bound **tight** (a looser one would still be a true `EncodeDepth`, so

@@ -5,8 +5,9 @@ module
 
 public import Rfc8259.Lexical
 public import Lean.Data.Json
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.Lexical
 
 public section
@@ -17,7 +18,7 @@ public section
 The parser every unmigrated caller runs (`Rfc8259.parse : String → … →
 Except Parse.Error Lean.Json`) and the printer they print with (`print?`,
 `print`, `printD`), under the names they have always had. Split out of
-`LeanBridge.lean` on 2026-11-11 (FP-nkahmgsx) so that the `Lean.Json` round-trip
+`LeanBridge.lean` on 2026-11-11 so that the `Lean.Json` round-trip
 theory (`Equiv`, `ScalarRT`, `Integer`, `NumberRT`, `Array`, `Object`,
 `Generator`) imports **only the tokens** (`Lexical`) and this group — not
 `JsonValue`. A change to `Value.lean` therefore no longer rebuilds that theory.
@@ -29,7 +30,7 @@ from `JsonValue`'s through them (`LeanGrammar.lean`).
 
 `Lean.Json` is not meant for use outside Lean (Sebastian Ullrich, on the
 upstream issue), and a module importing it at run time makes an executable call
-`lean_initialize()` at start-up (`studies/json-without-lean`). It is
+`lean_initialize()` at start-up and link libLean. It is
 transitional: nothing in `Lexical`, `Value`, `ListJson` or the grammar theory
 imports it.
 -/
@@ -225,8 +226,7 @@ Exceeding the budget yields `none`. That is not a cosmetic failure mode — it i
 what keeps the round-trip law honest, since a value too deep to print is a value
 the parser would also have refused to build.
 Hidden: stated by the equations below (`print?_null`, …, `print?_obj`,
-`print_eq`, `printD_eq`); clients cite those (NOTES.md, "What is exposed,
-and why"). -/
+`print_eq`, `printD_eq`); clients cite those. -/
 def print? : Nat → Json → Option String
   | 0, _ => none
   | _ + 1, .null => some "null"
@@ -246,16 +246,14 @@ def print? : Nat → Json → Option String
 /-- Serialize at the default depth. `none` only for values nested deeper than
 `defaultMaxDepth`, which `parse` cannot produce.
 Hidden: stated by the equations below (`print?_null`, …, `print?_obj`,
-`print_eq`, `printD_eq`); clients cite those (NOTES.md, "What is exposed,
-and why"). -/
+`print_eq`, `printD_eq`); clients cite those. -/
 def print (j : Json) : Option String := print? defaultMaxDepth j
 
 /-- Serialize, falling back to `"null"` on depth exhaustion. For call sites that
 want a `String` and have already bounded their input — note that it *lies* about
 over-deep values, which is why `print?` is the honest one.
 Hidden: stated by the equations below (`print?_null`, …, `print?_obj`,
-`print_eq`, `printD_eq`); clients cite those (NOTES.md, "What is exposed,
-and why"). -/
+`print_eq`, `printD_eq`); clients cite those. -/
 def printD (j : Json) : String := (print j).getD "null"
 
 /-! ### The printer's equations

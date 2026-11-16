@@ -54,7 +54,7 @@ the round trip `parse (render v) = .ok v`. Soundness gives "the value returned
 is *a* denotation of the text"; those laws need "*the*" — either value-level
 completeness (`Complete.lean`'s `acc_container` and `value_nf` carrying the
 element values instead of `True`), or functionality of `Den` (the grammar's
-unambiguity). NOTES.md, "The member-list view", has the estimate.
+unambiguity).
 
 The value of a number is `Rfc8259.number`'s reading of its token, whose
 own theorems (`Number.lean`) say what it computes; `Den` relates the token to
@@ -499,7 +499,7 @@ theorem den_spelled : ∀ (d : Nat) (t : Text) (v : ListJson), Den d t v → Spe
     · exact .str s
 
 /-- **A number's spelling is a grammatical number text, at every depth** —
-the third "stated, not proved" item of NOTES.md's member-list view, now a
+once stated but not proved, now a
 corollary of `parse_denotes`: whenever `ListJson.parse` succeeds, every
 `.num _ sp` in the value, however deeply nested, has `sp` a `number` token of
 RFC 8259 §6 under the §9 exponent limit (and the token it was read from:

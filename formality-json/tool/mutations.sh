@@ -6,11 +6,11 @@
 # Each entry is a plausible wrong implementation; each must BREAK the build of
 # the `Json` library (roots `Json`, `Json.All`) or of `jsontest`, whose module
 # holds the derived types, their kernel-checked wire forms, the handler's
-# pinned refusals and `uniqueNamesSpec`. Run under a memory cap (CLAUDE.md,
-# "Cap build memory"). The driver, its exit codes (0 / 1 survived / 2 stale)
+# pinned refusals and `uniqueNamesSpec`. Run under a memory cap (a
+# Lean build here can take many gigabytes). The driver, its exit codes (0 / 1 survived / 2 stale)
 # and `retire` are formality-core/tool/mutation-driver.sh's.
 #
-# Started 2026-11-11 with the package (FP-bfnd30ya). Several entries are
+# Started 2026-11-11 with the package. Several entries are
 # mistakes the ROUND TRIP CANNOT SEE — a decoder that also accepts `-1` as a
 # `Nat` still round-trips — so each of those is pinned by a refusal theorem
 # written for it (Json/Instances.lean, Json/Codec.lean, Json/Object.lean); the
@@ -33,7 +33,7 @@ mutate "J4 Decode JsonValue forwards a value with a repeated name" Json/Instance
   '    | some _ => .ok v
     | none => .ok v' breaks
 # The killer is the Spec's own `satisfies`, inside the declaration the edit is
-# in — named, so the driver counts it (FP-xa4dy8v9: an unnamed error in the
+# in — named, so the driver counts it (an unnamed error in the
 # mutated declaration is read as the mutant failing to elaborate).
 mutate "J5 uniqueNamesSpec's implementation is the last-wins reader" test/JsonTest.lean \
   '  impl := decode' \
@@ -47,7 +47,7 @@ mutate "J6 a none field is written as \"k\": null" Json/Object.lean \
 mutate "J7 a field is read from the last member of its name" Json/Object.lean \
   '  fun ms => (decodeField (member? ms k)).mapError (DecodeError.within (.member k))' \
   '  fun ms => (decodeField (member? ms.reverse k)).mapError (DecodeError.within (.member k))' breaks
-mutate "J8 an Option member refuses an explicit null (Ndugueo's decoders accepted it)" Json/Codec.lean \
+mutate "J8 an Option member refuses an explicit null (the tolerance dropped)" Json/Codec.lean \
   '  ⟨fun | none => .ok none | some v => decode (α := Option α) v⟩' \
   '  ⟨fun | none => .ok none | some .null => .error (.here .missing) | some v => decode (α := Option α) v⟩' breaks
 # Integers: what the round trip cannot see.
@@ -72,7 +72,7 @@ mutate "J14 the handler's Lean import made run-time (libLean in every executable
   'public meta import Lean.Elab.Deriving.Basic' \
   'public import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Basic' breaks
-# Recursive types (FP-nsaj7aj9, Json/Recursive.lean). The bounded combinators
+# Recursive types (Json/Recursive.lean). The bounded combinators
 # must refuse exactly as the flat ones do; the round trip cannot see a refusal's
 # location or a member written as null that reads back as none, so each of
 # these is pinned by a coherence theorem (bounded = unbounded).
@@ -104,12 +104,12 @@ mutate "J22 a payload refusal of a recursive constructor is not located under it
 mutate "J23 the handler reads a recursive Option member as required" Json/Derive.lean \
   '  | .option s => do `(Json.Rec.Below.option $(← decTerm recs s))' \
   '  | .option s => do `(Json.Rec.Below.required (Json.Rec.Below.optionValue $(← decTerm recs s)))' breaks
-# RFC 6901 (FP-c86c59zs): a refusal's location is printed by formality-parse's
+# RFC 6901: a refusal's location is printed by formality-rfc6901's
 # `Rfc6901.Pointer.print`; a printer of its own is what this replaced.
 mutate "J24 DecodeError.pointer is a hand-rolled printer that does not escape (a name with / reads as two steps)" Json/Error.lean \
   'def pointer (e : DecodeError) : String := (Step.pointer e.path).print' \
   'def pointer (e : DecodeError) : String := String.join (e.path.map fun s => "/" ++ s.token)' breaks:pointer_parse
-# Depth bounds in the type (FP-pvvnqsjs, 2026-11-15). A bound that is too
+# Depth bounds in the type (2026-11-15). A bound that is too
 # SMALL cannot be written (the instance owes a proof: unrepresentable, D2); one
 # that is too LARGE is still true, so only the suite's tightness examples
 # (`Json.depthOf (List (Option (Nat × String))) = 3` …) see it (D1). D3: the handler's stated bound and

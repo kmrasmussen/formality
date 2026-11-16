@@ -5,15 +5,15 @@
 #
 # Each entry is a plausible wrong implementation; each must BREAK the build of
 # the `Rfc6901` library (roots `Rfc6901` and `Rfc6901.All`), where the theorems
-# that rule it out are stated. Run under a memory cap (CLAUDE.md, "Cap build
-# memory"). The driver, its exit codes (0 / 1 survived / 2 stale) and `retire`
+# that rule it out are stated. Run under a memory cap: a mutant can send
+# elaboration into unbounded memory use. The driver, its exit codes (0 / 1 survived / 2 stale) and `retire`
 # are formality-core/tool/mutation-driver.sh's.
 #
-# Moved from formality-parse's table with the package (slice S1 of the parse
-# split, FP-q4qxw1zn, 2026-11-14), unchanged but for the paths.
+# Moved from formality-parse's table with the package (2026-11-14, when RFC
+# 6901 became its own package), unchanged but for the paths.
 MUT_LIBS=(Rfc6901)
 mutations() {
-# RFC 6901 JSON Pointer (FP-c86c59zs, branch agent-rfc6901): Rfc6901.lean
+# RFC 6901 JSON Pointer: Rfc6901.lean
 # and its kernel-checked tables, Rfc6901/Vectors.lean (a root of
 # `Rfc6901.All`, so built here).
 mutate "P6901-1 the token printer forgets to escape / (the json-schema emitter's bug)" Rfc6901.lean \

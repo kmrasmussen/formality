@@ -7,7 +7,7 @@ import ImportGuard
 /-!
 # `JsonSchema2020.All`: the audit root
 
-Plain (FP-196: the import audits refuse inside a `module`). The census
+Plain, not a `module`: the import audits refuse to run inside one. The census
 (`fl-audit`) is rooted here; the trust root is `JsonSchema2020`.
 
 **What the package needs at run time, pinned.** Every run-time module carries

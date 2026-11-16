@@ -3,12 +3,11 @@
 
 module
 
--- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk
--- (FP-vqdaxvrk), not by `#lean_free_at_runtime` here. That guard's
--- `meta import LeanFree` would put `Lean` in the closure of every legacy
--- (non-`module`) importer, which holds its imports at every phase, so
--- that importer's initializer would call `lean_initialize()`
--- (formality-core/NOTES.md, "A legacy root is never slim").
+-- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk,
+-- not by `#lean_free_at_runtime` here. That guard's `meta import LeanFree`
+-- would put `Lean` in the closure of every legacy (non-`module`) importer,
+-- which holds its imports at every phase, so that importer's initializer
+-- would call `lean_initialize()`: a legacy root is never slim.
 
 /-!
 # `Yields` — what an `IO` action's successes satisfy
@@ -33,16 +32,16 @@ with. It cannot see into an action it is not told how was built (an FFI call,
 a `Task`, a `for` loop's desugaring): of such an action it states nothing but
 what `map`/`bind` give from outside. And a `P` that ordinary reasoning can
 introduce — `fun _ => True` — makes a `Yields` say nothing. It earns its keep
-when `P` can only be introduced by something that took evidence: formality-tls's
-`Tls.PeerAuthenticated`, opaque, introduced only by the stated axiom about
-OpenSSL for a connection only a verifying handshake mints. Then
+when `P` can only be introduced by something that took evidence. The case it
+was written for is a TLS binding: an opaque `PeerAuthenticated` predicate on
+connections, introduced only by a stated axiom about the TLS library for a
+connection that only a verifying handshake mints. Then
 `Yields (PeerAuthenticated · n) act` says the action's connections came from such
-a handshake, and its `#print axioms` says it rests on that assumption.
+a handshake, and its `#print axioms` says it rests on that assumption; `bindOk`
+and `mapOk` carry it on to, say, a response read over such a connection.
 
-Moved here from formality-tls (`Tls.Yields`, 2026-11-11) when its second use
-— a response read over such a connection (`Http.exchange_authenticated`)
-— needed `bindOk` and `mapOk`. A module of the `Spec` library (its globs
-include `Spec.+`), so this package's own build produces and checks it. -/
+A module of the `Spec` library (its globs include `Spec.+`), so this package's
+own build produces and checks it. -/
 
 public section
 

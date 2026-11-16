@@ -4,9 +4,9 @@
 module
 
 public import Rfc8949.Valid
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Rfc8949.Head
 import all Rfc8949.Float
 import all Rfc8949.Deterministic
@@ -45,8 +45,8 @@ and differ for 4–6. The disagreements are stated here as kernel-checked
 facts (`ctap2_vs_lengthFirst`, `ctap2_vs_bytewise_arrays`,
 `ctap2_vs_bytewise_tags`, `ctap2_keeps_float_width`, `det_tag_not_ctap2`,
 `det_deep_not_ctap2`). The agreement for major types 0–3 and 7 is proved
-in `Rfc8949.Ctap2Order` (`ctap2Lt_eq_lexLt`, added by the COSE rung,
-FP-8g151tme), and `Rfc8949.Ctap2Encode` uses it to show the deterministic
+in `Rfc8949.Ctap2Order` (`ctap2Lt_eq_lexLt`, added for formality-cose, whose
+COSE_Key labels are such keys), and `Rfc8949.Ctap2Encode` uses it to show the deterministic
 encoder is a CTAP2 encoder on tag-free items with scalar keys
 (`Ctap2.decode_encodeDet`).
 -/
@@ -143,8 +143,9 @@ public key runs to wherever its encoding ends, and the extensions map (if
 any) follows it. Reading one is reading a data item and keeping what follows
 — RFC 8949's decoder does exactly that internally (`item`), and `decode`
 refuses the remainder (`trailing`). `decodePrefix` keeps it, under the same
-CTAP2 rules as `decode`. Added for formality-webauthn (FP-v602ngb5), here
-rather than there because it is a fact about CBOR. -/
+CTAP2 rules as `decode`. Added for a WebAuthn relying party (in authenticator data the credential
+public key is a CBOR item with more bytes after it), here rather than there because it is a fact
+about CBOR. -/
 
 /-- A CTAP2-canonical, valid data item at the front of `bs`, and the bytes
 after it. -/

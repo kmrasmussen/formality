@@ -8,7 +8,7 @@ import ModuleView.Fixture.Dep
 /-!
 # Module fixture: a capability whose mints are all inside hidden bodies
 
-Part of the module-system negative controls (FP-196). `Token`'s constructor is
+Part of the module-system negative controls (`ModuleView`). `Token`'s constructor is
 applied in `Token.issue`, a public `def` that is not `@[expose]`d, and
 `Token.reissue` calls `issue`. In an environment built at the exported level,
 both arrive as axioms with no value, so a walk over values — `#mints Token`,
@@ -17,8 +17,8 @@ both arrive as axioms with no value, so a walk over values — `#mints Token`,
 The import of `ModuleView.Fixture.Dep` above is deliberately NOT `public`:
 it is the private import that an exported-level `#forbid_imports` cannot see.
 
-This file must stay a `module` (pinned in `BuildGraph.Tree`'s manifest row for
-formality-core).
+This file must stay a `module`: converting it back would make the control
+prove nothing.
 -/
 
 namespace Formality.ModuleView.Fixture

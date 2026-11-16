@@ -10,9 +10,9 @@ formality-rfc8259's `JsonValue`; README.md, "Provenance and licence", lists ever
 module
 
 public import JsonSchema2020.Validate
--- `import all` (FP-y3fs7909): the package's own proofs reason about the
--- validator's body, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: the package's own proofs reason about the
+-- validator's body, which no other package sees (README.md, "What is
+-- exposed, and why").
 import all JsonSchema2020.Validate
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
@@ -27,7 +27,7 @@ public section
 The direction a derived proof needs: from facts about a value's parts to
 "the value validates". Each schema form has its lemma; an object's is
 `validateJson_object_correct` (the three checks and the repeat refusal), and
-`Json.Schema.Bridge` builds an object's from its members.
+`JsonSchema2020.Bridge` builds an object's from its members.
 
 The fork stated these for `Lean.Json`; here they are over `JsonValue`, and the
 integer and object lemmas carry the two new conditions (an integer's value is

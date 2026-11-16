@@ -25,13 +25,13 @@ here).
 **What the generator covers.** 600 values, up to five levels deep, objects of
 up to five members and arrays of up to six items, strings of up to 40
 characters drawn from letters, digits, space, `"`, `\`, `/`, newline,
-carriage return, `é` and `中` — so lines far past the 80-column width, nested
+carriage return, `'é'` and `'中'` — so lines far past the 80-column width, nested
 groups that fit and do not, empty containers, and every escape both printers
 write alike. Objects have distinct names in DESCENDING order: the order
-`Lean.Json`'s `TreeMap` hands `render`, which is the order the recorded files'
-writers declare (`Migrate.RowSurface`, `Migrate.PlanRecord`, fpm's `RawIssue`).
+`Lean.Json`'s `TreeMap` hands `Json.LeanPrettyLayout.render`, which is the order the recorded files'
+writers declare (the release records and the issue store's records).
 
-**What it does not cover, on purpose.** `\b`, `\t`, `\f` (formality-parse
+**What it does not cover, on purpose.** `\b`, `\t`, `\f` (formality-rfc8259
 writes the short escape, Lean `\u00XX`: pinned below as the one difference),
 and numbers (the files have none; `printNumber` and `Lean.JsonNumber` differ
 on exponents).
@@ -108,7 +108,7 @@ def disagreements : List JsonValue :=
 -- **Every generated value renders as `Lean.Json.pretty` renders it.**
 #guard disagreements.length == 0
 
--- A recorded file, as it is committed (`parfit-frontdesk/row-surface.released.json`).
+-- A recorded file, as it is committed (a release record of a row surface).
 #guard Json.LeanPrettyLayout.render (.obj [("releases", .arr [.obj
     [ ("writes", .arr ([ "seat", "edge", "bind", "message", "ack", "status"].map .str)), ("retired", .null)
     , ("reads", .arr ([ "seat", "edge", "bind", "message", "ack", "status"].map .str))

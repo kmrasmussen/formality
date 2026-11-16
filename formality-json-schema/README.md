@@ -15,7 +15,7 @@ value `Rfc8259.JsonValue`, and around it:
   2020-12 document (definitions hoisted to `$defs`, references as
   `#/$defs/<name>`);
 * **conformance**: `Json.Schema.Conforms α` says every value formality-json's
-  `Json.Encode α` writes validates against `α`'s published schema
+  `Json.Encode α` writes validates against the type's published schema
   (`Json.Schema.HasSchema α`). It is proved for every base type and, by a
   generated proof, for every derived type;
 * **a deriving handler**, `deriving Json.Schema.HasSchema, Json.Schema.Conforms`,
@@ -51,7 +51,8 @@ names a member twice does not validate, against any object schema. A validator
 that collapsed repeats first (last-wins) would bless a document that a
 first-wins reader reads differently.
 
-**Requirements.** Lean `v4.35.0`, formality-parse, formality-json, and
+**Requirements.** Lean `v4.35.0`, formality-rfc8259, formality-rfc6901,
+formality-json, and
 formality-core (for `#lean_free_at_runtime` and, in the suite, `Check` and
 `Formality.Spec`).
 
@@ -60,7 +61,7 @@ formality-core (for `#lean_free_at_runtime` and, in the suite, `Check` and
 census root `JsonSchema2020.All` runs `#forbid_runtime_imports` over the
 library and the handler. The handler's `Lean.Elab` imports are `meta`, and
 `JsonSchema2020.Attr` (which registers `@[open_world]`) is imported only
-`meta`. The test executable `jsonschematest`, which links the validator, the
+`meta`. The test executable (`lake exe jsonschematest`), which links the validator, the
 emitter, the reader and derived schemas, does not link Lean's compiler
 library: its emitted C calls `lean_initialize_runtime_module()` and never
 `lean_initialize()` (3.4 MB, measured).
@@ -112,7 +113,7 @@ for a hand-built `oneOf`.
 'Json.Schema.refDefinition_refTarget' depends on axioms: [propext, Classical.choice, Quot.sound]
 ```
 
-`propext`, `Classical.choice` and `Quot.sound` are Lean's three standard axioms; nothing here rests on `sorryAx`, on `Lean.ofReduceBool` (`native_decide`) or on an axiom of the package's own.
+`propext`, `Classical.choice` and `Quot.sound` are Lean's three standard axioms; nothing here rests on `sorryAx`, on an axiom `native_decide` adds (Lean 4.35 adds one per use, named `<theorem>._native.native_decide.ax_…`) or on an axiom of the package's own.
 
 **Trust surface.** The package declares no `axiom`, no `@[extern]` and no
 `partial` definition; the validator, the emitter and the reader are
@@ -122,24 +123,72 @@ registers. An `initialize` declaration is opaque by construction. It is used
 only at compile time, by the deriving handler (every importer of
 `JsonSchema2020.Attr` imports it `meta`), and no theorem depends on it.
 
+## What is exposed, and why
+
+Lean's module system hides a definition's body from importing modules unless
+it is `@[expose]`d. Here a body is exposed only when it **is** the
+specification a client is entitled to compute with, never because some client
+happened to evaluate it; each exposure says why at its site. By kind:
+
+* **2020-12's own spellings** (`Json.Schema.Kind.typeName?`,
+  `Json.Schema.Keyword.name`, `Json.Schema.dialect2020`): the standard's
+  normative names, through which a client writes a keyword instead of a
+  string literal.
+* **The schema value** (the constructors `Json.Schema.object`,
+  `Json.Schema.string`, `Json.Schema.anyOfSchemas`, …): record
+  literals of `Json.Schema`. A constructor computes nothing; hiding it
+  would hide the value a server publishes.
+* **A published schema** (every `Json.Schema.HasSchema` and `Json.Schema.Field`
+  instance, `Json.Schema.requiredOf`, `Json.Schema.integerBetween`): the
+  schema a type publishes is the interface itself, and a client states facts
+  about it by unfolding — `(schemaOf Point).required = ["x", "y"]` by `rfl`.
+  The `Json.Schema.Conforms` instances are proofs and stay hidden.
+* **Specifications stated through a definition** (`Json.Schema.Fits.opt`,
+  `Json.Schema.accepts`, `Json.Schema.canonical` and its parts,
+  `Json.Schema.fold`): a predicate's body is its meaning;
+  `Json.Schema.canonical`, the round trip's hypothesis, is discharged by
+  `decide` on a client's own schema. It says "names distinct" as
+  `List.Nodup`, the specification, so deciding it needs no hidden body.
+* **A public name for a hidden procedure** (`Json.Schema.validate`, which is
+  `Json.Schema.validateJson`; `Json.Schema.ofValue`, which is
+  `Json.Schema.ofValueWith` at the default bounds): every theorem about the
+  procedure then speaks about the entry point a client calls.
+
+Hidden, and reached through theorems only: the validator
+(`Json.Schema.validateJson` and its helpers), the emitter, the reader, the reference bookkeeping, the keyword tables. Their
+*names* can appear in the soundness theorems' hypotheses
+(`validateJson_object_correct` takes `checkRequired req ms = .ok ()`), and
+the lemmas (`checkRequired_of_mem`, `checkUnknownFields_of_mem`,
+`validateProps_of_valid`, `validateArrayItems_of_forall`) discharge those
+hypotheses from plain facts, so a client never unfolds a helper.
+
+Inside the package a module reasons about a sibling's bodies through
+`import all`, with the reason at the import. The suite is two files on
+purpose: `test/JsonSchemaEvaluated.lean` evaluates the reader in the kernel,
+which needs its body, so it is a plain (non-`module`) file that sees every
+body; `test/JsonSchemaTest.lean` is a module with no `import all`, so every
+`deriving Json.Schema.HasSchema, Json.Schema.Conforms` in it is elaborated
+against the exposed surface alone — the witness that a derived conformance
+proof needs no hidden body.
+
 ## The honest wall
 
 What is not proved, what is only tested, and what is trusted.
 
 * **A subset of 2020-12.** The validator implements the keywords in the
-  dialect table below, and the reader refuses the rest by name: `allOf`,
-  `not`, `if`/`then`/`else`, `pattern`, `patternProperties`,
-  `propertyNames`, `dependentRequired`, `dependentSchemas`,
-  `unevaluatedProperties`, `unevaluatedItems`, `contains` and its bounds,
-  `uniqueItems`, `exclusiveMinimum`/`exclusiveMaximum`, `multipleOf`,
-  `minProperties`/`maxProperties`, `$id`, `$anchor`, `$dynamicRef`,
-  `$dynamicAnchor`, `$vocabulary` and the `content*` keywords. Many real
-  schemas use `pattern`, `allOf` or `if`/`then`; such a schema is refused.
+  dialect table below, and the reader refuses the rest by name: `"allOf"`,
+  `"not"`, `"if"`/`"then"`/`"else"`, `"pattern"`, `"patternProperties"`,
+  `"propertyNames"`, `"dependentRequired"`, `"dependentSchemas"`,
+  `"unevaluatedProperties"`, `"unevaluatedItems"`, `"contains"` and its bounds,
+  `"uniqueItems"`, `"exclusiveMinimum"`/`"exclusiveMaximum"`, `"multipleOf"`,
+  `"minProperties"`/`"maxProperties"`, `"$id"`, `"$anchor"`, `"$dynamicRef"`,
+  `"$dynamicAnchor"`, `"$vocabulary"` and the `"content…"` keywords. Many real
+  schemas use `"pattern"`, `"allOf"` or `"if"`/`"then"`; such a schema is refused.
   Refusal is the safe direction, not support.
 * **Faithfulness to 2020-12 is argued, not proved.** There is no formal 2020-12
   semantics in this package to state "what validates against `ofValue doc` is
   exactly what 2020-12 says validates against `doc`" against. The reader's
-  combination rules are argued in `Read`'s docstring and pinned by
+  combination rules are argued in `JsonSchema2020.Read`'s docstring and pinned by
   kernel-checked examples at their likely mistakes, not by quantified
   theorems. For the same reason the unknown-keyword strengthening is a
   refinement *by construction* (a document is either refused or read into a
@@ -155,13 +204,15 @@ What is not proved, what is only tested, and what is trusted.
   it would also make a refinement theorem statable.
 * **`$ref`: local `#/$defs/<name>` only, inlined, not recursive.** The reader
   resolves such a reference inside the document and inlines it, so the result
-  is a finite tree. A remote reference is refused (`remoteRef`) and never
-  fetched; any other pointer is `unsupportedRef`; a missing definition is
-  `unresolvedRef`, never `{}`; a reference to a definition already being
-  expanded on the same path is `recursiveRef`, since a recursive schema has no
+  is a finite tree. A remote reference is refused
+  (`SchemaError.Reason.remoteRef`) and never fetched; any other pointer is
+  `SchemaError.Reason.unsupportedRef`; a missing definition is
+  `SchemaError.Reason.unresolvedRef`, never `{}`; a reference to a definition
+  already being expanded on the same path is
+  `SchemaError.Reason.recursiveRef`, since a recursive schema has no
   finite inlining; a `$ref` beside an assertion is refused. The bounds
-  (`Bounds`: `maxDepth` 64, which is also the reader's termination measure;
-  `maxRefs` 1000 expansions in the whole document) refuse a hostile document
+  (`Bounds`: `Bounds.maxDepth` 64, which is also the reader's termination measure;
+  `Bounds.maxRefs` 1000 expansions in the whole document) refuse a hostile document
   such as 21 definitions each referring twice to the next (2^20 nodes). The
   recursive-reference and budget refusals are checked by the suite, not by a
   theorem.
@@ -189,7 +240,7 @@ What is not proved, what is only tested, and what is trusted.
   reader returns is canonical) is true of every form examined but one: the
   schema `false`, read as `anyOf []`, which the emitter writes as
   `{"anyOf":[]}`, a document the 2020-12 meta-schema rejects
-  (`schemaArray` has `minItems: 1`). Likewise `Schema.anyOfSchemas []` and
+  (`#/$defs/schemaArray` has `minItems: 1`). Likewise `Schema.anyOfSchemas []` and
   `Schema.tuple []` emit invalid 2020-12. No derived type is known to reach
   them; `canonical` excludes them from the round trip, which says so.
 * **The emitted text is pinned by the suite, not by a theorem.** The emitter is
@@ -216,27 +267,26 @@ What is not proved, what is only tested, and what is trusted.
   `$schema`, if present, must be `https://json-schema.org/draft/2020-12/schema`,
   at the root only.
 * **RFC 8259** (https://www.rfc-editor.org/rfc/rfc8259), through
-  formality-parse's value: the validator works on that value, with exact
+  formality-rfc8259's value: the validator works on that value, with exact
   decimals, and refuses repeated member names (the strengthening formality-json
   declares, after RFC 7493 §2.3).
 * **RFC 6901, JSON Pointer** (https://www.rfc-editor.org/rfc/rfc6901). A `$ref`
   is the pointer `/$defs/<name>` in its URI fragment form (§6): the name
   escaped as a token (`~0`, `~1`), then percent-encoded where RFC 3986's
-  `fragment` rule requires. Both directions are formality-parse's
-  `Rfc6901` (`Pointer.toFragment` when emitting, `Pointer.ofFragment` when
-  reading), and `refDefinition_refTarget` proves every name round-trips. A
-  `SchemaError`'s location is an RFC 6901 path. In the RFC 6901 requirement
-  matrix this package is an *application* of JSON Pointer: §5 (a pointer in a
+  `Rfc3986.Grammar.fragment` rule requires. Both directions are
+  formality-rfc6901's (`Rfc6901.Pointer.toFragment` when emitting,
+  `Rfc6901.Pointer.ofFragment` when reading), and `refDefinition_refTarget` proves every name round-trips. A
+  `SchemaError`'s location is an RFC 6901 path. Against RFC 6901's
+  requirements this package is an *application* of JSON Pointer: §5 (a pointer in a
   JSON string is escaped as a JSON string) is proved for the one pointer the
   stack writes into a document, the `$ref`; §6's fragment form is proved in
-  formality-parse; §7 ("an application SHOULD specify the impact and handling of
+  formality-rfc6901; §7 ("an application SHOULD specify the impact and handling of
   each type of error") is graded *residue*, because the handling is a stated,
   proved refusal (`refDefinition_remote`, `refDefinition_local`, the
-  `unsupportedRef` and `unresolvedRef` errors) but "specify" is met by
+  `SchemaError.Reason.unsupportedRef` and `SchemaError.Reason.unresolvedRef`
+  errors) but "specify" is met by
   documentation. The `$ref` reader resolves by lookup in `$defs`, not by
-  general pointer evaluation. The requirement-by-requirement matrix is
-  maintained (and mechanically checked by `matrixcheck`) in the Formality
-  workspace and is not yet part of this mirror.
+  general pointer evaluation.
 
 ### The dialect: what is validated and what is read
 
@@ -261,7 +311,7 @@ What is not proved, what is only tested, and what is trusted.
 | `true` / `false` schemas | | `{}` / `anyOf []` | |
 | `title`, `description`, `examples`, `default`, `$comment`, `deprecated`, `readOnly`, `writeOnly`, `format` | annotations | accepted, value type checked, assert nothing | 2020-12 §7.2.1, §8.3, §9 |
 | every other 2020-12 keyword | no | refused, "not implemented" | |
-| anything else (`definitions`, `x-vendor`, ...) | no | refused, "unknown keyword" | |
+| anything else (`"definitions"`, `"x-vendor"`, ...) | no | refused, "unknown keyword" | |
 
 ## Provenance and licence
 
@@ -289,7 +339,7 @@ file each came from. The modifications are licensed under Apache-2.0.
 | `JsonSchema2020/Soundness.lean` | `JsonSchema/Correctness/Soundness.lean` | restated over `JsonValue` |
 | `JsonSchema2020/Completeness.lean` | `JsonSchema/Correctness/Completeness.lean` | restated over `JsonValue` |
 | `JsonSchema2020/Bridge.lean` | `JsonSchema/Correctness/Bridge.lean` | restated over `JsonValue` |
-| `JsonSchema2020/Conforms.lean` | `HasJSONSchema` and `ValidatesAgainstSchema` (`JsonSchema/Correctness/ValidatesAgainstSchema.lean`) | restated against formality-json's `Encode` rather than `Lean.ToJson`; the member level (`Field`, `ConformsField`, `Fits.field`) is new |
+| `JsonSchema2020/Conforms.lean` | `JsonSchema.HasJSONSchema` and `JsonSchema.ValidatesAgainstSchema` (`JsonSchema/Correctness/ValidatesAgainstSchema.lean`) | restated against formality-json's `Encode` rather than `Lean.ToJson`; the member level (`Field`, `ConformsField`, `Fits.field`) is new |
 | `JsonSchema2020/Derive.lean` | `JsonSchema/Derive/Schema.lean` (schema half) and `JsonSchema/Derive/SchemaValid.lean` (proof half) | rewritten for formality-json's wire form and proof rules |
 
 New in this package, not ported: `JsonSchema2020/Vocabulary.lean`,
@@ -340,7 +390,7 @@ schemas, and kernel-checked reader examples
 `read_typeArray_enum_no_null`, `read_false_nothing`, in
 `test/JsonSchemaEvaluated.lean`, the one module that sees the reader's body).
 
-`jsonschematest` runs the **compiled** validator, emitter and reader on
+`lake exe jsonschematest` runs the **compiled** validator, emitter and reader on
 parsed documents: every refusal with its message (an integer fraction, a
 negative `Nat`, `UInt8` 256, decimal bounds at different scales, missing,
 unknown, repeated and nested members, `UInt64` as a number, open world three

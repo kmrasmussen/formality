@@ -16,7 +16,7 @@ public section
 This tree has ~30 `structure … where private mk ::` declarations, and a dozen
 `TheoDD-comment-required: made unrepresentable — … private mk ::` verdicts that
 rest on them. In Lean 4.33 **`private mk ::` is not airtight across modules**
-(found 2026-10-11 by `agent-principal`; re-measured here, `test/MintsForge.lean`):
+(found 2026-10-11; re-measured here, `Mints.SelfTest` §1–2):
 
 | form, written in ANOTHER module | outcome |
 |---|---|
@@ -48,8 +48,8 @@ surface syntax — answerable exactly, with no heuristic, by reading
   mint anywhere in what that file imports — including a `by constructor`
   forgery — changes the output and stops the build. That is what the "the only
   mint is `parse?`" sentences in this tree were trying to say.
-* **`crossModule`** is the tree-wide form, run by `fl-audit` over every
-  package: any declaration in the package whose value applies a `private`
+* **`crossModule`** is the tree-wide form, for an audit executable to run
+  over every package: any declaration in the package whose value applies a `private`
   constructor declared in a *different* module is a finding. Term notation
   cannot produce one, so each finding is a `constructor` tactic, a structure
   extension, or meta code — a bypass of `private`, by construction of the rule.
@@ -58,8 +58,8 @@ surface syntax — answerable exactly, with no heuristic, by reading
 
 * **Theorems.** A proof cannot produce a value of a non-`Prop` type that a
   program can use; proving `∃ x : T, P x` by `constructor` mints nothing.
-  (A `def` of `Prop` type is NOT excluded — cheap to include, and the audit
-  population rule in `Audit.lean` records what excluding `def`s once cost.)
+  (A `def` of `Prop` type is NOT excluded — cheap to include, where excluding
+  `def`s once cost a missed finding.)
 * **Auxiliary recursors, `noConfusion`, matchers.** Compiler-generated
   eliminators: they take a `T` apart, they do not build one. Exempted by
   `isAuxRecursor`/`isNoConfusion`/`isMatcherCore` — asked of the environment,
@@ -68,22 +68,21 @@ surface syntax — answerable exactly, with no heuristic, by reading
 ## What this cannot see, stated plainly
 
 * **Only what is in the environment.** `#mints` sees what its file imports;
-  `fl-audit` sees what a package's root imports. A forgery in a module nobody
+  `crossModule` sees what the environment it is handed imports (for a
+  package audit, its root). A forgery in a module nobody
   imports is not a program anybody runs, but it is also not checked.
 * **Anything reliable, inside a `module`, so both commands refuse there**
-  (FP-196). A
-  `module` file is elaborated at the exported level, where imported theorems
+  A `module` file is elaborated at the exported level, where imported theorems
   and unexposed `def`s have no value to walk: the listing would come out short
   and read like a pass. `ModuleView` holds the rule; `Mints.SelfTest` §5 runs
   both commands against an environment Lean built at that level from real
   `module` fixtures, and pins the refusal and the gap it prevents. `crossModule`
-  in `fl-audit` is unaffected: fl-audit imports at the private level and
-  refuses an environment that is not (`ModuleView.requireFullView`).
+  is unaffected when its caller imports at the private level and refuses an
+  environment that is not (`ModuleView.requireFullView`).
 * **`unsafe` + `@[implemented_by]` + `unsafeCast`.** The kernel term of an
   `opaque` with `implemented_by` does not mention the constructor — that is the
-  point of the trick (`formality-effects/EffectsExample/Escape.lean`). It is a
-  different bypass with a different audit (`Trust` counts `opaque`s; effects
-  has `#audit_no_laundering`). This module does not claim it.
+  point of the trick. It is a different bypass, needing a different audit
+  (one that counts `opaque`s). This module does not claim it.
 * **A private field is not private from `casesOn` either** — measured while
   building this (`Mints.SelfTest` §1): `s.inner` is refused, but
   `Sealed.casesOn s (fun inner => inner)` is plain term notation and compiles
@@ -97,8 +96,8 @@ surface syntax — answerable exactly, with no heuristic, by reading
 TheoDD-comment-required: not provable — "no declaration outside module M
 constructs a `T`" is a property of an environment, not of any term, so there is
 no theorem to state about it inside Lean's logic. Covered instead by this
-exact environment walk, with a planted forgery (`test/MintsForge.lean`) that
-the walk must find before `fl-audit` will report on a package.
+exact environment walk, with planted forgeries (`Mints.ControlForge`) that
+the walk must find (`selfCheck`) before an audit reports on a package.
 -/
 
 open Lean
@@ -115,7 +114,7 @@ def moduleOf (env : Environment) (n : Name) : Name :=
 /-- The constants a declaration's VALUE mentions, for the declarations that can
 build a value: definitions and `opaque`s with a body. Matches on the
 constructor rather than calling `ConstantInfo.value?`, which returns `none` for
-`opaque` by default (`Trust.usedConstants` records the same trap). Theorems
+`opaque` by default (a trap for every walk over declarations' values). Theorems
 return nothing — see the module header. -/
 def valueConstants : ConstantInfo → Array Name
   | .defnInfo v   => v.value.getUsedConstants
@@ -233,8 +232,8 @@ by `cases` neither builds nor leaks one. A matcher IS examined for `.unwrap` —
 a `match` on such a type in another module is a read of its private field —
 but exempt for `.forge`, since a matcher only takes values apart.
 
-`modules` is a list of MODULE names, not a namespace prefix, for the reason
-`Trust.modulesUnder` records: a private declaration's name begins with
+`modules` is a list of MODULE names, not a namespace prefix: a private
+declaration's name begins with
 `_private`, so a prefix rule silently drops exactly the declarations most
 likely to be doing something they should not. -/
 def crossModule (env : Environment) (modules : Array Name) : Array Mint := Id.run do
@@ -264,7 +263,7 @@ def crossModule (env : Environment) (modules : Array Name) : Array Mint := Id.ru
 
 `Mints.ControlForge` plants one declaration per known bypass — two forgeries
 of `Mints.Control.Minted`, one read of `Mints.Control.Sealed`'s private field —
-and one honest use. `fl-audit` runs this before judging any
+and one honest use. An audit runs this before judging any
 package and refuses to speak if it fails. -/
 
 /-- The control's planted forgeries, which `crossModule` MUST report. -/

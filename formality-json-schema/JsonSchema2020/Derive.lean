@@ -21,7 +21,7 @@ meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
 -- Every `Lean*` import of this module is `meta`: the handler runs at compile
 -- time, and what it writes references only run-time modules of this package,
--- formality-json and formality-parse. So a module that says
+-- formality-json and formality-rfc8259. So a module that says
 -- `deriving Json.Schema.HasSchema` adds nothing to its executable's start-up.
 #lean_free_at_runtime
 
@@ -46,10 +46,10 @@ it describes cannot be spelt differently:
   `@[open_world]`), one property per field in field order, each property's
   schema its field type's member schema (`Field.schema`), and **`required`
   only the fields whose member is always written** (`requiredOf`: not an
-  `Option`). The fork marked every field required; Ndugueo's handler
-  corrected that by testing the field's type syntactically; here it is the
-  member codec's own class value, so the schema and the encoder decide it in
-  one place.
+  `Option`). The fork marked every field required; a correction by testing
+  the field's type syntactically would be a second place to decide it; here
+  it is the member codec's own class value, so the schema and the encoder
+  decide it in one place.
 * **An inductive type** whose constructors have no fields is a string `enum`
   of their tags; otherwise `anyOf` of that enum (when there are field-less
   constructors) and, per constructor with fields, the closed object
@@ -75,8 +75,7 @@ json) on the same type, and every field type's `Conforms`.
 
 * **Recursive, nested and mutual types**: formality-json derives their codecs,
   but their schema needs `$ref`/`$defs` positions and the proof a well-founded
-  induction; not yet (NOTES.md, the honest wall). No `ApiType` in the tree is
-  recursive (formality-json NOTES, surveyed 2026-11-11).
+  induction; not yet (README.md, "The honest wall").
 * Unnamed or dependent constructor fields, indexed families: formality-json's
   `ctorFields`/`checkSupported`, so the refusals are the codec's own.
 -/
@@ -96,7 +95,8 @@ def params (indVal : InductiveVal) : MetaM (Array (Name × Bool)) :=
     xs.mapM fun x => return ((← x.fvarId!.getUserName), (← inferType x).isSort)
 
 /-- `{α} [C₁ α] …`: formality-json's `binders` (Lean's own
-`mkImplicitBinders`/`mkInstImplicitBinders`), over the parameters' own names. -/
+`Lean.Elab.Deriving.mkImplicitBinders`/`Lean.Elab.Deriving.mkInstImplicitBinders`),
+over the parameters' own names. -/
 def binders (indVal : InductiveVal) (ps : Array (Name × Bool)) (classes : List Name) :
     TermElabM (Array (TSyntax ``Lean.Parser.Term.bracketedBinder)) :=
   Json.Derive.binders indVal (ps.map (·.1)) classes
@@ -271,8 +271,8 @@ def handler (cls : Name) (forStruct forInd : InductiveVal → TermElabM (Array C
     if isRecursive indVal then
       throwError "deriving {cls}: `{privateToUserName n}` is recursive, nested or mutual. \
         Its codec is derivable (formality-json), but its schema needs `$ref`/`$defs` and its \
-        conformance proof a well-founded induction: not yet (formality-json-schema NOTES.md, \
-        the honest wall). Write the instance by hand."
+        conformance proof a well-founded induction: not yet (formality-json-schema's README, \
+        \"The honest wall\"). Write the instance by hand."
     let cmds ← liftTermElabM <|
       if isStructure (← getEnv) n then forStruct indVal else forInd indVal
     cmds.forM elabCommand

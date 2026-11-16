@@ -10,30 +10,28 @@ public section
 /-!
 # `BlockOn` — wait for an asynchronous computation, with the wait an effect
 
-## Why this exists (FP-jj8f20rr, from FP-vef71xc2)
+## Why this exists
 
 `Std.Async`'s blocking waits — `Async.block`, `EAsync.block`, `ETask.block`,
 `EAsync.wait`, `BaseAsync.wait` — are `@[inline]` and wait with `Task.get`,
 which is a **pure** function. When a caller discards both the result and the
 error, as in `let _ ← x.block.toBaseIO` or `try x.block catch _ => pure ()`,
 nothing depends on the `Task.get` once the wait is inlined, and the compiler
-deletes it: `block` starts `x` on a task and returns at once. That is how
-formality-tls's `Plain.close` returned before its TCP shutdown had run, and how
-31 executables crashed after `main` returned (`formality-tls/NOTES.md`,
-FP-vef71xc2; standalone repro `async-block-discarded-does-not-wait`,
-unchanged on Lean master as of 2026-11-12).
+deletes it: `block` starts `x` on a task and returns at once. That is how a
+TLS connection's `close` returned before its TCP shutdown had run, and how 31
+executables in the workspace this package comes from crashed after `main`
+returned. A standalone reproduction showed the behaviour unchanged on Lean
+master as of 2026-11-12.
 
 The functions here start the computation with `asTask` and wait with
 `IO.wait`, an `@[extern "lean_io_wait"]` effect. The compiler cannot delete an
 effect, so the wait stays whatever the inliner decides and whether or not
-anyone reads the result. They are what `#forbid_discarded_waits` and
-`fl-audit --waits` (`DiscardedWait`) point to when they refuse a discarded
-`block`.
+anyone reads the result. They are what `#forbid_discarded_waits` (`DiscardedWait`)
+points to when it refuses a discarded `block`.
 
 ## Why in formality-core
 
-formality-core holds the method, not domain code (`NOTES.md`, "The rule"), and
-a wait is not a way of stating or checking anything. It is here because the
+formality-core holds the method, not domain code, and a wait is not a way of stating or checking anything. It is here because the
 check that refuses `block` runs on every package in the tree, and a check's
 remedy has to be within reach of everything the check judges. formality-core
 is the one package every package requires. It requires `Std.Async.Basic` only,
@@ -55,10 +53,9 @@ and it waits.
 TheoDD-comment-required: not provable — that the compiled code keeps a wait is
 a property of code generation, not of a Lean term, and a property of the
 result cannot tell a waiting function from one that returned early. Covered by
-formality-tls's `plaincheck` (the same shape as `blockOnResult`, in
-`Plain.await`, with mutations P1/P2 killed) and by `coretest`'s "blockOn
-waits" checks, which fail when the wait is `Task.get` (checked, see
-`NOTES.md`).
+`coretest`'s "blockOn waits" checks, which fail when the wait is `Task.get`
+(checked by mutation), and downstream by a TLS client's close path, which has
+the same shape as `blockOnResult`.
 -/
 
 open Std.Async

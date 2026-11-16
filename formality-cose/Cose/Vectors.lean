@@ -4,18 +4,15 @@
 module
 
 public import Cose.Rfc9053.Ec2
--- `import all` (FP-ptjentba): the package's own proofs reason about its
--- siblings' bodies, which no other package sees (NOTES.md, "What is exposed,
--- and why").
+-- `import all`: an importer sees a body only where it is interface; the
+-- package's own proofs reason about its siblings' bodies, which no other
+-- package sees.
 import all Cose.Rfc9053.Ec2
--- PENDING a plain file (FP-ptjentba): every theorem below is the kernel
--- EVALUATING formality-rfc8949's decoders on RFC 9052's bytes, which needs
--- their bodies, and they are not exposed. This is the one module in the tree
--- that switches rfc8949's module boundary off, on purpose and declared: the
--- end state is a plain `Cose/KernelChecked.lean` under a plain census root
--- `Cose.All` (formality-rfc9112's shape, FP-dza201wz), which needs two pin
--- rows in formality-lake's `BuildGraph/Tree.lean` (NOTES.md, "What is
--- exposed, and why").
+-- `import all` of another package — the one module here that does so, on purpose:
+-- every theorem below is the kernel EVALUATING formality-rfc8949's decoders on
+-- RFC 9052's bytes, which needs their bodies, and rfc8949 does not expose
+-- them. The intended end state moves these vectors into a plain (non-`module`)
+-- file, which sees every body without crossing a module boundary.
 import all Rfc8949.Decode
 import all Rfc8949.Valid
 import all Rfc8949.Ctap2

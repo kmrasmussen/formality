@@ -11,9 +11,9 @@ public section
 /-!
 # `DiscardedWait.Olean` — the analysis over a built module's `.olean`
 
-What `fl-audit --waits` runs on each module a build produced. No environment
+What a tree-wide audit runs on each module a build produced. No environment
 is built: `importModules` refuses two modules that both define `main` and
-never frees what it loads (`formality-lake/Atlas/Extract.lean`), and a test
+never frees what it loads, and a test
 root is exactly such a module. So each module is read as data
 (`Lean.readModuleDataParts`), and its own constants are walked.
 

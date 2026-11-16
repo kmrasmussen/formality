@@ -8,19 +8,18 @@
 # failing, passing and its per-module limit under `#guard_msgs`) or
 # `KernelDecide` (which ends its header with `#lean_free_at_runtime`), or
 # `ImportGuard` (globbed: `ImportGuard.SelfTest` and its fixtures pin
-# `#forbid_runtime_imports` failing and passing). Run
-# inside `nix develop`, under a memory cap (CLAUDE.md, "Cap build memory").
+# `#forbid_runtime_imports` failing and passing). Run it under a memory cap:
+# a mutant can make elaboration unbounded.
 # The driver, its exit codes (0 / 1 survived / 2 stale) and `retire` are
-# tool/mutation-driver.sh's (this package's own); the gate runs `--check`
-# (formality-lake's fl-mutations).
+# tool/mutation-driver.sh's (this package's own); the workspace's CI runs
+# `--check` on every table.
 #
-# Started 2026-11-11 (FP-jkv304xf, agent-mutation-tables) with
-# `#lean_free_at_runtime` (FP-vpemghft) and the run-time import guard it puts
-# on `KernelDecide` (FP-qrw8q3zx). The package's earlier hand-run mutations
-# (Spec, Mints, ModuleView, ImportGuard) are recorded in NOTES.md and not yet
+# Started 2026-11-11 with `#lean_free_at_runtime` and the run-time import
+# guard it puts on `KernelDecide`. The package's earlier hand-run mutations
+# (Spec, Mints, ModuleView, ImportGuard) were run by hand and are not yet
 # transcribed here.
-# `Spec`, `Check`, `Mints` and `CoreAll` since FP-vqdaxvrk (the run-time pins).
-# `BlockOn` and `DiscardedWait` since FP-jj8f20rr (the discarded-wait check).
+# `Spec`, `Check`, `Mints` and `CoreAll` since the run-time pins (2026-11-12).
+# `BlockOn` and `DiscardedWait` since the discarded-wait check.
 MUT_LIBS=(LeanFree KernelDecide ImportGuard Mints Spec Check CoreAll BlockOn DiscardedWait)
 mutations() {
 # --- the check (`LeanFree.lean`) — the compiler's own predicate, and its message
@@ -40,13 +39,14 @@ mutate "L4 the explanation names the Lean modules, not where the dependency ente
   LeanFree.lean \
   '    guard (m.irPhases != .comptime && !(`Lean).isPrefixOf m.module)' \
   '    guard (m.irPhases != .comptime)' breaks
-# --- the guard on a module (`KernelDecide.lean`) — the FP-qrw8q3zx regression
+# --- the guard on a module (`KernelDecide.lean`) — the regression it was added
+# for: a run-time tactic import linked libLean into every executable reaching it
 mutate "K1 KernelDecide's tactic import made run-time again (libLean in every executable reaching it)" \
   KernelDecide.lean \
   'public meta import Lean.Elab.Tactic.Basic' \
   'public import Lean.Elab.Tactic.Basic' breaks
-# --- the run-time import walk (`ImportGuard.runtimeClosure`, 2026-11-11,
-# agent-ndugueo-dispatch-module); fixtures `ImportGuard/Fixture/*`
+# --- the run-time import walk (`ImportGuard.runtimeClosure`, 2026-11-11);
+# fixtures `ImportGuard/Fixture/*`
 mutate "I1 the run-time walk follows meta imports (every metaprogram's Lean counted) — Fixture.MetaOnly" \
   ImportGuard/Analysis.lean \
   'if i.isMeta || seen.contains i.module then' \
@@ -63,10 +63,10 @@ mutate "I4 the fuel running out returns a smaller closure" \
   ImportGuard/Analysis.lean \
   '      | 0 => { w with exhausted := true }' \
   '      | 0 => w' breaks
-# --- the commands' analyses are `meta` only (FP-vqdaxvrk, 2026-11-12): every
-# `#mints`/`#forbid_imports` pin file, mock-op's server among them, linked
+# --- the commands' analyses are `meta` only (2026-11-12): before, every
+# `#mints`/`#forbid_imports` pin file, a deployed server among them, linked
 # libLean through the run-time half. Killed by the module's own guard.
-mutate "M1 Mints' analysis imported at run time again (for fl-audit's convenience)" \
+mutate "M1 Mints' analysis imported at run time again (for an audit executable's convenience)" \
   Mints.lean \
   'public meta import Mints.Analysis' \
   $'public import Mints.Analysis\npublic meta import Mints.Analysis' breaks
@@ -74,11 +74,11 @@ mutate "G1 lake shake's run-time import Lean.Exception back in ImportGuard" \
   ImportGuard.lean \
   'public meta import ModuleView' \
   $'public meta import ModuleView\nimport Lean.Exception' breaks
-# --- the replacement waits (`BlockOn.lean`, FP-jj8f20rr): each given Std's
+# --- the replacement waits (`BlockOn.lean`): each given Std's
 # wait back — `@[inline]` and the pure `Task.get` — loses its wait in a caller
 # that discards; coretest's "still waiting 200 ms later" kills it. Both halves
-# are needed (formality-tls NOTES, P2: a `Task.get` that is not inlined is the
-# function's own return value and survives).
+# are needed (a `Task.get` that is not inlined is the function's own return
+# value and survives: measured on a TLS client's close path).
 mutate "B1 blockOnResult waits with Std's inlined Task.get — coretest 'discard <| blockOnResult x'" \
   BlockOn.lean \
   $'def blockOnResult (x : EAsync ε α) (prio := Task.Priority.default) :\n    BaseIO (Except ε α) := do\n  match ← (x.asTask (prio := prio)).toBaseIO with\n  | .ok t => IO.wait t' \
@@ -89,7 +89,7 @@ mutate "B2 blockOnTask waits with Std's inlined Task.get — coretest 'discard <
   $'@[inline] def blockOnTask (t : ETask ε α) : EIO ε α := do\n  match t.get with' suite:coretest
 # --- the walk (`DiscardedWait/Analysis.lean`); `DiscardedWait.SelfTest` pins
 # each planted shape reported and each kept one not
-mutate "D1 toBaseIO not an absorber (FP-vef71xc2's own line passes) — SelfTest's reported list" \
+mutate "D1 toBaseIO not an absorber (the original defect's own line passes) — SelfTest's reported list" \
   DiscardedWait/Analysis.lean \
   'def toExcept : Array Name := #[``EIO.toBaseIO, ``EIO.toIO'"'"', ``observing]' \
   'def toExcept : Array Name := #[``EIO.toIO'"'"', ``observing]' breaks
@@ -109,7 +109,7 @@ mutate "D5 inline attributes ignored (an inlined alias of block passes) — Self
   DiscardedWait/Analysis.lean \
   '    if inlined then (waitersIn v).map' \
   '    if false then (waitersIn v).map' breaks
-mutate "D6 the gate's control drifts from what Lean elaborates — SelfTest's 'control matches'" \
+mutate "D6 the audit's control drifts from what Lean elaborates — SelfTest's 'control matches'" \
   DiscardedWait/Analysis.lean \
   '  let ioC := Expr.const ``IO []' \
   '  let ioC := io' breaks

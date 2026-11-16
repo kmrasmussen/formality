@@ -5,8 +5,9 @@ module
 
 public import Rfc8259.LeanBridge
 public import Rfc8259.MkObj
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.LeanBridge
 import all Rfc8259.LeanJson
 import all Rfc8259.Lexical
@@ -24,7 +25,8 @@ public section
 **Transitional, like the rest of the `Lean.Json` view, and imported by no
 run-time module.** The stack's emitters are moving from `Lean.Json` (built
 with `Json.mkObj`, printed by `printD`) to `JsonValue` (printed by
-`JsonValue.print`), goal FP-vpemghft. An emitter whose bytes are pinned —
+`JsonValue.print`), so that executables need no libLean at run time. An
+emitter whose bytes are pinned —
 a token, a published metadata document — must show the move did not change
 them. These are the lemmas that statement is made of.
 
@@ -46,7 +48,7 @@ strictly increasing names (`JsonValue.canonical`), the two agree:
 
 What they do not say: anything about `Lean.Json.compress` or `pretty`
 (`partial def`s, with no equations to state a theorem about). An emitter
-served through `compress` (an Ndugueo route body) is covered by
+served through `compress` (a web framework's response body) is covered by
 `toList_toLean_obj`: the tree it serves is the one `Json.mkObj` built, member
 for member, so any walk of it in order sees the same members.
 -/
@@ -313,7 +315,7 @@ theorem printD_toLean {v : JsonValue} (h : v.canonical = true) :
     Rfc8259.printD (toLean v) = v.printD := by
   simp only [Rfc8259.printD, Rfc8259.print, JsonValue.printD, JsonValue.print, print?_toLean _ v h]
 
-/-- **The tree an Ndugueo route body serves is the one `Json.mkObj` built.**
+/-- **The tree a response body serves is the one `Json.mkObj` built.**
 For a canonical object, `toLean`'s tree lists exactly the lowered members, in
 order — the listing `Json.mkObj` of the same members has too
 (`toList_ofList_of_mem_iff`). `compress` walks that listing; it is a

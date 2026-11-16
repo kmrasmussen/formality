@@ -9,8 +9,9 @@ import Rfc8259.ValueFastEq
 -- `print?_isSome_of_depth_le`: the printer succeeds at a value's own depth.
 import Rfc8259.ValueRoundTrip
 public import Rfc8259.Value
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): the sibling bodies these proofs unfold or evaluate.
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): the sibling bodies these proofs unfold
+-- or evaluate.
 import all Rfc8259.ContainerRT
 import all Rfc8259.Lexical
 import all Rfc8259.Number
@@ -35,12 +36,9 @@ else. `jsonText` writes such a value at its own depth instead
 (`print? (depth v) v`, which succeeds: `print?_isSome_of_depth_le`), so it is
 total and never substitutes.
 
-**Moved here from Ndugueo** (`Ndugueo/JsonText.lean`, FP-c86c59zs,
-2026-11-12), unchanged, so its bytes are the same by construction. Ndugueo
-re-exported it as `Ndugueo.jsonText` until FP-5rptb5z3, which moved every
-caller here by name and deleted the alias. It was in
-the web framework only because the framework was its first writer; formality-mcp
-reached into Ndugueo for it, and any package that prints a value for a peer
+**Moved here from a web framework** (2026-11-12), unchanged, so its bytes
+are the same by construction. It was in the framework only because the
+framework was its first writer; any package that prints a value for a peer
 wants it without a web framework.
 
 No `Lean*` module is imported here at any phase.

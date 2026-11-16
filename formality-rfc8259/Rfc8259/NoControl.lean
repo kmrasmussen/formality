@@ -6,8 +6,8 @@ module
 public import Rfc8259.Value
 public import Rfc8259.JsonText
 import Parse.Bytes.Decimal
--- This package's own proofs see its own implementation (NOTES.md, "What is
--- exposed, and why"): `escapeChar`, `hex2` and `printString` are hidden
+-- This package's own proofs see its own implementation (an importer sees a
+-- body only where it is interface): `escapeChar`, `hex2` and `printString` are hidden
 -- procedures, and `printNumber_frac_eq`/`padList_digits` are stated over
 -- `padList`, whose body this file reads.
 import all Rfc8259.Lexical
@@ -37,10 +37,10 @@ prints, at every depth.
 A newline-delimited transport (MCP's stdio, "Messages … MUST NOT contain
 embedded newlines"; an event-stream `data:` line, which the WHATWG decoder
 ends at CR, LF or CR LF) frames a message by putting the printer's text on a
-line. Until this file, `Mcp.frame` re-scanned that text for CR/LF and refused
+line. Until this file, an MCP framer built on this package re-scanned that text for CR/LF and refused
 to frame a message holding one — a runtime error path for a case the printer
-never produces, guarded because nobody had proved that it never does
-(FP-pvvnqsjs). The rule is a byte-level property of *this* printer, so it is
+never produces, guarded because nobody had proved that it never does. The
+rule is a byte-level property of *this* printer, so it is
 stated here, once, and every framer that puts the printer's text on a line
 cites it instead of re-checking.
 
@@ -196,7 +196,7 @@ private theorem mapM_mem {α β : Type} {f : α → Option β} :
 private theorem lit_noControl {s : String} (h : ∀ c ∈ s.toList, 0x20 ≤ c.toNat) : NoControl s := h
 
 /-- **The compact printer writes no control character**, for every value it
-prints, at every depth (FP-pvvnqsjs). -/
+prints, at every depth. -/
 theorem print?_noControl : ∀ {d : Nat} {j : JsonValue} {s : String}, print? d j = some s → NoControl s
   | 0, j, s, h => by cases j <;> simp [print?] at h
   | d + 1, .null, s, h => by simp [print?] at h; subst h; exact lit_noControl (by decide)

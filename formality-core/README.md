@@ -49,15 +49,11 @@ the build failure (or test failure) that must refuse it, and the classifier
 decides whether a failed build was a genuine refusal or merely a name, parse
 or type error at the edit itself.
 
-Beside it, `tool/mutation-scan.py` is the mutation DISCOVERY scan (FP-esz6zspk):
-it mutates every definition body of a package mechanically (Mutate.lean,
-fetched at a pinned commit and patched, `tool/mutate-lean/`), confirms each
-survivor against the real `lake build` and test executables of the package
-and of every package that requires it (the driver's PROBE MODE), and writes a
-ranked list of the behaviour no theorem and no test pins. A discovery tool,
-never a gate; run nightly on the ThinkPad by `tool/mutation-night`. A table
-declares the mutants no property can refuse with `equivalent FILE OLD NEW
-"reason"`. NOTES.md, "The mutation scan", is the account.
+The driver also has a PROBE MODE, for a mutation discovery scan: given a
+candidate mutant that survived, it confirms it against the real `lake build`
+and test executables of the package and of every package that requires it. A
+table declares the mutants no property can refuse with
+`equivalent FILE OLD NEW "reason"`.
 
 ## Guarantees
 
@@ -107,9 +103,8 @@ The elaboration-time checks are pinned by self-tests that `lake build` runs
 `propext`, `Classical.choice` and `Quot.sound` are Lean's three standard axioms; nothing here rests on `sorryAx`, on `Lean.ofReduceBool` (`native_decide`) or on an axiom of the package's own.
 
 **Trust surface.** formality-core has not been audited as one scope by the
-project's audit tool, and its manifest row says so rather than carrying a
-number: *"not yet auditable as one scope (three namespaces; the covering
-prefix `Formality.` admits fl-audit's planted controls)"*. The audit's scope
+project's audit tool, and the project records that rather than a number. The
+audit's scope
 is one root module and one namespace prefix; these modules span the
 `Formality.`, `Check.` and `ImportGuard.` namespaces, and the prefix that
 covers most of them also admits the audit tool's own planted negative
