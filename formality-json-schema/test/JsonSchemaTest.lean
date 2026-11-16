@@ -136,18 +136,18 @@ theorem point_required : (schemaOf Point).required = ["x", "y"] := rfl
 
 /-- Every field is a property, in field order. -/
 theorem point_properties :
-    ((schemaOf Point).properties.getD []).map (·.1) = ["x", "y", "label"] := rfl
+    (schemaOf Point).properties.map (·.1) = ["x", "y", "label"] := rfl
 
 /-- The renamed properties, and `required` under the renamed name. -/
 theorem toolMessage_properties :
-    ((schemaOf ToolMessage).properties.getD []).map (·.1) = ["tool_calls", "finish_reason"] ∧
+    (schemaOf ToolMessage).properties.map (·.1) = ["tool_calls", "finish_reason"] ∧
       (schemaOf ToolMessage).required = ["tool_calls"] := ⟨rfl, rfl⟩
 
 /-- A derived structure is closed unless it opts out. -/
-theorem point_closed : (schemaOf Point).additionalProperties = false := rfl
+theorem point_closed : (schemaOf Point).additionalProperties = some Schema.nothing := rfl
 
 /-- **`@[open_world]` opens it** — the keyword, not a marker in `description`. -/
-theorem chat_open : (schemaOf ChatRequest).additionalProperties = true := rfl
+theorem chat_open : (schemaOf ChatRequest).additionalProperties = some {} := rfl
 
 /-- `Nat` publishes `minimum: 0`. -/
 example : (schemaOf Nat).minimum = some ⟨0, 0⟩ := nat_minimum
@@ -157,10 +157,11 @@ example : (schemaOf Nat).minimum = some ⟨0, 0⟩ := nat_minimum
 /-- A validator: a schema and a value to a verdict. -/
 abbrev Validator := Schema → JsonValue → Except ValidationError Unit
 
-/-- Every object that validates against an object schema names each member
-once. -/
+/-- Every object that validates against a schema that constrains objects
+names each member once. -/
 def AcceptsOnlyUnique (V : Validator) : Prop :=
-  ∀ (s : Schema) (ms : Members), s.kind = .object → V s (.obj ms) = .ok () → (names ms).Nodup
+  ∀ (s : Schema) (ms : Members), s.constrainsObjects = true → V s (.obj ms) = .ok () →
+    (names ms).Nodup
 
 /-- A repeated name collapsed to its last member: what `Lean.Json`'s parser
 (a `TreeMap`) did to every object before the fork's validator saw it. -/
@@ -204,7 +205,7 @@ def ClosedWorld (V : Validator) : Prop :=
 
 /-- **Every schema opened**: what a web framework's validation schema once did
 to an open type, applied to all. -/
-def openEverything : Validator := fun s v => validateJson { s with additionalProperties := true } v
+def openEverything : Validator := fun s v => validateJson { s with additionalProperties := some {} } v
 
 /-- An extra `"admin"` member. -/
 def extraMember : Members := [("role", .str "user"), ("admin", .bool true)]
@@ -214,7 +215,8 @@ def roleOnly : Schema := Schema.object [("role", Schema.string)] ["role"]
 
 /-- The opened validator accepts the extra member. Kernel-checked. -/
 theorem openEverything_extra : openEverything roleOnly (.obj extraMember) = .ok () :=
-  validateJson_openObject_correct _ _ _ (by decide) (checkRequired_of_mem _ _ (by decide))
+  validateJson_openObject_correct [("role", Schema.string)] ["role"] extraMember (by decide)
+    (checkRequired_of_mem _ _ (by decide))
     (validateProps_of_valid _ _ fun name s hm v hv => by
       simp only [List.mem_singleton, Prod.mk.injEq] at hm
       obtain ⟨rfl, rfl⟩ := hm
@@ -227,7 +229,7 @@ theorem openEverything_extra : openEverything roleOnly (.obj extraMember) = .ok 
 def closedWorldSpec : Formality.Spec Validator where
   prop := ClosedWorld
   impl := validateJson
-  satisfies := fun _ _ _ h => validateJson_object_closed rfl rfl rfl h
+  satisfies := fun _ _ _ h => validateJson_object_closed rfl h
   counter := openEverything
   rejects := fun h => absurd (h _ _ extraMember openEverything_extra "admin" (by decide)) (by decide)
 
@@ -259,6 +261,25 @@ false`) included — `false` written as the boolean schema and read back as
 theorem pair_roundTrip : ofValue (toValue (schemaOf (Int × Nat))) = .ok (schemaOf (Int × Nat)) :=
   ofValueWith_toValue {} _ (by decide)
 
+/-- A number schema with the numeric keywords added after the first release. -/
+def numberKeywords : Schema :=
+  { type := [.number], multipleOf := some ⟨1, 1⟩, exclusiveMinimum := some ⟨0, 0⟩,
+    exclusiveMaximum := some ⟨15, 1⟩ }
+
+/-- An object schema with the counts and a dependency. -/
+def objectKeywords : Schema :=
+  { type := [.object], additionalProperties := some {},
+    minProperties := some 1, maxProperties := some 3,
+    dependentRequired := [("a", ["b", "c"])] }
+
+/-- The keywords added after the first release read back as themselves. -/
+theorem keywords_roundTrip : ofValue (toValue numberKeywords) = .ok numberKeywords :=
+  ofValueWith_toValue {} _ (by decide)
+
+/-- …and the object counts and dependencies. -/
+theorem objectKeywords_roundTrip : ofValue (toValue objectKeywords) = .ok objectKeywords :=
+  ofValueWith_toValue {} _ (by decide)
+
 /-- `false` reads back as itself, through the document `false`. -/
 theorem nothing_roundTrip : ofValue (toValue Schema.nothing) = .ok Schema.nothing :=
   ofValueWith_toValue {} _ (by decide)
@@ -280,10 +301,7 @@ def ExactlyOne (V : Validator) : Prop :=
 
 /-- **The fork's `oneOf`**: the keyword published, `anyOf` validated — what
 every server in the tree still publishes for an `Option` field. -/
-def oneOfAsAnyOf : Validator := fun s v =>
-  match s.kind, s.oneOf with
-  | .oneOf, some alts => validateJson (Schema.anyOfSchemas alts) v
-  | _, _ => validateJson s v
+def oneOfAsAnyOf : Validator := fun s v => validateJson { s with anyOf := s.oneOf, oneOf := [] } v
 
 /-- `{}` or `null`: `Option Json.Raw`, as the fork publishes it — the case
 where `oneOf` and `anyOf` part: `null` matches both alternatives. -/
@@ -291,7 +309,7 @@ def rawOrNull : List Schema := [Schema.any, Schema.null]
 
 /-- The fork's reading accepts `null`, which both alternatives match. -/
 theorem oneOfAsAnyOf_null : oneOfAsAnyOf (Schema.oneOfSchemas rawOrNull) .null = .ok () :=
-  validateJson_anyOf_correct _ _ Schema.null (by simp [rawOrNull]) validateJson_null none
+  validateJson_anyOf_correct rawOrNull _ Schema.null (by simp [rawOrNull]) validateJson_null none
 
 /-- Both alternatives accept `null`. -/
 theorem rawOrNull_two : rawOrNull.countP (accepts · .null) = 2 := by
@@ -305,7 +323,10 @@ alternatives. -/
 def exactlyOneSpec : Formality.Spec Validator where
   prop := ExactlyOne
   impl := validateJson
-  satisfies := fun _ v h => (validateJson_oneOf_iff rfl rfl v).mp h
+  satisfies := fun alts v h => by
+    cases alts with
+    | nil => exact absurd h (validateJson_nothing v)
+    | cons a rest => exact (validateJson_oneOf_iff (by simp) v).mp h
   counter := oneOfAsAnyOf
   rejects := fun h => by
     have := h rawOrNull .null oneOfAsAnyOf_null
@@ -339,7 +360,7 @@ def boundedTruthSpec : Formality.Spec (Nat → Schema) where
   satisfies := fun _ b => Conforms.valid b
   counter := fun _ => Schema.openObject []
   rejects := fun h => by
-    obtain ⟨_, hms⟩ := validateJson_kind_object_complete rfl (h 1 Bounded.null)
+    obtain ⟨_, hms⟩ := validateJson_type_object_complete rfl (h 1 Bounded.null)
     cases hms
 
 /-! ## The compiled validator -/
@@ -412,18 +433,18 @@ def validator : CheckM Unit := do
     "Array of 3 items out of range (expected min=2 max=2)"
   checkEq "a pair validates" (verdict (schemaOf (Int × Nat)) "[-1,2]") "ok"
   checkEq "prefixItems does not constrain the length: [] validates (2020-12 §10.3.1.1)"
-    (verdict { kind := .array, prefixItems := some [Schema.string] } "[]") "ok"
+    (verdict { type := [.array], prefixItems := [Schema.string] } "[]") "ok"
   checkEq "…and a shorter array is checked where it has items"
-    (verdict { kind := .array, prefixItems := some [Schema.string, Schema.string] } "[1]")
+    (verdict { type := [.array], prefixItems := [Schema.string, Schema.string] } "[1]")
     "Invalid array item at index 0: Type mismatch: expected string, got number"
   checkEq "items: false refuses an item after the prefix"
-    (verdict { kind := .array, prefixItems := some [Schema.string], items := some Schema.nothing }
+    (verdict { type := [.array], prefixItems := [Schema.string], items := some Schema.nothing }
       "[\"a\",1]")
-    "Invalid array item at index 1: No schema in anyOf matched"
+    "Invalid array item at index 1: No value is valid against the schema false"
   checkEq "a list item refusal names its index" (verdict (schemaOf (List Nat)) "[1,2,-3]")
     "Invalid array item at index 2: Value -3 out of range (expected min=0 )"
   checkEq "items after the prefix are indexed from the prefix's end (the fork restarted at 0)"
-    (verdict { kind := .array, prefixItems := some [Schema.string], items := some (schemaOf Nat) }
+    (verdict { type := [.array], prefixItems := [Schema.string], items := some (schemaOf Nat) }
       "[\"a\",1,-2]")
     "Invalid array item at index 2: Value -2 out of range (expected min=0 )"
   -- the Specs' counters, compiled
@@ -441,14 +462,14 @@ def emitted : CheckM Unit := do
   checkEq "false is written false, not {\"anyOf\":[]} (2020-12 §10.2.1.2)"
     (toText Schema.nothing) "false"
   checkEq "…as is a oneOf of none" (toText (Schema.oneOfSchemas [])) "false"
-  checkEq "…with a description, which a boolean schema cannot carry"
-    (toText { Schema.nothing with description := some "never" }) "false"
+  checkEq "…not false with a description, which a boolean schema cannot carry: written as {not: {}}"
+    (toText { Schema.nothing with description := some "never" }) "{\"description\":\"never\",\"not\":{}}"
   checkEq "an empty prefixItems is not written (2020-12 §10.3.1.1: as if absent)"
-    (toText { kind := .array, prefixItems := some [] }) "{\"type\":\"array\"}"
+    (toText { type := [.array], prefixItems := [] }) "{\"type\":\"array\"}"
   checkEq "an empty tuple: no items at all"
     (toText (Schema.tuple [])) "{\"type\":\"array\",\"items\":false,\"minItems\":0,\"maxItems\":0}"
   checkEq "an empty anyOf on a string node is not written (the validator does not read it)"
-    (toText { kind := .string, anyOf := some [] }) "{\"type\":\"string\"}"
+    (toText { type := [.string], anyOf := [] }) "{\"type\":\"string\"}"
   checkEq "Point's schema"
     (toText (schemaOf Point))
     "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\",\"minimum\":0},\"label\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}},\"additionalProperties\":false,\"required\":[\"x\",\"y\"]}"
@@ -512,17 +533,37 @@ def reader : CheckM Unit := do
   -- strictness: a keyword not implemented is refused, never ignored
   checkEq "pattern is refused, not ignored" (readOf "{\"type\":\"string\",\"pattern\":\"^a$\"}")
     "at the root: keyword not implemented by this validator: pattern"
-  checkEq "if/then is refused" (readOf "{\"if\":{\"type\":\"string\"},\"then\":{\"minLength\":1}}")
-    "at the root: keyword not implemented by this validator: if"
+  checkEq "uniqueItems is refused" (readOf "{\"type\":\"array\",\"uniqueItems\":true}")
+    "at the root: keyword not implemented by this validator: uniqueItems"
+  -- allOf, not, if/then/else: implemented with the 2020-12-shaped type
+  checkEq "if/then: then applies when if matches" (readThenValidate "{\"if\":{\"type\":\"string\"},\"then\":{\"minLength\":2}}" "\"a\"")
+    "if matched and then did not: String of 1 characters out of range (expected min=2)"
+  checkEq "…and not when if does not" (readThenValidate "{\"if\":{\"type\":\"string\"},\"then\":{\"minLength\":2}}" "1") "ok"
+  checkEq "if/else: else applies when if does not match" (readThenValidate "{\"if\":{\"type\":\"string\"},\"else\":{\"minimum\":5}}" "1")
+    "if did not match and else did not either: Value 1 out of range (expected min=5 )"
+  checkEq "then without if asserts nothing (Core §10.2.2.2)" (readThenValidate "{\"then\":false}" "1") "ok"
+  checkEq "allOf: every one" (readThenValidate "{\"allOf\":[{\"type\":\"integer\"},{\"minimum\":2}]}" "1")
+    "Schema 1 of allOf does not match: Value 1 out of range (expected min=2 )"
+  checkEq "not: refuses what it matches" (readThenValidate "{\"not\":{\"type\":\"string\"}}" "\"a\"")
+    "The schema under not matched"
+  checkEq "…and admits what it does not" (readThenValidate "{\"not\":{\"type\":\"string\"}}" "1") "ok"
+  checkEq "allOf with type and a $ref-free conjunction reads back" (readOf "{\"type\":\"string\",\"allOf\":[{\"minLength\":1}],\"not\":{\"const\":\"x\"}}")
+    "{\"type\":\"string\",\"allOf\":[{\"minLength\":1}],\"not\":{\"const\":\"x\"}}"
   checkEq "a keyword of an earlier draft that the 2020-12 meta-schema still lists is refused"
     (readOf "{\"type\":\"object\",\"dependencies\":{\"a\":[\"b\"]}}")
     "at the root: keyword not implemented by this validator: dependencies"
   -- an unknown name: an annotation (2020-12 §6.5)
+  checkEq "a near miss is read past (an annotation) …" (readOf "{\"type\":\"string\",\"maxlength\":2}") "{\"type\":\"string\"}"
+  checkEq "…and reported as a warning, located"
+    ((nearMisses (parse! "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\" maxLength\":2}},\"Required\":[\"a\"]}")).map (·.describe))
+    ["at the root: Required is not a keyword and asserts nothing; did you mean required?",
+     "at /properties/a:  maxLength is not a keyword and asserts nothing; did you mean maxLength?"]
+  checkEq "no near miss in an emitted document" ((nearMisses (toValue (schemaOf Point))).length) 0
   checkEq "an unknown name is an annotation: read past" (readOf "{\"type\":\"string\",\"x-vendor\":1}")
     "{\"type\":\"string\"}"
   checkEq "…at any depth, with any value"
     (readOf "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-ui\":{\"pattern\":\"x\"}}}}")
-    "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"additionalProperties\":true}"
+    "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}"
   checkEq "…and it asserts nothing" (readThenValidate "{\"type\":\"string\",\"x-vendor\":1}" "\"a\"") "ok"
   checkEq "…beside $ref too" (readOf
     "{\"$defs\":{\"N\":{\"type\":\"string\"}},\"$ref\":\"#/$defs/N\",\"x-vendor\":1}")
@@ -533,7 +574,7 @@ def reader : CheckM Unit := do
   -- `format`: an annotation (2020-12 §7.2.1's default)
   checkEq "format is an annotation: read, asserting nothing" (readOf
     "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"format\":\"email\"}}}")
-    "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"additionalProperties\":true}"
+    "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}"
   checkEq "…so a string that is no email validates"
     (readThenValidate "{\"type\":\"string\",\"format\":\"email\"}" "\"not an email\"") "ok"
   checkEq "…and its value is still checked: a string" (readOf "{\"format\":5}")
@@ -564,10 +605,10 @@ def reader : CheckM Unit := do
   checkEq "oneOf below properties, the fork's Option field" (readThenValidate
     "{\"type\":\"object\",\"properties\":{\"to\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}},\"additionalProperties\":false}"
     "{\"to\":7}") "Invalid property 'to': No schema in oneOf matched"
-  checkEq "oneOf beside type is refused" (readOf "{\"type\":\"string\",\"oneOf\":[{\"minLength\":1}]}")
-    "at the root: oneOf together with type is not supported"
-  checkEq "oneOf beside anyOf is refused" (readOf "{\"anyOf\":[{}],\"oneOf\":[{}]}")
-    "at the root: anyOf together with oneOf is not supported"
+  checkEq "oneOf beside type: both read, both applied" (readThenValidate "{\"type\":\"string\",\"oneOf\":[{\"minLength\":1}]}" "1")
+    "Type mismatch: expected string, got number"
+  checkEq "oneOf beside anyOf: both read" (readOf "{\"anyOf\":[{}],\"oneOf\":[{}]}")
+    "{\"anyOf\":[{}],\"oneOf\":[{}]}"
   checkEq "an empty oneOf is refused" (readOf "{\"oneOf\":[]}")
     "at the root: oneOf must be a non-empty array of schemas"
   checkEq "an unknown keyword inside oneOf is refused, located" (readOf "{\"oneOf\":[{\"pattern\":\"x\"}]}")
@@ -575,13 +616,13 @@ def reader : CheckM Unit := do
   -- 2020-12's meanings, not the derived types' defaults
   checkEq "absent additionalProperties is open (2020-12), not closed"
     (readOf "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}")
-    "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"additionalProperties\":true}"
+    "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}"
   checkEq "additionalProperties: false alone admits no member"
     (readThenValidate "{\"type\":\"object\",\"additionalProperties\":false}" "{\"a\":1}")
     "Unknown property: a"
-  checkEq "additionalProperties as a schema is not implemented"
-    (readOf "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}}")
-    "at the root: additionalProperties must be a boolean (a schema here is not implemented)"
+  checkEq "additionalProperties as a schema: each other member against it"
+    (readThenValidate "{\"type\":\"object\",\"properties\":{\"a\":{}},\"additionalProperties\":{\"type\":\"string\"}}" "{\"a\":1,\"b\":2}")
+    "Invalid property 'b': Type mismatch: expected string, got number"
   -- the vocabulary added with the reader
   checkEq "maxLength" (readThenValidate "{\"type\":\"string\",\"maxLength\":3}" "\"abcd\"")
     "String of 4 characters out of range (expected max=3)"
@@ -594,40 +635,79 @@ def reader : CheckM Unit := do
   checkEq "a count may not be -1" (readOf "{\"type\":\"string\",\"minLength\":-1}")
     "at the root: minLength must be a non-negative integer"
   -- type arrays, enum and const
-  checkEq "type array: one alternative per type" (readOf "{\"type\":[\"string\",\"null\"],\"maxLength\":2}")
-    "{\"anyOf\":[{\"type\":\"string\",\"maxLength\":2},{\"type\":\"null\",\"maxLength\":2}]}"
-  checkEq "type array with an enum: null only if the enum has it"
+  checkEq "type array: read as a set of types" (readOf "{\"type\":[\"string\",\"null\"],\"maxLength\":2}")
+    "{\"type\":[\"string\",\"null\"],\"maxLength\":2}"
+  checkEq "type array with an enum: null is of a listed type and refused by the enum"
     (readThenValidate "{\"type\":[\"string\",\"null\"],\"enum\":[\"a\",\"b\"]}" "null")
-    "Type mismatch: expected string, got null"
-  checkEq "…which reads as the string enum alone" (readOf "{\"type\":[\"string\",\"null\"],\"enum\":[\"a\",\"b\"]}")
-    "{\"type\":\"string\",\"enum\":[\"a\",\"b\"]}"
-  checkEq "enum with null, no type" (readOf "{\"enum\":[\"a\",null]}")
-    "{\"anyOf\":[{\"type\":\"string\",\"enum\":[\"a\"]},{\"type\":\"null\"}]}"
-  checkEq "const is a one-value enum" (readOf "{\"const\":\"circle\"}") "{\"type\":\"string\",\"enum\":[\"circle\"]}"
-  checkEq "an integer enum is not implemented" (readOf "{\"type\":\"integer\",\"enum\":[1,2]}")
-    "at the root: enum values must be strings or null, not a number"
+    "Invalid enum value 'null'. Allowed: [a, b]"
+  checkEq "enum with null, no type: null validates" (readThenValidate "{\"enum\":[\"a\",null]}" "null") "ok"
+  checkEq "const: equal by value (1.0 is 1, Core §4.2.2)" (readThenValidate "{\"const\":1}" "1.0") "ok"
+  checkEq "an integer enum: equality by value" (readThenValidate "{\"type\":\"integer\",\"enum\":[1,2]}" "2.0") "ok"
+  checkEq "an object enum: members in any order (Core §4.2.2)"
+    (readThenValidate "{\"enum\":[{\"a\":1,\"b\":[true,null]}]}" "{\"b\":[true,null],\"a\":1}") "ok"
+  checkEq "…and a different value refused"
+    (readThenValidate "{\"enum\":[{\"a\":1}]}" "{\"a\":2}") "Invalid enum value '{\"a\":2}'. Allowed: [{\"a\":1}]"
   checkEq "a type twice" (readOf "{\"type\":[\"string\",\"string\"]}") "at the root: type names string more than once"
   checkEq "type and enum disjoint: nothing validates"
-    (readThenValidate "{\"type\":\"integer\",\"enum\":[\"a\"]}" "1") "No schema in anyOf matched"
-  -- combinations the validator does not implement
-  checkEq "type with anyOf" (readOf "{\"type\":\"string\",\"anyOf\":[{\"minLength\":1}]}")
-    "at the root: anyOf together with type is not supported"
-  checkEq "anyOf with a type-specific keyword" (readOf "{\"anyOf\":[{\"type\":\"string\"}],\"minLength\":1}")
-    "at the root: anyOf together with minLength is not supported"
+    (readThenValidate "{\"type\":\"integer\",\"enum\":[\"a\"]}" "1") "Invalid enum value '1'. Allowed: [a]"
+  -- combinations: every keyword applies (2020-12 Core §7.1)
+  checkEq "type with anyOf: both apply" (readThenValidate "{\"type\":\"string\",\"anyOf\":[{\"minLength\":1}]}" "\"\"")
+    "No schema in anyOf matched"
+  checkEq "anyOf with a type-specific keyword: both apply" (readThenValidate "{\"anyOf\":[{\"type\":\"string\"}],\"minLength\":1}" "\"\"")
+    "String of 0 characters out of range (expected min=1)"
   checkEq "a type-specific keyword without type constrains its own type only"
     (readThenValidate "{\"properties\":{\"a\":{\"type\":\"string\"}}}" "{\"a\":1}")
-    "No schema in anyOf matched"
+    "Invalid property 'a': Type mismatch: expected string, got number"
   checkEq "…and passes another type" (readThenValidate "{\"properties\":{\"a\":{\"type\":\"string\"}}}" "7") "ok"
   checkEq "anyOf: [] is not a 2020-12 schema" (readOf "{\"anyOf\":[]}")
     "at the root: anyOf must be a non-empty array of schemas"
+  -- 2020-12 Validation §6.2, §6.5, §8 and Appendix A, added after the first release
+  checkEq "multipleOf: an exact decimal multiple validates (0.3 of 0.1)" (readThenValidate "{\"type\":\"number\",\"multipleOf\":0.1}" "0.3")
+    "ok"
+  checkEq "multipleOf: a non-multiple is refused" (readThenValidate "{\"type\":\"number\",\"multipleOf\":0.1}" "0.35")
+    "Value 0.35 is not a multiple of 0.1"
+  checkEq "multipleOf on an integer" (readThenValidate "{\"type\":\"integer\",\"multipleOf\":2}" "3")
+    "Value 3 is not a multiple of 2"
+  checkEq "multipleOf 0 is refused (strictly greater than 0)" (readOf "{\"multipleOf\":0}")
+    "at the root: multipleOf must be a number greater than 0"
+  checkEq "exclusiveMinimum: the bound itself is refused" (readThenValidate "{\"type\":\"integer\",\"exclusiveMinimum\":0}" "0")
+    "Value 0 is not greater than 0"
+  checkEq "…and above it validates" (readThenValidate "{\"type\":\"integer\",\"exclusiveMinimum\":0}" "1")
+    "ok"
+  checkEq "exclusiveMaximum compared exactly across scales" (readThenValidate "{\"type\":\"number\",\"exclusiveMaximum\":1.5}" "1.50")
+    "Value 1.50 is not less than 1.5"
+  checkEq "minProperties" (readThenValidate "{\"type\":\"object\",\"minProperties\":1}" "{}")
+    "Object of 0 members out of range (expected min=1)"
+  checkEq "maxProperties" (readThenValidate "{\"type\":\"object\",\"maxProperties\":1}" "{\"a\":1,\"b\":2}")
+    "Object of 2 members out of range (expected max=1)"
+  checkEq "dependentRequired: a present member's dependency missing" (readThenValidate "{\"type\":\"object\",\"dependentRequired\":{\"a\":[\"b\"]}}" "{\"a\":1}")
+    "Member a requires member b"
+  checkEq "…present" (readThenValidate "{\"type\":\"object\",\"dependentRequired\":{\"a\":[\"b\"]}}" "{\"a\":1,\"b\":2}")
+    "ok"
+  checkEq "…and nothing required when the member is absent" (readThenValidate "{\"type\":\"object\",\"dependentRequired\":{\"a\":[\"b\"]}}" "{\"b\":1}")
+    "ok"
+  checkEq "dependentRequired names a dependency twice: refused" (readOf "{\"dependentRequired\":{\"a\":[\"b\",\"b\"]}}")
+    "at the root: dependentRequired names b more than once"
+  checkEq "the content keywords are annotations: read, asserting nothing" (readThenValidate "{\"type\":\"string\",\"contentEncoding\":\"base64\",\"contentMediaType\":\"application/json\",\"contentSchema\":{\"type\":\"object\"}}" "\"not base64 at all\"")
+    "ok"
+  checkEq "contentSchema must be a schema" (readOf "{\"contentSchema\":3}")
+    "at the root: contentSchema must be a schema (an object or a boolean)"
+  checkEq "definitions is $defs (Validation Appendix A)" (readOf "{\"definitions\":{\"N\":{\"type\":\"string\"}},\"$ref\":\"#/definitions/N\"}")
+    "{\"type\":\"string\"}"
+  checkEq "…a separate container: #/$defs/N does not find definitions' N" (readOf "{\"definitions\":{\"N\":{\"type\":\"string\"}},\"$ref\":\"#/$defs/N\"}")
+    "at the root: $ref to a definition that does not exist: N"
+  checkEq "…every definitions entry read, referenced or not" (readOf "{\"definitions\":{\"U\":{\"pattern\":\"x\"}},\"type\":\"string\"}")
+    "at /definitions/U: keyword not implemented by this validator: pattern"
+  checkEq "…and only at the root" (readOf "{\"type\":\"array\",\"items\":{\"definitions\":{}}}")
+    "at /items: definitions is read only at the document's root"
   -- boolean schemas
   checkEq "true is {}" (readThenValidate "true" "[1]") "ok"
-  checkEq "false admits nothing" (readThenValidate "false" "null") "No schema in anyOf matched"
+  checkEq "false admits nothing" (readThenValidate "false" "null") "No value is valid against the schema false"
   checkEq "a number is not a schema" (readOf "3") "at the root: a schema is an object or a boolean, not a number"
   -- references
   checkEq "a local $ref is inlined" (readOf
     "{\"$defs\":{\"Name\":{\"type\":\"string\",\"minLength\":1}},\"type\":\"object\",\"properties\":{\"n\":{\"$ref\":\"#/$defs/Name\"}},\"required\":[\"n\"]}")
-    "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\",\"minLength\":1}},\"additionalProperties\":true,\"required\":[\"n\"]}"
+    "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\",\"minLength\":1}},\"required\":[\"n\"]}"
   checkEq "a definition name is an RFC 6901 token" (readOf
     "{\"$defs\":{\"a/b~c\":{\"type\":\"null\"}},\"$ref\":\"#/$defs/a~1b~0c\"}") "{\"type\":\"null\"}"
   checkEq "the emitter escapes it" (toText (Schema.anyOfSchemas [Schema.null] (refName := some "a/b")))

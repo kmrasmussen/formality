@@ -8,9 +8,16 @@ derived encoders write only what their published schemas admit.
 A JSON Schema as a Lean value, `Json.Schema`, over formality-rfc8259's JSON
 value `Rfc8259.JsonValue`, and around it:
 
+* **the schema type**, in 2020-12's shape: one field per keyword, `type` a
+  set of instance types, every keyword applied independently — `allOf`,
+  `anyOf`, `oneOf`, `not` and `if`/`then`/`else` beside anything. A list
+  keyword's `[]` is the keyword absent, so an empty `anyOf`, `oneOf`, `allOf`
+  or `prefixItems`, which 2020-12 forbids, has no inhabitant;
 * **the validator**, `Json.Schema.validate : Schema → JsonValue → Except
-  ValidationError Unit`: total (well-founded, not `partial`), with soundness
-  and completeness theorems per schema form;
+  ValidationError Unit`: total (well-founded, not `partial`), and **decides
+  exactly the specification**: `validateJson_ok_iff : validateJson s v = .ok ()
+  ↔ Valid s v`, where `Json.Schema.Valid` transcribes 2020-12's keyword
+  definitions, one conjunct per keyword;
 * **the emitter**, `Json.Schema.toValue` / `toText`, which writes a schema as a
   2020-12 document (definitions hoisted to `$defs`, references as
   `#/$defs/<name>`);
@@ -37,7 +44,7 @@ enforced.** A member of a schema object that is not a keyword this package
 implements is one of two things, and the reader treats them oppositely:
 
 * **A keyword JSON Schema 2020-12 defines and this package does not implement**
-  (`"pattern"`, `"allOf"`, `"not"`, `"if"`/`"then"`/`"else"`, `"$dynamicRef"`, …) is
+  (`"pattern"`, `"uniqueItems"`, `"contains"`, `"$dynamicRef"`, …) is
   **refused**, with a named error, at every schema position of the document
   and its `$defs`. We know what it means and cannot honour it, and ignoring it
   is the attack: `{"type":"string","pattern":"^[a-z]+$"}`, read by ignoring
@@ -50,12 +57,16 @@ implements is one of two things, and the reader treats them oppositely:
   2020-12 validator, so the document reads exactly as it would without it
   (`ofValueWith_unknown_annotation`). One consequence to know: a misspelt
   keyword (`"maxlength"` for `"maxLength"`) is such a name, and is read as
-  asserting nothing — as every 2020-12 validator reads it.
+  asserting nothing — as every 2020-12 validator reads it. `Json.Schema.nearMisses`
+  lists every name that differs from a keyword only in case or surrounding
+  whitespace, located, for a client to log: a warning, never a refusal.
 
 The pure annotations of 2020-12 (`title`, `description`, `examples`,
-`default`, `$comment`, `deprecated`, `readOnly`, `writeOnly`, and `format`,
-which 2020-12 §7.2.1 makes an annotation by default) are read, and their
-values type-checked.
+`default`, `$comment`, `deprecated`, `readOnly`, `writeOnly`; `format`,
+which 2020-12 §7.2.1 makes an annotation by default; and the content
+vocabulary, `contentEncoding`, `contentMediaType`, `contentSchema`, which
+"do not function as validation assertions") are read, and their values
+type-checked.
 
 **Repeated member names are refused**, as in formality-json: an object that
 names a member twice does not validate, against any object schema. A validator
@@ -83,21 +94,25 @@ All proofs are free of `sorry` and `native_decide`.
 
 | guarantee | theorem / Spec | file |
 |---|---|---|
+| **The validator decides exactly 2020-12's keyword definitions**, for every schema and every value: `validate s v = .ok () ↔ Valid s v` | `Json.Schema.validateJson_ok_iff`, `Json.Schema.validate_ok_iff`; `Json.Schema.Valid` | `JsonSchema2020/Semantics.lean` |
 | Every value a type's encoder writes validates against the type's published schema (proved for every base instance; generated for every derived type) | `Json.Schema.Conforms` (class, field `valid`) | `JsonSchema2020/Conforms.lean` |
 | Members that fit validate as an object: the rule every derived structure's conformance proof concludes with | `Json.Schema.Fits.validate`, `Json.Schema.validateJson_obj_object` | `JsonSchema2020/Bridge.lean` |
-| An object that validates against any object schema names each member once | `Json.Schema.validateJson_object_nodup` | `JsonSchema2020/Completeness.lean` |
+| An object that validates against a schema constraining objects names each member once (`{}`, `true`, accepts every value, Core §4.3.2; a repeated name's meaning is undefined, Core §4.2.1, and refused rather than read one way) | `Json.Schema.validateJson_object_nodup` | `JsonSchema2020/Completeness.lean` |
 | Every `required` name is a member of an object that validates | `Json.Schema.validateJson_object_required` | `JsonSchema2020/Completeness.lean` |
 | A closed object that validates names no member its `properties` does not | `Json.Schema.validateJson_object_closed` | `JsonSchema2020/Completeness.lean` |
 | `integer` validates only numbers whose value is an integer, within range (`1.0` yes, `1.5` no) | `Json.Schema.validateJson_integer_complete` | `JsonSchema2020/Completeness.lean` |
 | A `oneOf` schema validates a value if and only if exactly one alternative does | `Json.Schema.validateJson_oneOf_iff` | `JsonSchema2020/Completeness.lean` |
 | `minLength`/`maxLength` and `minItems`/`maxItems` are enforced, not only published | `Json.Schema.validateJson_string_length_complete`, `Json.Schema.validateJson_array_count_complete` | `JsonSchema2020/Completeness.lean` |
+| The numeric keywords, both directions: inclusive and exclusive bounds and `multipleOf` (exact divisibility, no rounding) | `Json.Schema.validateNumber_ok_iff` (`JsonSchema2020/Semantics.lean`), `Json.Schema.isMultipleOf_iff`, `Json.Schema.validateJson_number_keywords_complete` | `JsonSchema2020/Completeness.lean` |
+| `minProperties`/`maxProperties` and `dependentRequired` are enforced; `dependentRequired` both directions | `Json.Schema.validateJson_object_counts_complete`, `Json.Schema.checkDependentRequired_ok_iff` (`JsonSchema2020/Semantics.lean`) | `JsonSchema2020/Completeness.lean` |
+| `enum` and `const` compare by instance equality (Core §4.2.2): `1.0` equals `1`, objects regardless of member order | `Json.Schema.jsonEq` (the definition `Valid` is stated through) | `JsonSchema2020/Validate.lean` |
 | The reader reads back what the emitter writes, for every canonical schema within the bounds | `Json.Schema.ofValueWith_toValue` | `JsonSchema2020/ReadTheory.lean` |
 | A keyword 2020-12 defines and this package does not implement, at any schema position of a document (root, subschemas, every `$defs` entry, referenced or not), refuses the document | `Json.Schema.ofValueWith_refuses_unimplemented` | `JsonSchema2020/ReadTheory.lean` |
 | A name no 2020-12 vocabulary defines is an annotation: the document, or any schema object read, reads as it does without it (2020-12 §6.5) | `Json.Schema.ofValueWith_unknown_annotation`, `Json.Schema.read_unknown_annotation` | `JsonSchema2020/ReadTheory.lean` |
 | `prefixItems` checks each item against the schema at its position and constrains no length: an array shorter than the prefix, `[]` included, validates (2020-12 §10.3.1.1) | `Json.Schema.validatePrefixItems_ok_iff`, `Json.Schema.validateJson_prefixItems_empty` | `JsonSchema2020/Soundness.lean` |
 | A tuple (`α × β`) states its arity: what validates against it is an array of exactly its length, each item valid at its position | `Json.Schema.validateJson_tuple_complete` | `JsonSchema2020/Completeness.lean` |
-| An `anyOf` or `oneOf` of no alternative admits nothing, so writing it as `false` is exact | `Json.Schema.validateJson_isFalse` | `JsonSchema2020/Completeness.lean` |
-| Every `prefixItems`, `anyOf` and `oneOf` the emitter writes, at every schema position of the document, is a non-empty array (2020-12 §10.2.1.2–3, §10.3.1.1) | `Json.Schema.toValue_schemaArrays_nonempty` | `JsonSchema2020/ReadTheory.lean` |
+| `false` (`Schema.nothing`, `{"not": {}}`) admits nothing | `Json.Schema.validateJson_nothing` | `JsonSchema2020/Soundness.lean` |
+| An empty `anyOf`, `oneOf`, `allOf` or `prefixItems` has no inhabitant (`[]` is the keyword absent), and every one the emitter writes, at every schema position of the document, is a non-empty array (2020-12 §10.2.1, §10.3.1.1) | `Json.Schema.toValue_schemaArrays_nonempty` | `JsonSchema2020/ReadTheory.lean` |
 | A `$schema` naming another dialect is refused as such | `Json.Schema.ofValueWith_refuses_dialect` | `JsonSchema2020/ReadTheory.lean` |
 | A `$ref` that is not a fragment is refused as remote (never fetched); every definition name the emitter writes reads back as itself | `Json.Schema.refDefinition_remote`, `Json.Schema.refDefinition_refTarget` | `JsonSchema2020/ReadTheory.lean` |
 | The unique-names property has teeth: it refutes, in the kernel, a pipeline that collapses repeats last-wins before validating | `JsonSchemaTest.uniqueNamesSpec` (a `Formality.Spec`) | `test/JsonSchemaTest.lean` |
@@ -106,16 +121,20 @@ All proofs are free of `sorry` and `native_decide`.
 | The refusal of unimplemented keywords refutes the reader that drops every name it does not implement | `JsonSchemaTest.unimplementedKeywordSpec` (a `Formality.Spec`) | `test/JsonSchemaEvaluated.lean` |
 | Reading unknown names as annotations refutes the reader that refused them (this package's until 2026-11) | `JsonSchemaTest.unknownAnnotationSpec` (a `Formality.Spec`) | `test/JsonSchemaEvaluated.lean` |
 
-Soundness theorems for every form (what makes a value validate:
+`validateJson_ok_iff` is the theorem the others are corollaries of. The
+soundness lemmas (what makes a value validate against each constructor:
 `validateJson_object_correct`, `validateJson_anyOf_correct`,
-`validateJson_integer_range`, and the rest in `JsonSchema2020/Soundness.lean`)
-and completeness theorems (what a successful validation says about the value,
-`JsonSchema2020/Completeness.lean`) are stated over `validateJson`, of which
-`validate` is the public name (`validate schema v := validateJson schema v`).
+`validateJson_integer_range`, …, `JsonSchema2020/Soundness.lean`) are the
+form the deriving handler applies; the completeness theorems
+(`JsonSchema2020/Completeness.lean`) read a keyword off a success, for every
+schema — no longer only for one `kind`. All are stated over `validateJson`,
+of which `validate` is the public name.
 The suite applies the round trip to derived schemas, closing its
 `canonical` side condition by `decide`: `point_roundTrip`, `color_roundTrip`,
 `account_roundTrip`, `chat_roundTrip`, `box_roundTrip`, `pair_roundTrip`
-(a tuple, its `items: false` included), `nothing_roundTrip` (`false`), and
+(a tuple, its `items: false` included), `nothing_roundTrip` (`false`),
+`keywords_roundTrip` and `objectKeywords_roundTrip` (the keywords added
+after the first release), and
 `oneOf_roundTrip` for a hand-built `oneOf`.
 
 ## Axioms
@@ -152,7 +171,7 @@ it is `@[expose]`d. Here a body is exposed only when it **is** the
 specification a client is entitled to compute with, never because some client
 happened to evaluate it; each exposure says why at its site. By kind:
 
-* **2020-12's own spellings** (`Json.Schema.Kind.typeName?`,
+* **2020-12's own spellings** (`Json.Schema.InstanceType.name`,
   `Json.Schema.Keyword.name`, `Json.Schema.dialect2020`): the standard's
   normative names, through which a client writes a keyword instead of a
   string literal.
@@ -180,7 +199,7 @@ Hidden, and reached through theorems only: the validator
 (`Json.Schema.validateJson` and its helpers), the emitter, the reader, the reference bookkeeping, the keyword tables. Their
 *names* can appear in the soundness theorems' hypotheses
 (`validateJson_object_correct` takes `checkRequired req ms = .ok ()`), and
-the lemmas (`checkRequired_of_mem`, `checkUnknownFields_of_mem`,
+the lemmas (`checkRequired_of_mem`, `validateAdditional_of_known`,
 `validateProps_of_valid`, `validateArrayItems_of_forall`) discharge those
 hypotheses from plain facts, so a client never unfolds a helper.
 
@@ -199,36 +218,27 @@ What is not proved, what is only tested, and what is trusted.
 
 * **A subset of 2020-12.** The validator implements the keywords in the
   dialect table below, and the reader refuses the rest of 2020-12's by name
-  (a name 2020-12 does not define is read as an annotation, above): `"allOf"`,
-  `"not"`, `"if"`/`"then"`/`"else"`, `"pattern"`, `"patternProperties"`,
-  `"propertyNames"`, `"dependentRequired"`, `"dependentSchemas"`,
-  `"unevaluatedProperties"`, `"unevaluatedItems"`, `"contains"` and its bounds,
-  `"uniqueItems"`, `"exclusiveMinimum"`/`"exclusiveMaximum"`, `"multipleOf"`,
-  `"minProperties"`/`"maxProperties"`, `"$id"`, `"$anchor"`, `"$dynamicRef"`,
-  `"$dynamicAnchor"`, `"$vocabulary"` and the `"content…"` keywords, and
-  four names the 2020-12 dialect meta-schema still lists from earlier drafts
-  (`"definitions"`, `"dependencies"`, `"$recursiveAnchor"`,
-  `"$recursiveRef"`; `Json.Schema.unimplemented2020` says why). Many real
-  schemas use `"pattern"`, `"allOf"` or `"if"`/`"then"`; such a schema is
-  refused. Refusal is the safe direction, not support. `"pattern"` waits on a
+  (a name 2020-12 does not define is read as an annotation, above):
+  `"pattern"`, `"patternProperties"`,
+  `"propertyNames"`, `"dependentSchemas"`, `"unevaluatedProperties"`,
+  `"unevaluatedItems"`, `"contains"` and its bounds, `"uniqueItems"`,
+  `"$id"`, `"$anchor"`, `"$dynamicRef"`, `"$dynamicAnchor"`, `"$vocabulary"`,
+  and three names the 2020-12 dialect meta-schema still lists from earlier
+  drafts (`"dependencies"`, `"$recursiveAnchor"`, `"$recursiveRef"`;
+  `Json.Schema.unimplemented2020` says why). Many real
+  schemas use `"pattern"`; such a schema is refused. Refusal is the safe direction, not support. `"pattern"` waits on a
   verified ECMA-262 regular-expression engine, a package of its own.
-* **Faithfulness to 2020-12 is argued, not proved.** There is no formal 2020-12
-  semantics in this package to state "what validates against `ofValue doc` is
-  exactly what 2020-12 says validates against `doc`" against. The reader's
-  combination rules are argued in `JsonSchema2020.Read`'s docstring and pinned by
-  kernel-checked examples at their likely mistakes, not by quantified
-  theorems. For the same reason the unknown-keyword strengthening is a
-  refinement *by construction* (a document is either refused or read into a
-  schema whose every keyword is enforced), not by a refinement theorem.
-* **`Json.Schema` can hold combinations its validator ignores.** The schema
-  type is kind-dispatched: the `string` branch of the validator never looks at
-  `anyOf`, and the `any` branch looks at nothing. No derived schema holds such
-  a combination, and the reader produces none (it refuses `type`, `enum` or a
-  type-specific keyword beside `anyOf`, and splits a `type` array into one
-  alternative per type), pinned by `read_type_anyOf_refused`. But a
-  hand-built `Schema` can. Removing those inhabitants needs a 2020-12-shaped
-  schema type whose validator applies every keyword; that is a redesign, and
-  it would also make a refinement theorem statable.
+* **`Valid` is a transcription, checked by reading.** `validateJson_ok_iff`
+  proves the validator decides `Valid`; that `Valid` says what the
+  specification says is the reading of one conjunct per keyword against its
+  definition (`JsonSchema2020.Semantics`), with its primitives —
+  `typeMatches`, `jsonEq`, `decimalLt`, `isMultipleOf` — definitions, not
+  theorems (`decimalLt` against the rationals, `jsonEq` against §4.2.2, are
+  not proved). There is also no theorem that what validates against
+  `ofValue doc` is what 2020-12 says validates against `doc`: the reader now
+  maps every keyword to its own field, so the statement is close to the
+  round trip, but the document's meaning is not a Lean value here, and the
+  unknown-keyword strengthening stays a refinement *by construction*.
 * **`$ref`: local `#/$defs/<name>` only, inlined, not recursive.** The reader
   resolves such a reference inside the document and inlines it, so the result
   is a finite tree. A remote reference is refused
@@ -237,7 +247,8 @@ What is not proved, what is only tested, and what is trusted.
   `SchemaError.Reason.unresolvedRef`, never `{}`; a reference to a definition
   already being expanded on the same path is
   `SchemaError.Reason.recursiveRef`, since a recursive schema has no
-  finite inlining; a `$ref` beside an assertion is refused. The bounds
+  finite inlining; a `$ref` beside another keyword is refused (2020-12
+  applies both; inlining it under an `allOf` would do so, and is not built). The bounds
   (`Bounds`: `Bounds.maxDepth` 64, which is also the reader's termination measure;
   `Bounds.maxRefs` 1000 expansions in the whole document) refuse a hostile document
   such as 21 definitions each referring twice to the next (2^20 nodes). The
@@ -263,14 +274,9 @@ What is not proved, what is only tested, and what is trusted.
   field. `Option α` under `Option` publishes the same ambiguity formality-json's
   codec has (`NeverNull`), rather than resolving it.
 * **The other round trip is not stated.** `ofValueWith_toValue` covers
-  `ofValue ∘ toValue` on canonical schemas. `toValue ∘ ofValue` (that what the
-  reader returns is canonical) is true of every form examined, and not
-  stated. The emitter writes `false` for an `anyOf` or `oneOf` of no
-  alternative (`Schema.isFalse`; until 2026-11 it wrote `{"anyOf":[]}`, which
-  2020-12 forbids) and omits an empty `prefixItems`; `false` reads back as
-  `Schema.nothing`, so an empty `oneOf`, or an empty `anyOf` carrying a
-  `description`, is written correctly but does not read back as itself, and
-  `canonical` excludes it.
+  `ofValue ∘ toValue` on canonical schemas (no `refName`, no name twice where
+  the reader refuses one). `toValue ∘ ofValue` is true of every form examined,
+  and not stated.
 * **The emitted text is pinned by the suite, not by a theorem.** The emitter is
   well-founded, so the kernel does not evaluate it; the exact
   documents for a structure, an open structure, a mixed inductive and a
@@ -318,27 +324,36 @@ What is not proved, what is only tested, and what is trusted.
 
 ### The dialect: what is validated and what is read
 
+Every keyword is validated independently of the others (Core §7.1), and read
+into its own field.
+
 | 2020-12 keyword | validated | read | notes |
 |---|---|---|---|
-| `type` | one kind | one name, or an array (`["string","null"]` reads as `anyOf`, one alternative per type) | |
-| `enum` | strings | strings and `null`; other values refused | the derived enums' tags |
-| `const` | | a string or `null`, read as a one-value `enum` | |
+| `type` | yes, a set of types (`integer`: a number with a zero fractional part) | one name, or an array of distinct names | |
+| `enum`, `const` | yes, instance equality (Core §4.2.2: `1.0` is `1`, members in any order) | any values | |
 | `properties` | yes | yes, each name once | in order |
-| `additionalProperties` | boolean only | boolean only; absent reads as `true`, as 2020-12 specifies for an absent `additionalProperties` | not a schema |
+| `additionalProperties` | yes, a schema | a schema (`true`/`false` included); absent, every member allowed | derived types: `false`, or `true` under `@[open_world]` |
 | `required` | yes | distinct names | |
-| `items` | schema form | schema form | |
+| `items` | yes | a schema | |
 | `prefixItems` | yes, each item that exists; no length constraint (§10.3.1.1) | non-empty | a tuple states its arity with `minItems`/`maxItems` and `items: false` |
-| `anyOf` | yes | non-empty; not beside `type`, `enum`/`const` or a type-specific keyword | |
-| `oneOf` | yes, exactly one (`validateJson_oneOf_iff`) | as `anyOf`, and not beside `anyOf`; never read as `anyOf` | nothing derives it |
+| `allOf`, `anyOf` | yes | non-empty | an empty one has no inhabitant |
+| `oneOf` | yes, exactly one (`validateJson_oneOf_iff`) | non-empty | nothing derives it |
+| `not` | yes | a schema | `false` is `{"not": {}}` |
+| `if`, `then`, `else` | yes (`then`/`else` without `if` assert nothing) | schemas | |
 | `minimum`, `maximum` | yes, exact decimals | yes | inclusive |
 | `minLength`, `maxLength` | yes | yes; `2.0` is a count | Unicode scalar values |
 | `minItems`, `maxItems` | yes | yes | |
+| `multipleOf` | yes, exactly (`0.3` is a multiple of `0.1`) | a number above 0 | `isMultipleOf_iff` |
+| `exclusiveMinimum`, `exclusiveMaximum` | yes, exact decimals | yes | strict |
+| `minProperties`, `maxProperties` | yes | yes | members, each named once |
+| `dependentRequired` | yes | an object of arrays of distinct names | `checkDependentRequired_ok_iff` |
 | `$ref` | emitted as `#/$defs/<name>` | `#/$defs/<name>` inlined; see The honest wall | |
 | `$defs` | emitted at the root | root only; every definition read, referenced or not | |
+| `definitions` | not emitted | as `$defs` (Validation Appendix A), a container of its own: `#/definitions/<name>` | |
 | `$schema` | not emitted | root only; anything but 2020-12 refused first | |
-| `true` / `false` schemas | `false` emitted for an `anyOf`/`oneOf` of none | `{}` / `anyOf []` (`Schema.nothing`) | `items: false` after a tuple's prefix |
-| `title`, `description`, `examples`, `default`, `$comment`, `deprecated`, `readOnly`, `writeOnly`, `format` | annotations | accepted, value type checked, assert nothing | 2020-12 §7.2.1, §8.3, §9 |
-| every other 2020-12 keyword, and `"definitions"`, `"dependencies"`, `"$recursiveAnchor"`, `"$recursiveRef"` | no | refused, "not implemented" | `Json.Schema.unimplemented2020` |
+| `true` / `false` schemas | `false` emitted for `Schema.nothing`; `true` for `{}` under `items` and `additionalProperties` | `{}` / `Schema.nothing` | |
+| `title`, `description`, `examples`, `default`, `$comment`, `deprecated`, `readOnly`, `writeOnly`, `format`, `contentEncoding`, `contentMediaType`, `contentSchema` | annotations | accepted, value type checked, assert nothing | 2020-12 §7.2.1, §8.3, §9; Validation §8 |
+| every other 2020-12 keyword, and `"dependencies"`, `"$recursiveAnchor"`, `"$recursiveRef"` | no | refused, "not implemented" | `Json.Schema.unimplemented2020` |
 | anything else (`"x-vendor"`, ...) | no | an annotation: read past, asserting nothing | 2020-12 §6.5 |
 
 ## Provenance and licence
@@ -414,8 +429,8 @@ the derived types' `HasSchema` and `Conforms` instances (generated proofs,
 elaborated in `test/JsonSchemaTest.lean` against only what a client of the
 library sees), the six `Formality.Spec`s, the round trips of derived
 schemas, and kernel-checked reader examples
-(`read_absent_additionalProperties_open`, `read_type_anyOf_refused`,
-`read_typeArray_enum_no_null`, `read_false_nothing`,
+(`read_absent_additionalProperties_open`, `read_type_anyOf_both`,
+`read_typeArray_enum`, `read_false_nothing`,
 `read_unknown_annotation_string`, in
 `test/JsonSchemaEvaluated.lean`, the one module that sees the reader's body).
 

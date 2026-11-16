@@ -244,13 +244,15 @@ Exposed, as every instance is by default — rightly: a published schema is a
 value ("What is exposed here"). -/
 instance : HasSchema UInt64 :=
   ⟨Schema.string (desc := some "An unsigned 64-bit integer, as a decimal string.")⟩
-instance : Conforms UInt64 := ⟨fun _ => by simp [schemaOf, HasSchema.schema, validateJson, Schema.string, encode, encodeIntString]⟩
+instance : Conforms UInt64 := ⟨fun _ => by
+  simp only [schemaOf, HasSchema.schema, encode, encodeIntString]; exact validateJson_string_desc _ _⟩
 
 /-- Exposed, as every instance is by default — rightly: a published schema is a
 value ("What is exposed here"). -/
 instance : HasSchema Int64 :=
   ⟨Schema.string (desc := some "A signed 64-bit integer, as a decimal string.")⟩
-instance : Conforms Int64 := ⟨fun _ => by simp [schemaOf, HasSchema.schema, validateJson, Schema.string, encode, encodeIntString]⟩
+instance : Conforms Int64 := ⟨fun _ => by
+  simp only [schemaOf, HasSchema.schema, encode, encodeIntString]; exact validateJson_string_desc _ _⟩
 
 /-- Exposed, as every instance is by default — rightly: a published schema is a
 value ("What is exposed here"). -/

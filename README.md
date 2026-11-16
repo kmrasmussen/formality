@@ -83,7 +83,7 @@ the MIT licence (`formality-json-schema/LICENSE-MIT`); those files are
 ## Provenance
 
 This tree is exported from the Formality Project's workspace (revision
-`0262e43aa85e3c4d173b7a64f37b3a9138d1bb59`) by its release tool, which copies exactly the files an
+`6c777b4bf25f7456ec7ca6c43084982cef3c8643`) by its release tool, which copies exactly the files an
 explicit allow-list names, adds the licence material above, and refuses to
 write the tree if a scan for secrets, host names, personal paths or addresses
 finds anything. Contributions are welcome as issues and pull requests here;

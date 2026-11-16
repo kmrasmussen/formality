@@ -20,17 +20,17 @@ MUT_LIBS=(FormalityJsonSchema JsonSchemaEvaluated jsonschematest)
 mutations() {
 # The validator's object rules: the two Specs' properties.
 mutate "S1 an object naming a member twice is validated anyway (the fork, via Lean.Json)" JsonSchema2020/Validate.lean \
-  '          match Parse.firstRepeated (names ms) with' \
-  '          match (none : Option String) with' breaks:validateJson_object_parts
+  '    match Parse.firstRepeated (names ms) with' \
+  '    match (none : Option String) with' breaks:validateKind_ok_iff
 mutate "S2 additionalProperties: false is not enforced (every schema opened)" JsonSchema2020/Validate.lean \
-  '  if open_ then .ok () else checkUnknownFields fields props' \
-  '  if true then .ok () else checkUnknownFields fields props' breaks:validateJson_object_closed
+  '         | some extra => validateAdditional schema.properties extra ms' \
+  '         | some _ => .ok ()' breaks:validateKind_ok_iff
 mutate "S3 a missing required member is skipped" JsonSchema2020/Validate.lean \
   '      | none => .error (.missingRequired field)' \
   '      | none => checkRequired rest ms' breaks:checkRequired_complete
 mutate "S4 integer accepts a fraction (the fork: any number)" JsonSchema2020/Validate.lean \
-  '          | none => .error (.notInteger n)' \
-  '          | none => validateRange n schema.minimum schema.maximum' breaks:validateJson_integer_complete
+  '  | .integer, .num n => (integral? n).isSome' \
+  '  | .integer, .num _ => true' breaks:integer_not_fraction
 mutate "S5 anyOf with no matching alternative passes" JsonSchema2020/Validate.lean \
   '  | [] => .error .anyOfNoMatch' \
   '  | [] => .ok ()' breaks:validateAnyOf_complete
@@ -38,8 +38,8 @@ mutate "S6 a decimal bound compared at its own scale, not the other's" JsonSchem
   '  a.mantissa * (10 : Int) ^ b.exponent < b.mantissa * (10 : Int) ^ a.exponent' \
   '  a.mantissa * (10 : Int) ^ a.exponent < b.mantissa * (10 : Int) ^ b.exponent' suite:jsonschematest
 mutate "S7 items after prefixItems are indexed from 0 (the fork)" JsonSchema2020/Validate.lean \
-  '                        prefixSchemas.length' \
-  '                        0' suite:jsonschematest
+  '             schema.prefixItems.length' \
+  '             0' suite:jsonschematest
 # The Specs' implementations.
 mutate "S8 uniqueNamesSpec's implementation is the fork's pipeline" test/JsonSchemaTest.lean \
   '  impl := validateJson
@@ -75,8 +75,8 @@ mutate "S14 anyOf published as oneOf (the fork: 2020-12's oneOf means exactly on
   '  | items => "items" | prefixItems => "prefixItems" | anyOf => "oneOf"' breaks:names_nodup
 # Was suite:jsonschematest until the reader: the round trip now refuses it.
 mutate "S15 additionalProperties always published false (the fork)" JsonSchema2020/Emit.lean \
-  '  | .additionalProperties => w.properties.map fun _ => .bool schema.additionalProperties' \
-  '  | .additionalProperties => w.properties.map fun _ => .bool false' breaks:assemble_emit
+  '  | .additionalProperties => w.additionalProperties' \
+  '  | .additionalProperties => some (.bool false)' breaks:readChildren_emit
 # Lean-free at run time.
 mutate "S16 the handler's Lean import made run-time (libLean in every executable deriving a schema)" JsonSchema2020/Derive.lean \
   'public meta import Lean.Elab.Deriving.Basic' \
@@ -101,25 +101,27 @@ mutate "R2 a foreign \$schema is not noticed (read as 2020-12)" JsonSchema2020/R
   '        | .str u => if u = dialect2020 then none else some u' \
   '        | .str _ => none' breaks:ofValueWith_refuses_dialect
 mutate "R3 a \$ref's /\$defs/ segment is not checked (#/properties/x names a definition)" JsonSchema2020/Read.lean \
-  '        | some ⟨[d, name]⟩ => if d = Keyword.defs.name then .ok name else .error { reason := .unsupportedRef r }' \
-  '        | some ⟨[_, name]⟩ => .ok name' breaks:refDefinition_local
+  '        | some ⟨[d, name]⟩ =>
+          if d = Keyword.defs.name then .ok (.defs, name)' \
+  '        | some ⟨[d, name]⟩ =>
+          if true then .ok (.defs, name)' breaks:refDefinition_local
 mutate "R4 an absent additionalProperties reads as closed (the derived types' default, not 2020-12's)" JsonSchema2020/Read.lean \
-  '  | some ps, none => (some ps, true)' \
-  '  | some ps, none => (some ps, false)' breaks:read_absent_additionalProperties_open
+  '  let additionalProperties ← readOne .additionalProperties r (m.get .additionalProperties)' \
+  '  let additionalProperties ← (fun o => o.orElse fun _ => some Schema.nothing) <$> readOne .additionalProperties r (m.get .additionalProperties)' breaks:read_absent_additionalProperties_open
 # Retargeted when `oneOf` was added: `shape` reads `anyOf` and `oneOf` through one
 # `applicator`, so the mutant now reads `type` beside either.
-mutate "R5 type beside anyOf is read, and the anyOf dropped by the string branch" JsonSchema2020/Read.lean \
-  '    | some _, _, _ => combo k.name Keyword.type.name' \
-  '    | some _, _, _ => .ok node' breaks:read_type_anyOf_refused
-mutate "R6 a type array's null alternative ignores the enum" JsonSchema2020/Read.lean \
-  '  | some (_, nullOk), k => k == .string || (k == .null && nullOk)' \
-  '  | some (_, _), k => k == .string || k == .null' breaks:read_typeArray_enum_no_null
+mutate "R5 type beside anyOf: the anyOf dropped (what the kind-dispatched type did)" JsonSchema2020/Read.lean \
+  '         dependentRequired := dependentRequired.getD [], allOf := c.allOf, anyOf := c.anyOf,' \
+  '         dependentRequired := dependentRequired.getD [], allOf := c.allOf, anyOf := if type.isEmpty then c.anyOf else [],' breaks:read_type_anyOf_both
+mutate "R6 a type array's enum dropped" JsonSchema2020/Read.lean \
+  '  let enum ← readEnum (m.get .enum)' \
+  '  let enum ← if type.length > 1 then pure none else readEnum (m.get .enum)' breaks:read_typeArray_enum
 mutate "R7 the false schema reads as true" JsonSchema2020/Read.lean \
-  '    | .bool b => pure (if b then Schema.any else Schema.anyOfSchemas [])' \
+  '    | .bool b => pure (if b then Schema.any else Schema.nothing)' \
   '    | .bool _ => pure Schema.any' breaks:read_false_nothing
 mutate "R8 a recursive \$ref is not detected where it closes (runs to the depth bound)" JsonSchema2020/Read.lean \
-  '    if stack.contains name then fail (.recursiveRef name) else do' \
-  '    if false then fail (.recursiveRef name) else do' suite:jsonschematest
+  '    if stack.contains key then fail (.recursiveRef key.2) else do' \
+  '    if false then fail (.recursiveRef key.2) else do' suite:jsonschematest
 mutate "R9 the \$ref budget is never exhausted (2^20 nodes from 21 definitions)" JsonSchema2020/Read.lean \
   '  | 0 => .error { reason := .tooManyRefs }' \
   '  | 0 => .ok ((), 0)' suite:jsonschematest
@@ -130,7 +132,7 @@ mutate "R11 an unreferenced definition is not read (its pattern passes)" JsonSch
   '    readAllDefs b.maxDepth defs defs' \
   '    pure ()' breaks:ofValueWith_refuses_unimplemented
 mutate "R12 \$schema/\$defs below the root are accepted" JsonSchema2020/Read.lean \
-  '    if k == .schema || k == .defs then .error { reason := .misplaced k.name } else' \
+  '    if k == .schema || k == .defs || k == .definitions then .error { reason := .misplaced k.name } else' \
   '    if false then .error { reason := .misplaced k.name } else' suite:jsonschematest
 mutate "R13 \$ref beside an assertion is accepted (the assertion dropped)" JsonSchema2020/Read.lean \
   '    else .error { reason := .refWithSiblings k.name }' \
@@ -142,11 +144,11 @@ mutate "R14 unimplementedKeywordSpec's implementation is the lenient reader" tes
   satisfies := fun _ _ _ hm hu' breaks:unimplementedKeywordSpec
 # The vocabulary added with it.
 mutate "V1 maxLength is published but not enforced" JsonSchema2020/Validate.lean \
-  '              if countWithin s.length schema.minLength schema.maxLength then .ok ()' \
-  '              if true then .ok ()' breaks:validateJson_string_length_complete
+  '  if countWithin s.length schema.minLength schema.maxLength then .ok ()' \
+  '  if true then .ok ()' breaks:validateString_ok_iff
 mutate "V2 minItems is published but not enforced" JsonSchema2020/Validate.lean \
-  '          if !countWithin items.length schema.minItems schema.maxItems then' \
-  '          if false then' breaks:validateJson_array_count_complete
+  '    if !countWithin items.length schema.minItems schema.maxItems then' \
+  '    if false then' breaks:validateKind_ok_iff
 mutate "V3 minLength is enforced but not published (the emitted document says less)" JsonSchema2020/Emit.lean \
   '  | .minLength => schema.minLength.map natValue' \
   '  | .minLength => none' breaks:assemble_emit
@@ -158,19 +160,19 @@ mutate "O2 oneOf with no matching alternative passes" JsonSchema2020/Validate.le
   '      | none => .error .oneOfNoMatch' \
   '      | none => .ok ()' breaks:validateOneOf_ok_iff
 mutate "O3 oneOf is read as anyOf (admits a value two alternatives accept)" JsonSchema2020/Read.lean \
-  '  | none, some alts => applicator .oneOf { kind := .oneOf, oneOf := some alts, description }' \
-  '  | none, some alts => applicator .oneOf { kind := .anyOf, anyOf := some alts, description }' breaks:assemble_emit
+  '         oneOf := c.oneOf, not := c.not,' \
+  '         oneOf := [], not := c.not,' breaks:assemble_emit
 mutate "O4 exactlyOneSpec's implementation is the fork's oneOf" test/JsonSchemaTest.lean \
   '  impl := validateJson
-  satisfies := fun _ v h' \
+  satisfies := fun alts v h => by' \
   '  impl := oneOfAsAnyOf
-  satisfies := fun _ v h' breaks:exactlyOneSpec
-mutate "O5 oneOf beside anyOf is read (one of them dropped)" JsonSchema2020/Read.lean \
-  '  | some _, some _ => combo Keyword.anyOf.name Keyword.oneOf.name' \
-  '  | some alts, some _ => applicator .anyOf { kind := .anyOf, anyOf := some alts, description }' suite:jsonschematest
+  satisfies := fun alts v h => by' breaks:exactlyOneSpec
+mutate "O5 oneOf beside anyOf: the oneOf not applied (one keyword per node, the old type's limit)" JsonSchema2020/Validate.lean \
+  '  both (validateOneOfKw schema.oneOf json) <|' \
+  '  both (if schema.anyOf.isEmpty then validateOneOfKw schema.oneOf json else .ok ()) <|' breaks:validateJson_ok_iff
 mutate "F1 format read as an assertion it never enforces (its value unchecked)" JsonSchema2020/Vocabulary.lean \
-  '  | writeOnly | format => .annotation' \
-  '  | writeOnly => .annotation' suite:jsonschematest
+  '  | writeOnly | format | contentEncoding | contentMediaType | contentSchema => .annotation' \
+  '  | writeOnly | contentEncoding | contentMediaType | contentSchema => .annotation' suite:jsonschematest
 # `JsonValue.Bounded d`: its schema is `{}`, and must stay true.
 mutate "B1 Bounded d publishes MCP's structuredContent shape, an open object (false of an array or a scalar)" JsonSchema2020/Conforms.lean \
   'instance {d : Nat} : HasSchema (Bounded d) := ⟨Schema.any⟩' \
@@ -201,15 +203,59 @@ mutate "A1 prefixItems refuses an array shorter than itself (the fork, and this 
           match validateJson s item with
           | .error e => .error (.arrayItemInvalid idx e)' breaks:validatePrefixItems_ok_iff
 mutate "A2 a tuple publishes prefixItems alone, its arity unstated" JsonSchema2020/Keywords.lean \
-  '  { kind := .array, prefixItems := some schemas, items := some nothing,
+  '  { type := [.array], prefixItems := schemas, items := some nothing,
     minItems := some schemas.length, maxItems := some schemas.length }' \
-  '  { kind := .array, prefixItems := some schemas }' breaks:validateJson_tuple_complete
-mutate "E1 an empty anyOf is written as {\"anyOf\":[]}" JsonSchema2020/Emit.lean \
-  '  | .anyOf => w.anyOf.bind schemaArray' \
-  '  | .anyOf => w.anyOf.map .arr' breaks:toValueCore_schemaArray
-mutate "E2 an applicator of no alternative is written as its members (false written as {})" JsonSchema2020/Emit.lean \
-  '    if schema.isFalse then .bool false else' \
-  '    if false then .bool false else' breaks:toValueCore_isFalse
+  '  { type := [.array], prefixItems := schemas }' breaks:validateJson_tuple_complete
+mutate "E1 an absent list keyword written as an empty array ({\"anyOf\":[]})" JsonSchema2020/Emit.lean \
+  '  | [] => none
+  | v :: vs => some (.arr (v :: vs))' \
+  '  | [] => some (.arr [])
+  | v :: vs => some (.arr (v :: vs))' breaks:schemaArray_ne_nil
+mutate "E2 false written as its members ({\"not\":{}})" JsonSchema2020/Emit.lean \
+  '    if schema.isNothing then .bool false else' \
+  '    if false then .bool false else' breaks:toValueCore_isNothing
+# The keywords added after the first release (2026-11-16): Validation §6.2,
+# §6.5, and Appendix A's `definitions`.
+mutate "K1 multipleOf read but not enforced" JsonSchema2020/Validate.lean \
+  '  | some d => if isMultipleOf n d then .ok () else .error (.notMultipleOf n d)' \
+  '  | some _ => .ok ()' breaks:validateNumber_ok_iff
+mutate "K2 an exclusive bound compared inclusively (the bound itself admitted)" JsonSchema2020/Validate.lean \
+  '  if lo.all (decimalLt · n) && hi.all (decimalLt n ·) then .ok ()' \
+  '  if lo.all (fun l => !decimalLt n l) && hi.all (fun h => !decimalLt h n) then .ok ()' breaks:validateNumber_ok_iff
+mutate "K3 a dependentRequired dependency skipped" JsonSchema2020/Validate.lean \
+  '      | some f => .error (.dependentRequiredMissing dep f)' \
+  '      | some _ => checkDependentRequired ms rest' breaks:checkDependentRequired_ok_iff
+mutate "K4 minProperties/maxProperties read but not enforced" JsonSchema2020/Validate.lean \
+  '  if !countWithin ms.length schema.minProperties schema.maxProperties then' \
+  '  if false then' breaks:validateJson_object_counts_complete
+mutate "K5 multipleOf enforced but not published" JsonSchema2020/Emit.lean \
+  '  | .multipleOf => schema.multipleOf.map .num' \
+  '  | .multipleOf => none' breaks:assemble_emit
+mutate "K6 #/definitions/x looked up among \$defs (one container for two)" JsonSchema2020/Read.lean \
+  '          else if d = Keyword.definitions.name then .ok (.definitions, name)' \
+  '          else if d = Keyword.definitions.name then .ok (.defs, name)' breaks:refDefinition_local
+mutate "K7 an unreferenced definitions entry not read (its pattern passes)" JsonSchema2020/Read.lean \
+  '    readAllDefs b.maxDepth defs defs' \
+  '    readAllDefs b.maxDepth defs ds' breaks:ofValueWith_refuses_unimplemented
+mutate "K8 contentSchema's value not checked to be a schema" JsonSchema2020/Read.lean \
+  '  | (.contentSchema, .obj _) | (.contentSchema, .bool _) => .ok ()' \
+  '  | (.contentSchema, _) => .ok ()' suite:jsonschematest
+# The 2020-12-shaped type (2026-11-17): allOf, not, if/then/else, instance equality.
+mutate "N1 not ignored" JsonSchema2020/Validate.lean \
+  '    | .ok () => .error (if n.isEmpty then .falseSchema else .notMatched)' \
+  '    | .ok () => .ok ()' breaks:validateNot_ok_iff
+mutate "N2 allOf stops at its first alternative" JsonSchema2020/Validate.lean \
+  '      | .ok () => validateAllOf rest json (idx + 1)' \
+  '      | .ok () => .ok ()' breaks:validateAllOf_ok_iff
+mutate "N3 then not applied when if matches" JsonSchema2020/Validate.lean \
+  '        | .error e => .error (.thenInvalid e)' \
+  '        | .error _ => .ok ()' breaks:validateIf_ok_iff
+mutate "N4 numbers compared as written (1.0 is not 1), not by value (Core §4.2.2)" JsonSchema2020/Validate.lean \
+  '    | .num a, .num b => decimalEq a b' \
+  '    | .num a, .num b => a == b' suite:jsonschematest
+mutate "N5 an object enum compared member by member in order (Core §4.2.2: unordered)" JsonSchema2020/Validate.lean \
+  '    | .obj ms, .obj ns => ms.length == ns.length && membersIn ms ns' \
+  '    | .obj ms, .obj ns => ms.length == ns.length && membersIn ms ns && (ms.map (·.1)) == (ns.map (·.1))' suite:jsonschematest
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

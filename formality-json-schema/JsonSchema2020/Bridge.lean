@@ -67,21 +67,6 @@ theorem checkRequired_of_mem (req : List String) (ms : Members)
     simp only [checkRequired, hv]
     exact ih fun r' hr' => h r' (List.Mem.tail _ hr')
 
-theorem checkUnknownFields_of_mem (ms : Members) (props : List (String × Schema))
-    (h : ∀ k ∈ names ms, k ∈ props.map (·.1)) : checkUnknownFields ms props = .ok () := by
-  induction ms with
-  | nil => simp [checkUnknownFields]
-  | cons m rest ih =>
-    obtain ⟨k, v⟩ := m
-    simp only [checkUnknownFields]
-    have hk := h k (by simp [names])
-    obtain ⟨⟨k', s⟩, hmem, hk'⟩ := List.mem_map.mp hk
-    have hfind : (props.find? (fun (name, _) => name == k)).isSome := by
-      rw [List.find?_isSome]; exact ⟨(k', s), hmem, by simpa using hk'⟩
-    obtain ⟨val, hval⟩ := Option.isSome_iff_exists.mp hfind
-    rw [hval]
-    exact ih fun k'' hk'' => h k'' (by simp only [names, List.map_cons, List.mem_cons]; exact Or.inr hk'')
-
 theorem validateProps_of_valid (props : List (String × Schema)) (ms : Members)
     (h : ∀ name s, (name, s) ∈ props → ∀ v, member? ms name = some v →
       validateJson s v = .ok ()) : validateProps props ms = .ok () := by
@@ -105,7 +90,7 @@ theorem validateJson_obj_object (props : List (String × Schema)) (req : List St
       validateJson s v = .ok ()) :
     validateJson (Schema.object props req) (.obj ms) = .ok () :=
   validateJson_object_correct props req ms hNodup (checkRequired_of_mem req ms hReq)
-    (checkUnknownFields_of_mem ms props hKeys) (validateProps_of_valid props ms hValid)
+    hKeys (validateProps_of_valid props ms hValid)
 
 /-! ## `Fits`: the four facts, built by rules -/
 

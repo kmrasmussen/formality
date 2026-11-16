@@ -5,6 +5,7 @@ module
 
 public import JsonSchema2020.Keywords
 public import JsonSchema2020.Validate
+public import JsonSchema2020.Semantics
 public import JsonSchema2020.Emit
 public import JsonSchema2020.Vocabulary
 public import JsonSchema2020.Read

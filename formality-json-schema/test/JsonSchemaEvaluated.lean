@@ -112,37 +112,38 @@ def unknownAnnotationSpec : Formality.Spec Reader where
 
 /-! ## The reader's 2020-12 meanings, kernel-checked -/
 
-/-- **An absent `additionalProperties` is open** (2020-12 §10.3.2.3), not the
-derived types' closed default: a reader taking `Schema`'s default would refuse
-every member a received schema does not name. -/
+/-- **An absent `additionalProperties` is absent** — every member allowed
+(Core §10.3.2.3), not the derived types' closed default: a reader taking a
+derived type's default would refuse every member a received schema does not
+name. -/
 theorem read_absent_additionalProperties_open :
     (ofValue (.obj [("type", .str "object"), ("properties", .obj [])])).toOption.map
-      (·.additionalProperties) = some true := by decide
+      (·.additionalProperties.isNone) = some true := by decide
 
-/-- **`Keyword.type` beside `Keyword.anyOf` is refused**: the validator's `string` branch never
-looks at `anyOf`, so reading both would drop the `anyOf`. -/
-theorem read_type_anyOf_refused :
-    (ofValue (.obj [("type", .str "string"), ("anyOf", .arr [.obj [("minLength", .num ⟨1, 0⟩)]])])).toBool
-      = false := by decide
+/-- **`type` beside `anyOf` is read, both kept**: the schema type applies
+every keyword (until 2026-11 the kind-dispatched type could hold only one,
+and the reader refused the pair). -/
+theorem read_type_anyOf_both :
+    (ofValue (.obj [("type", .str "string"), ("anyOf", .arr [.obj [("minLength", .num ⟨1, 0⟩)]])])).toOption.map
+      (fun s => (s.type, s.anyOf.length)) = some ([.string], 1) := by decide
 
-/-- **`type: [string, null]` with a string `enum` reads as a string enum
-alone** — no `null` alternative, which would admit `null` without the `enum`
-(the validator's `string` branch refuses `null`). -/
-theorem read_typeArray_enum_no_null :
+/-- **`type: [string, null]` with a string `enum` reads as both, as written**:
+`null` is of a listed type and is refused by the `enum` — independently, as
+2020-12 applies them. -/
+theorem read_typeArray_enum :
     ((ofValue (.obj [("type", .arr [.str "string", .str "null"]),
-        ("enum", .arr [.str "a"])])).toOption.map fun s => (s.kind, s.enum)) =
-      some (.string, some ["a"]) := by decide
+        ("enum", .arr [.str "a"])])).toOption.map fun s => (s.type, s.enum.map List.length)) =
+      some ([.string, .null], some 1) := by decide
 
-/-- **`false` reads as `anyOf []`** (`Schema.nothing`), which admits nothing
-(`validateJson_isFalse`); not as `{}`. -/
+/-- **`false` reads as `Schema.nothing`** (`{"not": {}}`), which admits
+nothing (`validateJson_nothing`); not as `{}`. -/
 theorem read_false_nothing :
-    ((ofValue (.bool false)).toOption.map fun s => (s.kind, s.anyOf.map List.length)) =
-      some (.anyOf, some 0) := by decide
+    (ofValue (.bool false)).toOption.map (·.isNothing) = some true := by decide
 
 /-- **An unknown keyword is read past**: `{"type":"string","x-vendor":1}` reads
 as a string schema — not refused (the reader until 2026-11), and not more. -/
 theorem read_unknown_annotation_string :
     ((ofValue (.obj [("type", .str "string"), ("x-vendor", .num ⟨1, 0⟩)])).toOption.map
-      fun s => (s.kind, s.enum)) = some (.string, none) := by decide
+      fun s => (s.type, s.enum.isNone)) = some ([.string], true) := by decide
 
 end JsonSchemaTest

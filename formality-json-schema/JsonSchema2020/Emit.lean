@@ -26,12 +26,10 @@ public section
 # Writing a schema as a 2020-12 document
 
 `Schema.toValue` writes the keywords as a `JsonValue` object, in a fixed order
-(`type`, `description`, `properties`, `additionalProperties`, `required`,
-`items`, `prefixItems`, `enum`, `minimum`, `maximum`, `anyOf`, then the
-bounds added with the reader, then `oneOf`, which only a schema built by
-hand or read from a document carries). A node that admits nothing — an
-`anyOf` or `oneOf` of no alternative (`Schema.isFalse`) — is written as the
-boolean schema `false`, and a list of subschemas is written only when it is
+(`Keyword.emitOrder`: the order the package has always written, every
+keyword added since written after the ones before it, so a document emitted
+before an addition is unchanged byte for byte). The schema `false` (`Schema.nothing`,
+recognised by `Schema.isNothing`) is written as the boolean schema `false`, and a list of subschemas is written only when it is
 non-empty (`schemaArray`): 2020-12 forbids an empty `prefixItems`, `anyOf` or
 `oneOf` (`toValue_schemaArrays_nonempty`, `JsonSchema2020.ReadTheory`). Recursive
 types' definitions are hoisted to a top-level `$defs`, and each occurrence is
@@ -75,56 +73,81 @@ open Rfc8259 (JsonValue)
 /-- A count (`minLength`, …) as a JSON number: the integer itself. -/
 def natValue (n : Nat) : JsonValue := .num ⟨n, 0⟩
 
-/-- A schema's subschemas, already written: the values of `properties`,
-`items`, `prefixItems`, `anyOf` and `oneOf`. -/
+/-- A schema's subschemas, already written. -/
 structure Written where
-  properties : Option (List (String × JsonValue)) := none
+  properties : List (String × JsonValue) := []
   items : Option JsonValue := none
-  prefixItems : Option (List JsonValue) := none
-  anyOf : Option (List JsonValue) := none
-  oneOf : Option (List JsonValue) := none
+  prefixItems : List JsonValue := []
+  additionalProperties : Option JsonValue := none
+  allOf : List JsonValue := []
+  anyOf : List JsonValue := []
+  oneOf : List JsonValue := []
+  not : Option JsonValue := none
+  «if» : Option JsonValue := none
+  «then» : Option JsonValue := none
+  «else» : Option JsonValue := none
 
-/-- A list of subschemas as the value of `prefixItems`, `anyOf` or `oneOf`:
-2020-12's `schemaArray` (core meta-schema, `minItems: 1`), so an empty list
-writes no member. For `prefixItems` that is exact ("Omitting this keyword has
-the same assertion behavior as an empty array", §10.3.1.1); for `anyOf` and
-`oneOf` the node that holds an empty list as its applicator is written as
-`false` instead (`Schema.isFalse`, `toValueCore`), and on a node of another
-kind the validator does not read them. `schemaArray_ne_nil` is the rule. -/
+/-- A list of subschemas as the value of `prefixItems`, `allOf`, `anyOf` or
+`oneOf`: 2020-12's `schemaArray` (core meta-schema, `minItems: 1`). The empty
+list is the keyword absent (`JsonSchema2020.Keywords`, "Absent and empty
+coincide"), so it writes no member. -/
 def schemaArray : List JsonValue → Option JsonValue
   | [] => none
   | v :: vs => some (.arr (v :: vs))
 
 /-- **What the emitter writes for a list of subschemas is a non-empty
 array** — never `[]`, which 2020-12 forbids for `prefixItems` (§10.3.1.1),
-`anyOf` (§10.2.1.2) and `oneOf` (§10.2.1.3). -/
+`allOf`, `anyOf` and `oneOf` (§10.2.1). -/
 theorem schemaArray_ne_nil {l : List JsonValue} {v : JsonValue} (h : schemaArray l = some v) :
     ∃ x xs, v = .arr (x :: xs) := by
   cases l with
   | nil => cases h
   | cons x xs => cases h; exact ⟨x, xs, rfl⟩
 
+/-- `type`: one name, or an array of them. -/
+def typeValue : List InstanceType → Option JsonValue
+  | [] => none
+  | [t] => some (.str t.name)
+  | ts => some (.arr (ts.map (.str ·.name)))
+
+/-- `dependentRequired`'s value: an object whose every member is an array of
+names (Validation §6.5.4). -/
+def dependentRequiredValue (deps : List (String × List String)) : JsonValue :=
+  .obj (deps.map fun (k, fs) => (k, .arr (fs.map .str)))
+
 /-- **The value `schema` writes for keyword `k`**, `none` when it writes no
-member for it. `w` holds the subschemas, written. Only the keywords of
-`Keyword.emitOrder` have one. -/
+member for it. `w` holds the subschemas, written. -/
 def keywordValue (schema : Schema) (w : Written) : Keyword → Option JsonValue
-  | .type => schema.kind.typeName?.map .str
+  | .type => typeValue schema.type
   | .description => schema.description.map .str
-  | .properties => w.properties.map .obj
-  -- written with `properties`, never alone: the field is consulted only then
-  | .additionalProperties => w.properties.map fun _ => .bool schema.additionalProperties
+  | .properties => if w.properties.isEmpty then none else some (.obj w.properties)
+  | .additionalProperties => w.additionalProperties
   | .required => if schema.required.isEmpty then none else some (.arr (schema.required.map .str))
   | .items => w.items
-  | .prefixItems => w.prefixItems.bind schemaArray
-  | .enum => schema.enum.map fun vals => .arr (vals.map .str)
+  | .prefixItems => schemaArray w.prefixItems
+  | .enum => schema.enum.map .arr
+  | .const => schema.const
   | .minimum => schema.minimum.map .num
   | .maximum => schema.maximum.map .num
-  | .anyOf => w.anyOf.bind schemaArray
-  | .oneOf => w.oneOf.bind schemaArray
+  | .anyOf => schemaArray w.anyOf
+  | .oneOf => schemaArray w.oneOf
+  | .allOf => schemaArray w.allOf
+  | .not => w.not
+  | .«if» => w.«if»
+  | .«then» => w.«then»
+  | .«else» => w.«else»
   | .minLength => schema.minLength.map natValue
   | .maxLength => schema.maxLength.map natValue
   | .minItems => schema.minItems.map natValue
   | .maxItems => schema.maxItems.map natValue
+  | .multipleOf => schema.multipleOf.map .num
+  | .exclusiveMinimum => schema.exclusiveMinimum.map .num
+  | .exclusiveMaximum => schema.exclusiveMaximum.map .num
+  | .minProperties => schema.minProperties.map natValue
+  | .maxProperties => schema.maxProperties.map natValue
+  | .dependentRequired =>
+    if schema.dependentRequired.isEmpty then none
+    else some (dependentRequiredValue schema.dependentRequired)
   | _ => none
 
 /-- **The members of a schema object**: one per keyword of `Keyword.emitOrder` that
@@ -144,46 +167,59 @@ def refMember (name : String) : String × JsonValue := (Keyword.ref.name, .str (
 
 mutual
   /-- The keywords of `schema`, with recursive definitions referenced, not
-  inlined. Use `toValue`. -/
+  inlined; `Schema.nothing` as `false`. Use `toValue`. -/
   def toValueCore (schema : Schema) : JsonValue :=
     match schema.refName with
     | some name => .obj [refMember name]
     | none =>
-    -- an applicator of no alternative admits nothing: 2020-12's `false`
-    if schema.isFalse then .bool false else
+    if schema.isNothing then .bool false else
     .obj (emitMembers schema
-      { properties := match _hp : schema.properties with
-          | some props => some (toValueProps props)
-          | none => none
-        items := match _hi : schema.items with
-          | some itemSchema => some (toValueCore itemSchema)
-          | none => none
-        prefixItems := match _hpi : schema.prefixItems with
-          | some schemas => some (toValueList schemas)
-          | none => none
-        anyOf := match _ho : schema.anyOf with
-          | some schemas => some (toValueList schemas)
-          | none => none
-        oneOf := match _hx : schema.oneOf with
-          | some schemas => some (toValueList schemas)
-          | none => none })
-  termination_by sizeOf schema
+      { properties := toValueProps schema.properties
+        items := toValueBool schema.items
+        prefixItems := toValueList schema.prefixItems
+        additionalProperties := toValueBool schema.additionalProperties
+        allOf := toValueList schema.allOf
+        anyOf := toValueList schema.anyOf
+        oneOf := toValueList schema.oneOf
+        not := toValueOpt schema.not
+        «if» := toValueOpt schema.«if»
+        «then» := toValueOpt schema.«then»
+        «else» := toValueOpt schema.«else» })
+  termination_by (sizeOf schema, 1)
   decreasing_by
     all_goals simp_wf
     all_goals first
-      | omega
-      | exact Schema.sizeOf_properties_lt _ _ _hp
-      | exact Schema.sizeOf_items_lt _ _ _hi
-      | exact Schema.sizeOf_prefixItems_lt _ _ _hpi
-      | exact Schema.sizeOf_anyOf_lt _ _ _ho
-      | exact Schema.sizeOf_oneOf_lt _ _ _hx
+      | (have := Schema.sizeOf_properties_lt schema; omega)
+      | (have := Schema.sizeOf_prefixItems_lt schema; omega)
+      | (have := Schema.sizeOf_allOf_lt schema; omega)
+      | (have := Schema.sizeOf_anyOf_lt schema; omega)
+      | (have := Schema.sizeOf_oneOf_lt schema; omega)
+      | (cases schema; simp; omega)
+
+  /-- An optional subschema, written. -/
+  def toValueOpt (o : Option Schema) : Option JsonValue :=
+    match o with
+    | some s => some (toValueCore s)
+    | none => none
+  termination_by (sizeOf o, 0)
+  decreasing_by all_goals simp_wf; omega
+
+  /-- An optional subschema of `items` or `additionalProperties`, written,
+  the empty schema as `true` (and `false` as `false`, by `toValueCore`): the
+  form these two keywords are conventionally published in. -/
+  def toValueBool (o : Option Schema) : Option JsonValue :=
+    match o with
+    | some s => some (if s.isEmpty then .bool true else toValueCore s)
+    | none => none
+  termination_by (sizeOf o, 0)
+  decreasing_by all_goals simp_wf; omega
 
   /-- `toValueCore` over `properties`. -/
   def toValueProps (props : List (String × Schema)) : List (String × JsonValue) :=
     match props with
     | [] => []
     | (name, s) :: rest => (name, toValueCore s) :: toValueProps rest
-  termination_by sizeOf props
+  termination_by (sizeOf props, 0)
   decreasing_by all_goals simp_wf; omega
 
   /-- `toValueCore` over a list of schemas. -/
@@ -191,7 +227,7 @@ mutual
     match schemas with
     | [] => []
     | s :: rest => toValueCore s :: toValueList rest
-  termination_by sizeOf schemas
+  termination_by (sizeOf schemas, 0)
   decreasing_by all_goals simp_wf; omega
 end
 
@@ -215,13 +251,11 @@ def toValue (schema : Schema) : JsonValue :=
     | none =>
       match toValueCore schema with
       | .obj kvs => .obj ((Keyword.defs.name, defsValue) :: kvs)
-      -- `false` (`Schema.isFalse`): the validator reads none of the node's
-      -- subschemas, so no definition hoisted from them is needed
+      -- `false`: no subschema of it is read, so no definition is needed
       | other => other
 
-/-- The document as text: `toValue`, printed by formality-rfc8259's printer
-(whose round trip is `JsonValue.parse_print`). A schema deeper than the
-printer's depth bound (`defaultMaxDepth`, 512) prints as `null`. -/
+/-- The document as text: `toValue`, printed by formality-rfc8259's printer.
+A schema deeper than the printer's depth bound (512) prints as `null`. -/
 def toText (schema : Schema) : String := (toValue schema).printD
 
 end Json.Schema

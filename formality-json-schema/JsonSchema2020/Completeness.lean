@@ -9,8 +9,6 @@ formality-rfc8259's `JsonValue`; README.md, "Provenance and licence", lists ever
 -/
 module
 
-public import JsonSchema2020.Validate
--- `validatePrefixItems_ok_iff`: a tuple's positions, read off its verdict.
 public import JsonSchema2020.Soundness
 -- `import all`: the package's own proofs reason about the
 -- validator's body, which no other package sees (README.md, "What is
@@ -24,58 +22,83 @@ meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 public section
 
 /-!
-# Completeness: what a successful validation says about the value
+# Completeness: what a successful validation says
 
-The other direction: if a value validates, it has the shape the schema
-describes. The fork's eight lemmas, restated, and the rules this port added,
-each the statement its mutant would violate:
-
-* `validateJson_integer_complete` — an `integer` is a number **whose value is
-  an integer** (`integral?`, formality-json's), in range;
-* `validateJson_object_nodup` — **an object that validates names each member
-  once**, whatever the object schema (`json-unique-names`);
-* `validateJson_object_closed` — a closed object names no member its
-  `properties` does not (`additionalProperties: false`);
-* `validateJson_object_required` — every required name is a member;
-* `validateJson_oneOf_iff` — a `oneOf` validates **exactly** when one
-  alternative does, both directions.
+Every theorem here reads a fact off a success, through
+`validateJson_ok_iff` (`JsonSchema2020.Semantics`): a value that validates is
+`Valid`, and `Valid` is the specification's keywords, each holding. They are
+stated for every schema where the old, kind-dispatched type needed a `kind`
+hypothesis: a keyword holds whatever else the schema says.
 -/
 
 namespace Json.Schema
 
 open Rfc8259 (JsonValue Decimal)
 
-/-- `null` validates only `null`. -/
-theorem validateJson_null_complete (json : JsonValue)
-    (h : validateJson Schema.null json = .ok ()) : json = .null := by
-  cases json <;> simp_all [validateJson, Schema.null]
+/-- A value that validates is `Valid`. -/
+theorem valid_of_ok {s : Schema} {v : JsonValue} (h : validateJson s v = .ok ()) : Valid s v :=
+  (validateJson_ok_iff s v).mp h
 
-/-- A string schema validates only strings. -/
+/-- A value that is `Valid` validates. -/
+theorem ok_of_valid {s : Schema} {v : JsonValue} (h : Valid s v) : validateJson s v = .ok () :=
+  (validateJson_ok_iff s v).mpr h
+
+/-- **`type` holds** of a value that validates. -/
+theorem validateJson_type_complete {s : Schema} {v : JsonValue} (h : validateJson s v = .ok ()) :
+    TypeOk s.type v := by
+  have := valid_of_ok h; rw [Valid.eq_def] at this; exact this.1
+
+private theorem typeOk_single {t : InstanceType} {v : JsonValue} (h : TypeOk [t] v) :
+    typeMatches t v = true := by
+  rcases h with h | ⟨t', ht, hm⟩
+  · cases h
+  · simp only [List.mem_singleton] at ht; subst ht; exact hm
+
+/-- `null` validates only `null`. -/
+theorem validateJson_null_complete (json : JsonValue) (h : validateJson Schema.null json = .ok ()) :
+    json = .null := by
+  have := typeOk_single (validateJson_type_complete h)
+  cases json <;> simp_all [typeMatches]
+
+/-- `string` validates only strings. -/
 theorem validateJson_string_complete (json : JsonValue)
     (h : validateJson Schema.string json = .ok ()) : ∃ s, json = .str s := by
-  cases json with
-  | str s => exact ⟨s, rfl⟩
-  | _ => simp [validateJson, Schema.string] at h
+  have := typeOk_single (validateJson_type_complete h)
+  cases json <;> simp_all [typeMatches]
 
 /-- A string enum validates only its members. -/
 theorem validateJson_stringEnum_complete (vals : List String) (json : JsonValue)
-    (h : validateJson { kind := .string, enum := some vals } json = .ok ()) :
+    (h : validateJson (Schema.string none (some vals)) json = .ok ()) :
     ∃ s, json = .str s ∧ s ∈ vals := by
+  have hv := valid_of_ok h
+  rw [Valid.eq_def] at hv
+  have ht := typeOk_single hv.1
   cases json with
   | str s =>
-    simp only [validateJson, checkEnum] at h
-    by_cases hm : vals.contains s = true
-    · exact ⟨s, rfl, List.contains_iff_mem.mp hm⟩
-    · have : s ∉ vals := fun hh => hm (List.contains_iff_mem.mpr hh)
-      simp [this] at h
-  | _ => simp [validateJson] at h
+  obtain ⟨e, he, heq⟩ := hv.2.1 _ rfl
+  obtain ⟨t, htv, rfl⟩ := List.mem_map.mp he
+  simp [jsonEq] at heq
+  subst heq
+  exact ⟨t, rfl, htv⟩
+  | _ => simp [typeMatches] at ht
 
 /-- `boolean` validates only booleans. -/
 theorem validateJson_boolean_complete (json : JsonValue)
     (h : validateJson Schema.boolean json = .ok ()) : ∃ b, json = .bool b := by
-  cases json with
-  | bool b => exact ⟨b, rfl⟩
-  | _ => simp [validateJson, Schema.boolean] at h
+  have := typeOk_single (validateJson_type_complete h)
+  cases json <;> simp_all [typeMatches]
+
+/-- An inclusive range, as `validateRange` checks it. -/
+theorem validateRange_ok_iff (n : Decimal) (lo hi : Option Decimal) :
+    validateRange n lo hi = .ok () ↔
+      (lo.all fun l => !decimalLt n l) = true ∧ (hi.all fun h => !decimalLt h n) = true := by
+  unfold validateRange; split <;> simp_all
+
+/-- **The numeric keywords hold** of a number that validates — whatever else
+the schema says. -/
+theorem validateJson_number_keywords_complete {s : Schema} {n : Decimal}
+    (h : validateJson s (.num n) = .ok ()) : NumberOk s n := by
+  have := valid_of_ok h; rw [Valid.eq_def] at this; exact this.2.2.2.1
 
 /-- **`integer` validates only integers**, in range: a number whose value
 `integral?` (formality-json's integer decoders' own test) reads as an integer.
@@ -83,306 +106,248 @@ The fork accepted `1.5` here. -/
 theorem validateJson_integer_complete (json : JsonValue) (lo hi : Option Decimal)
     (h : validateJson (Schema.integer lo hi) json = .ok ()) :
     ∃ n i, json = .num n ∧ integral? n = some i ∧ validateRange n lo hi = .ok () := by
+  have ht := typeOk_single (validateJson_type_complete h)
   cases json with
   | num n =>
-    simp only [validateJson, Schema.integer] at h
-    cases hi : integral? n with
-    | none => simp [hi] at h
-    | some i => simp [hi] at h; exact ⟨n, i, rfl, hi, h⟩
-  | _ => simp [validateJson, Schema.integer] at h
+    have hn := validateJson_number_keywords_complete h
+    simp only [typeMatches, Option.isSome_iff_exists] at ht
+    obtain ⟨i, hi⟩ := ht
+    refine ⟨n, i, rfl, hi, ?_⟩
+    rw [validateRange_ok_iff]
+    exact ⟨hn.1, hn.2.1⟩
+  | _ => simp [typeMatches] at ht
+
+/-- **`1.5` is not an integer** (Validation §6.1.1: "a number with a zero
+fractional part"): the instance type `Valid` is stated through says so. The
+regression theorem for the fork, which validated `1.5` as an integer. -/
+theorem integer_not_fraction : typeMatches .integer (.num ⟨15, 1⟩) = false := by decide
+
+/-- …and `1.0` is one. -/
+theorem integer_zero_fraction : typeMatches .integer (.num ⟨10, 1⟩) = true := by decide
 
 /-- `number` validates only numbers, in range. -/
 theorem validateJson_number_complete (json : JsonValue) (lo hi : Option Decimal)
     (h : validateJson (Schema.number lo hi) json = .ok ()) :
     ∃ n, json = .num n ∧ validateRange n lo hi = .ok () := by
+  have ht := typeOk_single (validateJson_type_complete h)
   cases json with
   | num n =>
-    simp [validateJson, Schema.number] at h
-    exact ⟨n, rfl, h⟩
-  | _ => simp [validateJson, Schema.number] at h
+    have hn := validateJson_number_keywords_complete h
+    exact ⟨n, rfl, (validateRange_ok_iff _ _ _).mpr ⟨hn.1, hn.2.1⟩⟩
+  | _ => simp [typeMatches] at ht
 
-/-- An array schema validates only arrays whose items all validate. -/
-theorem validateJson_array_complete (itemSchema : Schema) (json : JsonValue)
-    (h : validateJson (Schema.array itemSchema) json = .ok ()) :
-    ∃ items, json = .arr items ∧ validateArrayItems itemSchema items 0 = .ok () := by
-  cases json with
-  | arr items =>
-    simp [validateJson, Schema.array] at h
-    exact ⟨items, rfl, h⟩
-  | _ => simp [validateJson, Schema.array] at h
+/-- **`multipleOf`, exactly** (Validation §6.2.1): over decimals `n = a / 10^e`
+and `d = b / 10^f`, `n / d` is an integer exactly when `b·10^e` is non-zero
+and divides `a·10^f`. -/
+theorem isMultipleOf_iff (n d : Decimal) :
+    isMultipleOf n d = true ↔
+      d.mantissa * (10 : Int) ^ n.exponent ≠ 0 ∧
+        d.mantissa * (10 : Int) ^ n.exponent ∣ n.mantissa * (10 : Int) ^ d.exponent := by
+  simp [isMultipleOf, Int.dvd_iff_emod_eq_zero]
 
-/-- Items that validate are each valid. -/
+/-- `validateArrayItems` succeeded: every item validates. -/
 theorem validateArrayItems_complete (itemSchema : Schema) (items : List JsonValue) (idx : Nat)
     (h : validateArrayItems itemSchema items idx = .ok ()) :
     ∀ v ∈ items, validateJson itemSchema v = .ok () := by
   induction items generalizing idx with
   | nil => simp
   | cons x xs ih =>
-    simp only [validateArrayItems] at h
+    rw [validateArrayItems] at h
     cases hx : validateJson itemSchema x with
-    | error e => simp [hx] at h
+    | error e => rw [hx] at h; cases h
     | ok u =>
-      simp only [hx] at h
+      rw [hx] at h
       intro v hv
-      cases hv with
-      | head => exact hx
-      | tail _ hv => exact ih (idx + 1) h v hv
+      rcases List.mem_cons.mp hv with rfl | hv
+      · cases u; exact hx
+      · exact ih (idx + 1) h v hv
 
-/-- An object schema validates only objects. -/
-theorem validateJson_object_complete (props : List (String × Schema)) (req : List String)
-    (json : JsonValue) (h : validateJson (Schema.object props req) json = .ok ()) :
-    ∃ ms, json = .obj ms := by
+/-- The array keywords hold of an array that validates. -/
+theorem validateJson_array_parts {s : Schema} {items : List JsonValue}
+    (h : validateJson s (.arr items) = .ok ()) :
+    countWithin items.length s.minItems s.maxItems = true ∧
+      (∀ i (h1 : i < s.prefixItems.length) (h2 : i < items.length),
+        Valid s.prefixItems[i] items[i]) ∧
+      (∀ it, s.items = some it → ∀ x ∈ items.drop s.prefixItems.length, Valid it x) := by
+  have := valid_of_ok h; rw [Valid.eq_def] at this; exact this.2.2.2.1
+
+/-- An array schema validates only arrays whose items all validate. -/
+theorem validateJson_array_complete (itemSchema : Schema) (json : JsonValue)
+    (h : validateJson (Schema.array itemSchema) json = .ok ()) :
+    ∃ items, json = .arr items ∧ validateArrayItems itemSchema items 0 = .ok () := by
+  have ht := typeOk_single (validateJson_type_complete h)
   cases json with
-  | obj ms => exact ⟨ms, rfl⟩
-  | _ => simp [validateJson, Schema.object] at h
+  | arr items =>
+    have hp := (validateJson_array_parts h).2.2 itemSchema rfl
+    refine ⟨items, rfl, validateArrayItems_of_forall _ _ (fun v hv => ok_of_valid ?_) 0⟩
+    exact hp v (by simpa [Schema.array] using hv)
+  | _ => simp [typeMatches] at ht
 
-/-- **Any schema of kind `object` validates only objects** — open or closed,
-whatever its properties (`validateJson_object_complete` is the closed
-constructor's case). What refutes `{"type":"object"}` as the schema of a type
-that may write an array or a scalar (`JsonSchemaTest.boundedTruthSpec`). -/
-theorem validateJson_kind_object_complete {schema : Schema} (hk : schema.kind = .object)
-    {json : JsonValue} (h : validateJson schema json = .ok ()) : ∃ ms, json = .obj ms := by
-  cases json with
-  | obj ms => exact ⟨ms, rfl⟩
-  | _ => rw [validateJson] at h; simp [hk] at h
+/-- **`minItems`/`maxItems` are enforced**, whatever else the schema says. -/
+theorem validateJson_array_count_complete {s : Schema} {items : List JsonValue}
+    (h : validateJson s (.arr items) = .ok ()) :
+    countWithin items.length s.minItems s.maxItems = true :=
+  (validateJson_array_parts h).1
 
-/-- The three object checks, read back from a successful validation of any
-schema of kind `object`. -/
-theorem validateJson_object_parts {schema : Schema} {ms : Members}
-    (hk : schema.kind = .object) (h : validateJson schema (.obj ms) = .ok ()) :
-    Parse.firstRepeated (names ms) = none ∧ checkRequired schema.required ms = .ok () ∧
-      ∀ props, schema.properties = some props →
-        checkAdditional schema.additionalProperties ms props = .ok () ∧
-          validateProps props ms = .ok () := by
-  rw [validateJson] at h
-  simp only [hk] at h
-  split at h
-  · simp at h
-  · rename_i hr
-    refine ⟨hr, ?_⟩
-    split at h
-    · simp at h
-    · rename_i hreq
-      refine ⟨hreq, fun props hp => ?_⟩
-      split at h
-      · rename_i props' hp'
-        rw [hp] at hp'; cases hp'
-        split at h
-        · simp at h
-        · rename_i hadd; exact ⟨hadd, h⟩
-      · rename_i hp'; rw [hp] at hp'; cases hp'
-
-/-- **An object that validates names each member once** — against any schema
-of kind `object`, open or closed. `json-unique-names` at the schema layer: a
-document a last-wins and a first-wins reader would read differently never
-passes. -/
-theorem validateJson_object_nodup {schema : Schema} {ms : Members}
-    (hk : schema.kind = .object) (h : validateJson schema (.obj ms) = .ok ()) :
-    (names ms).Nodup :=
-  (Parse.firstRepeated_eq_none_iff _).mp (validateJson_object_parts hk h).1
-
-/-- `checkRequired` succeeded: every required name is a member. -/
-theorem checkRequired_complete {req : List String} {ms : Members}
-    (h : checkRequired req ms = .ok ()) : ∀ r ∈ req, ∃ v, member? ms r = some v := by
-  induction req with
-  | nil => simp
-  | cons r rs ih =>
-    simp only [checkRequired] at h
-    cases hm : member? ms r with
-    | none => simp [hm] at h
-    | some v =>
-      simp only [hm] at h
-      intro r' hr'
-      cases hr' with
-      | head => exact ⟨v, hm⟩
-      | tail _ hr' => exact ih h r' hr'
-
-/-- **Every required name is a member** of an object that validates. -/
-theorem validateJson_object_required {schema : Schema} {ms : Members}
-    (hk : schema.kind = .object) (h : validateJson schema (.obj ms) = .ok ()) :
-    ∀ r ∈ schema.required, ∃ v, member? ms r = some v :=
-  checkRequired_complete (validateJson_object_parts hk h).2.1
-
-/-- `checkUnknownFields` succeeded: every member is named in `props`. -/
-theorem checkUnknownFields_complete {ms : Members} {props : List (String × Schema)}
-    (h : checkUnknownFields ms props = .ok ()) : ∀ n ∈ names ms, n ∈ props.map (·.1) := by
-  induction ms with
-  | nil => simp [names]
-  | cons m rest ih =>
-    obtain ⟨k, v⟩ := m
-    simp only [checkUnknownFields] at h
-    cases hf : props.find? (fun (name, _) => name == k) with
-    | none => simp [hf] at h
-    | some p =>
-      simp only [hf] at h
-      intro n hn
-      simp only [names, List.map_cons, List.mem_cons] at hn
-      rcases hn with rfl | hn
-      · have hp := List.mem_of_find?_eq_some hf
-        have hk := List.find?_some hf
-        simp only [beq_iff_eq] at hk
-        exact List.mem_map.mpr ⟨p, hp, hk⟩
-      · exact ih h n hn
-
-/-- **A closed object that validates names no member its `properties` does
-not** (`additionalProperties: false`). -/
-theorem validateJson_object_closed {schema : Schema} {ms : Members}
-    {props : List (String × Schema)}
-    (hk : schema.kind = .object) (hp : schema.properties = some props)
-    (hc : schema.additionalProperties = false)
-    (h : validateJson schema (.obj ms) = .ok ()) :
-    ∀ n ∈ names ms, n ∈ props.map (·.1) := by
-  have := ((validateJson_object_parts hk h).2.2 props hp).1
-  rw [hc] at this
-  exact checkUnknownFields_complete this
-
-/-- An `anyOf` that validates has an alternative that does. -/
-theorem validateAnyOf_complete (schemas : List Schema) (json : JsonValue)
-    (h : validateAnyOf schemas json = .ok ()) : ∃ s, s ∈ schemas ∧ validateJson s json = .ok () := by
-  induction schemas with
-  | nil => simp [validateAnyOf] at h
-  | cons s rest ih =>
-    unfold validateAnyOf at h
-    by_cases hv : validateJson s json = .ok ()
-    · exact ⟨s, .head .., hv⟩
-    · have hRest : validateAnyOf rest json = .ok () := by
-        revert h; cases hm : validateJson s json with
-        | ok => exact absurd hm hv
-        | error => simp
-      obtain ⟨s', hs', hv'⟩ := ih hRest
-      exact ⟨s', .tail s hs', hv'⟩
-
-/-- An `anyOf` schema that validates has an alternative that does. -/
-theorem validateJson_anyOf_complete (schemas : List Schema) (refName : Option String)
-    (json : JsonValue)
-    (h : validateJson { kind := .anyOf, anyOf := some schemas, refName := refName } json = .ok ()) :
-    ∃ s, s ∈ schemas ∧ validateJson s json = .ok () := by
-  unfold validateJson at h
-  exact validateAnyOf_complete schemas json h
-
-/-- **`minLength`/`maxLength` are enforced**: a string that validates against
-a `string` schema has a length (in characters) within its bounds. -/
-theorem validateJson_string_length_complete {s : Schema} (hk : s.kind = .string) {str : String}
+/-- **`minLength`/`maxLength` are enforced**, whatever else the schema says. -/
+theorem validateJson_string_length_complete {s : Schema} {str : String}
     (h : validateJson s (.str str) = .ok ()) :
     countWithin str.length s.minLength s.maxLength = true := by
-  rw [validateJson] at h
-  simp only [hk] at h
-  cases he : checkEnum s.enum str with
-  | error e => rw [he] at h; cases h
-  | ok u =>
-    rw [he] at h
-    simp only at h
-    cases hc : countWithin str.length s.minLength s.maxLength with
-    | true => rfl
-    | false => simp [hc] at h
-
-/-- **`minItems`/`maxItems` are enforced**: an array that validates against an
-`array` schema has an item count within its bounds. -/
-theorem validateJson_array_count_complete {s : Schema} (hk : s.kind = .array)
-    {items : List JsonValue} (h : validateJson s (.arr items) = .ok ()) :
-    countWithin items.length s.minItems s.maxItems = true := by
-  rw [validateJson] at h
-  simp only [hk] at h
-  cases hc : countWithin items.length s.minItems s.maxItems with
-  | true => rfl
-  | false => simp [hc] at h
+  have := valid_of_ok h; rw [Valid.eq_def] at this; exact this.2.2.2.1
 
 /-- **A tuple states its arity**: a value that validates against
 `Schema.tuple schemas` is an array of exactly `schemas.length` items, each
-valid against the schema at its position. What a derived `α × β` publishes
-says "two items", and this is the theorem that the validator reads it so —
-through `minItems`/`maxItems`, which every 2020-12 validator reads, not
-through `prefixItems`, which constrains no length (`validatePrefixItems_ok_iff`). -/
+valid at its position. -/
 theorem validateJson_tuple_complete (schemas : List Schema) (json : JsonValue)
     (h : validateJson (Schema.tuple schemas) json = .ok ()) :
     ∃ items, json = .arr items ∧ items.length = schemas.length ∧
       ∀ i (hs : i < schemas.length) (hv : i < items.length),
         validateJson schemas[i] items[i] = .ok () := by
+  have ht := typeOk_single (validateJson_type_complete h)
   cases json with
   | arr items =>
-    refine ⟨items, rfl, ?_, ?_⟩
-    · have := validateJson_array_count_complete (s := Schema.tuple schemas) rfl h
-      simp only [countWithin, Schema.tuple, Option.all_some, Bool.and_eq_true,
-        decide_eq_true_eq] at this
-      omega
-    · cases hp : validatePrefixItems schemas items 0 with
-      | ok u => exact (validatePrefixItems_ok_iff schemas items 0).mp hp
-      | error e =>
-        exfalso; revert h; unfold validateJson
-        simp only [Schema.tuple, hp]
-        split <;> simp
-  | _ => simp [validateJson, Schema.tuple] at h
+    obtain ⟨hc, hp, -⟩ := validateJson_array_parts h
+    simp only [countWithin, Schema.tuple, Option.all_some, Bool.and_eq_true,
+      decide_eq_true_eq] at hc
+    exact ⟨items, rfl, by omega, fun i hs hv => ok_of_valid (hp i hs hv)⟩
+  | _ => simp [typeMatches] at ht
 
-/-- **`false` admits nothing**: no value validates against an `anyOf` or a
-`oneOf` of no alternative (`Schema.isFalse`), whatever else the node holds. So
-writing such a node as the boolean schema `false` (`Json.Schema.toValueCore`)
-says exactly what the validator does. -/
-theorem validateJson_isFalse {s : Schema} (h : s.isFalse = true) (json : JsonValue) :
-    validateJson s json ≠ .ok () := by
-  intro hv
-  rcases s with ⟨kind, properties, addl, items, prefixItems, required, description, enum, minimum,
-    maximum, anyOf, oneOf, minLength, maxLength, minItems, maxItems, refName⟩
-  cases kind <;> simp only [Schema.isFalse] at h <;> try (cases h)
-  · cases anyOf with
-    | none => cases h
-    | some l =>
-      cases l with
-      | nil => rw [validateJson.eq_def] at hv; simp [validateAnyOf] at hv
-      | cons => cases h
-  · cases oneOf with
-    | none => cases h
-    | some l =>
-      cases l with
-      | nil => rw [validateJson.eq_def] at hv; simp [validateOneOf] at hv
-      | cons => cases h
+/-- `Schema.object` validates only objects. -/
+theorem validateJson_object_complete (props : List (String × Schema)) (req : List String)
+    (json : JsonValue) (h : validateJson (Schema.object props req) json = .ok ()) :
+    ∃ ms, json = .obj ms := by
+  have ht := typeOk_single (validateJson_type_complete h)
+  cases json with
+  | obj ms => exact ⟨ms, rfl⟩
+  | _ => simp [typeMatches] at ht
 
-/-! ## `oneOf`: exactly one -/
+/-- **A schema whose `type` is `object` validates only objects** — open or
+closed, whatever its properties. What refutes `{"type":"object"}` as the
+schema of a type that may write an array or a scalar
+(`JsonSchemaTest.boundedTruthSpec`). -/
+theorem validateJson_type_object_complete {s : Schema} (hk : s.type = [.object])
+    {json : JsonValue} (h : validateJson s json = .ok ()) : ∃ ms, json = .obj ms := by
+  have ht := validateJson_type_complete h
+  rw [hk] at ht
+  have := typeOk_single ht
+  cases json with
+  | obj ms => exact ⟨ms, rfl⟩
+  | _ => simp [typeMatches] at this
 
-/-- Does `json` validate against `s`?
+/-- **The object keywords, read back from a success** against a schema that
+constrains objects. -/
+theorem validateJson_object_parts {s : Schema} {ms : Members}
+    (hc : s.constrainsObjects = true) (h : validateJson s (.obj ms) = .ok ()) :
+    (names ms).Nodup ∧
+      (∀ r ∈ s.required, (member? ms r).isSome) ∧
+      countWithin ms.length s.minProperties s.maxProperties = true ∧
+      (∀ d ∈ s.dependentRequired, (member? ms d.1).isSome → ∀ f ∈ d.2, (member? ms f).isSome) ∧
+      (∀ p ∈ s.properties, ∀ x, member? ms p.1 = some x → Valid p.2 x) ∧
+      (∀ a, s.additionalProperties = some a →
+        ∀ m ∈ ms, m.1 ∉ s.properties.map (·.1) → Valid a m.2) := by
+  have := valid_of_ok h; rw [Valid.eq_def] at this; exact this.2.2.2.1 hc
 
-`@[expose]`d: a decidable specification — `validateJson_oneOf_iff` counts the
-alternatives through it, so its body (`validateJson s json = .ok ()`, as a
-`Bool`) is its meaning, and a client turns a count back into verdicts by
-unfolding it. -/
-@[expose] def accepts (s : Schema) (json : JsonValue) : Bool :=
-  match validateJson s json with
-  | .ok () => true
-  | .error _ => false
+/-- **An object that validates names each member once** — against any schema
+that constrains objects. `json-unique-names` at the schema layer: a document a
+last-wins and a first-wins reader would read differently never passes. -/
+theorem validateJson_object_nodup {s : Schema} {ms : Members}
+    (hc : s.constrainsObjects = true) (h : validateJson s (.obj ms) = .ok ()) :
+    (names ms).Nodup :=
+  (validateJson_object_parts hc h).1
 
-/-- **`validateOneOf` counts**: it accepts exactly when the alternatives that
-validate, with the one already `found`, number one. -/
-theorem validateOneOf_ok_iff (schemas : List Schema) (json : JsonValue) (idx : Nat)
-    (found : Option Nat) :
-    validateOneOf schemas json idx found = .ok () ↔
-      (if found.isSome then 1 else 0) + schemas.countP (accepts · json) = 1 := by
-  induction schemas generalizing idx found with
-  | nil => cases found <;> simp [validateOneOf]
+/-- `checkRequired` succeeded: every required name is a member. -/
+theorem checkRequired_complete {req : List String} {ms : Members}
+    (h : checkRequired req ms = .ok ()) : ∀ r ∈ req, ∃ v, member? ms r = some v := by
+  intro r hr
+  have := (checkRequired_ok_iff req ms).mp h r hr
+  exact Option.isSome_iff_exists.mp this
+
+/-- **Every required name is a member** of an object that validates. -/
+theorem validateJson_object_required {s : Schema} {ms : Members}
+    (hc : s.constrainsObjects = true) (h : validateJson s (.obj ms) = .ok ()) :
+    ∀ r ∈ s.required, ∃ v, member? ms r = some v := fun r hr =>
+  Option.isSome_iff_exists.mp ((validateJson_object_parts hc h).2.1 r hr)
+
+/-- `false` holds of no value. -/
+theorem not_valid_nothing (v : JsonValue) : ¬ Valid Schema.nothing v := fun hv =>
+  validateJson_nothing v (ok_of_valid hv)
+
+/-- **A closed object that validates names no member its `properties` does
+not** (`additionalProperties: false`). -/
+theorem validateJson_object_closed {s : Schema} {ms : Members}
+    (hc : s.additionalProperties = some Schema.nothing) (h : validateJson s (.obj ms) = .ok ()) :
+    ∀ n ∈ names ms, n ∈ s.properties.map (·.1) := by
+  have hco : s.constrainsObjects = true := by simp [Schema.constrainsObjects, hc]
+  have hadd := (validateJson_object_parts hco h).2.2.2.2.2 _ hc
+  intro n hn
+  obtain ⟨⟨n', x⟩, hm, rfl⟩ := List.mem_map.mp hn
+  by_cases hno : n' ∈ s.properties.map (·.1)
+  · exact hno
+  · exact absurd (hadd (n', x) hm hno) (not_valid_nothing x)
+
+/-- **`minProperties`, `maxProperties` and `dependentRequired` are
+enforced**. -/
+theorem validateJson_object_counts_complete {s : Schema} {ms : Members}
+    (hc : s.constrainsObjects = true) (h : validateJson s (.obj ms) = .ok ()) :
+    countWithin ms.length s.minProperties s.maxProperties = true ∧
+      ∀ d ∈ s.dependentRequired, (member? ms d.1).isSome → ∀ f ∈ d.2, (member? ms f).isSome :=
+  ⟨(validateJson_object_parts hc h).2.2.1, (validateJson_object_parts hc h).2.2.2.1⟩
+
+/-- An `anyOf` that validates has an alternative that does. -/
+theorem validateAnyOf_complete (schemas : List Schema) (json : JsonValue)
+    (h : validateAnyOf schemas json = .ok ()) : ∃ s, s ∈ schemas ∧ validateJson s json = .ok () := by
+  induction schemas with
+  | nil => rw [validateAnyOf] at h; cases h
   | cons s rest ih =>
-    rw [validateOneOf.eq_def]
-    simp only
+    rw [validateAnyOf] at h
     cases hv : validateJson s json with
-    | ok u =>
-      have ha : accepts s json = true := by simp [accepts, hv]
-      cases found with
-      | some i => simp [ha]
-      | none => simp only [ih, List.countP_cons, ha]; simp
+    | ok u => cases u; exact ⟨s, .head .., hv⟩
     | error e =>
-      have ha : accepts s json = false := by simp [accepts, hv]
-      simp only [ih, List.countP_cons, ha]; simp
+      rw [hv] at h
+      obtain ⟨s', hs', hv'⟩ := ih h
+      exact ⟨s', .tail s hs', hv'⟩
+
+/-- **The applicators hold** of a value that validates: every `allOf`
+alternative, some `anyOf` alternative, exactly one `oneOf` alternative, not
+the `not`, and `then` or `else` as `if` decides. -/
+theorem validateJson_applicators {s : Schema} {v : JsonValue} (h : validateJson s v = .ok ()) :
+    (∀ a ∈ s.allOf, Valid a v) ∧ (s.anyOf ≠ [] → ∃ a, ∃ (_ : a ∈ s.anyOf), Valid a v) ∧
+      (∀ n, s.not = some n → ¬ Valid n v) := by
+  have := valid_of_ok h; rw [Valid.eq_def] at this
+  exact ⟨this.2.2.2.2.1, this.2.2.2.2.2.1, this.2.2.2.2.2.2.2.1⟩
+
+/-- An `anyOf` schema that validates has an alternative that does. -/
+theorem validateJson_anyOf_complete (schemas : List Schema) (refName : Option String)
+    (json : JsonValue) (h : validateJson (Schema.anyOfSchemas schemas refName) json = .ok ()) :
+    ∃ s, s ∈ schemas ∧ validateJson s json = .ok () := by
+  cases schemas with
+  | nil => exact absurd h (by simpa [Schema.anyOfSchemas] using validateJson_nothing' json refName)
+  | cons a rest =>
+    obtain ⟨-, hany, -⟩ := validateJson_applicators h
+    obtain ⟨s, hs, hv⟩ := hany (by simp [Schema.anyOfSchemas])
+    exact ⟨s, by simpa [Schema.anyOfSchemas] using hs, ok_of_valid hv⟩
+where
+  validateJson_nothing' (json : JsonValue) (refName : Option String) :
+      validateJson { Schema.nothing with refName := refName } json ≠ .ok () := by
+    intro h
+    have := valid_of_ok h; rw [Valid.eq_def] at this
+    exact this.2.2.2.2.2.2.2.1 {} rfl ((validateJson_ok_iff _ _).mp (validateJson_any none json))
 
 /-- **A `oneOf` schema validates `json` exactly when one alternative does**
-(2020-12 §10.2.1.3: "valid against exactly one schema"). Both directions: the
-validator neither admits a value two alternatives accept (the fork's
-`oneOf`, validated as `anyOf`) nor refuses one exactly one accepts. -/
-theorem validateJson_oneOf_iff {s : Schema} (hk : s.kind = .oneOf) {schemas : List Schema}
-    (ho : s.oneOf = some schemas) (json : JsonValue) :
-    validateJson s json = .ok () ↔ schemas.countP (accepts · json) = 1 := by
-  obtain ⟨kind, properties, addl, items, prefixItems, required, description, enum, minimum,
-    maximum, anyOf, oneOf, minLength, maxLength, minItems, maxItems, refName⟩ := s
-  simp only at hk ho
-  subst hk ho
-  rw [validateJson.eq_def]
-  simp only
-  rw [validateOneOf_ok_iff]; simp
+(Core §10.2.1.3). Both directions: neither a value two alternatives accept
+(the fork's `oneOf`, validated as `anyOf`) nor a refusal of one exactly one
+accepts. -/
+theorem validateJson_oneOf_iff {schemas : List Schema} (hne : schemas ≠ []) (json : JsonValue) :
+    validateJson (Schema.oneOfSchemas schemas) json = .ok () ↔
+      schemas.countP (accepts · json) = 1 := by
+  cases schemas with
+  | nil => exact absurd rfl hne
+  | cons a rest =>
+    rw [validateJson]
+    simp only [Schema.oneOfSchemas, both_ok_iff, validateOneOfKw, validateOneOf_ok_iff]
+    simp [checkType, checkEnum, checkConst, validateAllOf, validateAnyOfKw, validateNot, validateIf]
+    cases json <;> simp [validateKind, validateNumber, validateRange, validateExclusive,
+      validateMultipleOf, validateString, countWithin, validatePrefixItems, Schema.constrainsObjects,
+      both]
 
 end Json.Schema

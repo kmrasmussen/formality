@@ -9,7 +9,7 @@ formality-rfc8259's `JsonValue`; README.md, "Provenance and licence", lists ever
 -/
 module
 
-public import Rfc8259.Lexical
+public import Rfc8259.Value
 meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 
 -- No `Lean*` module is imported at run time, here or below.
@@ -18,309 +18,374 @@ meta import LeanFree -- shake: keep (`#lean_free_at_runtime` below)
 public section
 
 /-!
-# `Json.Schema` — a JSON Schema, as a Lean value
+# `Json.Schema` — a JSON Schema 2020-12, as a Lean value
 
-The subset of JSON Schema 2020-12 the stack derives from its types and
-validates against (README.md, "The dialect", has the keyword table). A schema
-is a structure of keywords, not a JSON document: there is no way to write one
-with a misspelt keyword or a keyword of the wrong type. `JsonSchema2020.Emit`
-writes it as a 2020-12 document and `JsonSchema2020.Read` reads one, refusing
-every keyword this structure has no field for, never ignoring it.
+**A schema is its keywords, each applied independently.** JSON Schema 2020-12
+defines a schema's verdict as the conjunction of its keywords' (Core §7.1),
+and each type-specific keyword "ignores" an instance of another type.
+`Json.Schema` is that shape: one field per keyword, `type` a set of instance
+types, and no field whose meaning depends on another. The validator
+(`Json.Schema.validate`) applies every field; `Json.Schema.Valid` transcribes
+the specification's keyword definitions, and `validate_ok_iff` says the two
+agree.
 
-## What changed from the fork, in this file
+Until 2026-11 the type was *kind-dispatched* (one `kind`, and only that
+kind's keywords consulted): it could hold combinations its validator ignored
+(a `string` with an `anyOf`) and could not hold `allOf` beside anything. That
+type was the fork's; this one is 2020-12's.
 
-* **`Kind.anyOf`, not `.oneOf`.** The fork validated "oneOf" as *any* branch
-  matching (its own docstring said so) and published the keyword `oneOf`, whose
-  2020-12 meaning is *exactly one*. For `Option Json.Raw` (`anyOf [{}, null]`)
-  `null` matches both branches, so a standard validator refused what the
-  server accepted. The keyword now names the rule that is enforced. A real
-  `oneOf` (`Kind.oneOf`, exactly one) exists for schemas *received*; nothing
-  derives it.
-* **`additionalProperties`** is a field. The fork wrote `false` whenever
-  `properties` was set, so an open-world opt-out had to be carried outside the
-  schema (a marker string in `description`), there being no field for it
-  upstream. Here it is the keyword itself, validated and published.
-* **`Decimal`** (formality-rfc8259's exact number) replaces `Lean.JsonNumber`;
-  the fields are the same, so every bound proof carried over by renaming.
+## Absent and empty coincide
+
+A list-valued keyword is a `List`, and `[]` is the keyword absent. For
+`allOf`, `anyOf`, `oneOf` and `prefixItems` 2020-12 requires a non-empty
+array (Core §10.2.1, §10.3.1.1), so "present and empty" — which the emitter
+could once write, as `{"anyOf":[]}` — has **no inhabitant**. The boolean
+schema `false` is `Schema.nothing`, `{"not": {}}` (Core §4.3.2), not an
+`anyOf` of none. For `type`, `required`, `properties` and `dependentRequired`
+the empty value means what absence means.
+
+Each field is absent by default, so `{}` is the empty schema, `true`.
 -/
 
 namespace Json
 
-open Rfc8259 (Decimal)
+open Rfc8259 (Decimal JsonValue)
 
-/-- The instance type a schema constrains (2020-12 `"type"`), or a schema form
-without one: `anyOf` (its alternatives are in `Schema.anyOf`) and `any` (no
-constraint, the schema `{}`). -/
-inductive Schema.Kind where
-  | string | integer | number | boolean | array | object | anyOf | null | any
-  /-- `oneOf` (2020-12 §10.2.1.3): exactly one alternative (`Schema.oneOf`).
-  Never derived — the stack's own types mean `anyOf` — and read from a
-  received schema. -/
-  | oneOf
+/-- **2020-12's instance types** (Validation §6.1.1). -/
+inductive Schema.InstanceType where
+  | null | boolean | object | array | number | string | integer
   deriving Repr, DecidableEq, Inhabited
 
-/-- The value of 2020-12's keyword "type", for the kinds that have one.
+/-- The name 2020-12 spells the type with.
 
-`@[expose]`d: RFC data — 2020-12 §6.1.1's seven type names ARE the
-standard's normative spelling, not an implementation of it; the reader's
-`Kind.ofTypeName?_typeName?` and clients decide facts over it. -/
-@[expose] def Schema.Kind.typeName? : Schema.Kind → Option String
-  | .string  => some "string"
-  | .integer => some "integer"
-  | .number  => some "number"
-  | .boolean => some "boolean"
-  | .array   => some "array"
-  | .object  => some "object"
-  | .null    => some "null"
-  | .anyOf | .oneOf | .any => none
+`@[expose]`d: RFC data — §6.1.1's seven names ARE the standard's normative
+spelling, and clients decide facts over it. -/
+@[expose] def Schema.InstanceType.name : Schema.InstanceType → String
+  | .null => "null" | .boolean => "boolean" | .object => "object" | .array => "array"
+  | .number => "number" | .string => "string" | .integer => "integer"
 
-/-- **A JSON Schema** (the 2020-12 subset of README.md, "The dialect").
-
-Every field but `kind` is a keyword, absent by default. Which keywords mean
-something for which kind is the validator's business (`Json.Schema.validate`);
-an inapplicable keyword is ignored by validation, as 2020-12 ignores `minimum`
-on a string. -/
+/-- **A JSON Schema 2020-12** — the keywords this package implements, each a
+field, each applied independently (module docstring). -/
 structure Schema where
-  /-- `"type"`, or the form `"anyOf"` / `{}`. -/
-  kind : Schema.Kind
-  /-- `properties`: the schema of each named member, in order. -/
-  properties : Option (List (String × Schema)) := none
-  /-- `additionalProperties`, as a boolean: may an object have a member that
-  `properties` does not name? **`false` by default — the closed world**, which
-  catches a misspelt member; `true` is the explicit, per-type opt-out
-  (`@[open_world]`). Only consulted when `properties` is `some`. -/
-  additionalProperties : Bool := false
-  /-- `items`: the schema of every item (after the `prefixItems`). -/
-  items : Option Schema := none
-  /-- `prefixItems`: positional item schemas — the n-th item against the n-th schema. -/
-  prefixItems : Option (List Schema) := none
-  /-- `required`: member names an object must have. -/
-  required : List String := []
-  /-- `description`: prose, ignored by validation. -/
-  description : Option String := none
-  /-- `enum`, for strings only (the subset): the allowed values. -/
-  enum : Option (List String) := none
-  /-- `minimum` (inclusive). -/
-  minimum : Option Decimal := none
-  /-- `maximum` (inclusive). -/
+  /-- `type` (Validation §6.1.1): one of these types; `[]` is absent. -/
+  type : List Schema.InstanceType := []
+  /-- `enum` (§6.1.2): equal (Core §4.2.2) to one of these values. -/
+  enum : Option (List JsonValue) := none
+  /-- `const` (§6.1.3): equal to this value. -/
+  const : Option JsonValue := none
+  /-- `multipleOf` (§6.2.1), strictly greater than 0; exact over decimals. -/
+  multipleOf : Option Decimal := none
+  /-- `maximum` (§6.2.2), inclusive. -/
   maximum : Option Decimal := none
-  /-- `anyOf`: valid when at least one alternative is. -/
-  anyOf : Option (List Schema) := none
-  /-- `oneOf`: valid when exactly one alternative is (2020-12 §10.2.1.3).
-  Consulted when `kind` is `.oneOf`; the emitter writes it last
-  (`Keyword.emitOrder`), so no document emitted before it changed. -/
-  oneOf : Option (List Schema) := none
-  /-- `minLength`: a string has at least this many characters (Unicode
-  scalar values, 2020-12 §6.3.2: "the number of characters … as defined by
-  RFC 8259"; a Lean `String` holds scalar values, so `String.length`). -/
-  minLength : Option Nat := none
-  /-- `maxLength`: at most this many characters. -/
+  /-- `exclusiveMaximum` (§6.2.3). -/
+  exclusiveMaximum : Option Decimal := none
+  /-- `minimum` (§6.2.4), inclusive. -/
+  minimum : Option Decimal := none
+  /-- `exclusiveMinimum` (§6.2.5). -/
+  exclusiveMinimum : Option Decimal := none
+  /-- `maxLength` (§6.3.1): Unicode scalar values (`String.length`). -/
   maxLength : Option Nat := none
-  /-- `minItems`: an array has at least this many items. -/
-  minItems : Option Nat := none
-  /-- `maxItems`: at most this many items. -/
+  /-- `minLength` (§6.3.2). -/
+  minLength : Option Nat := none
+  /-- `prefixItems` (Core §10.3.1.1): the n-th item against the n-th schema,
+  for the items there are; `[]` is absent. -/
+  prefixItems : List Schema := []
+  /-- `items` (§10.3.1.2): every item after the `prefixItems`. -/
+  items : Option Schema := none
+  /-- `maxItems` (Validation §6.4.1). -/
   maxItems : Option Nat := none
+  /-- `minItems` (§6.4.2). -/
+  minItems : Option Nat := none
+  /-- `properties` (Core §10.3.2.1): each named member, when present,
+  against its schema. -/
+  properties : List (String × Schema) := []
+  /-- `additionalProperties` (§10.3.2.3): every member `properties` does not
+  name, against this schema. `some Schema.nothing` is the closed world (a
+  derived type's default); absent, every member is allowed. -/
+  additionalProperties : Option Schema := none
+  /-- `required` (Validation §6.5.3). -/
+  required : List String := []
+  /-- `maxProperties` (§6.5.1). -/
+  maxProperties : Option Nat := none
+  /-- `minProperties` (§6.5.2). -/
+  minProperties : Option Nat := none
+  /-- `dependentRequired` (§6.5.4). -/
+  dependentRequired : List (String × List String) := []
+  /-- `allOf` (Core §10.2.1.1): every one validates; `[]` is absent. -/
+  allOf : List Schema := []
+  /-- `anyOf` (§10.2.1.2): at least one validates; `[]` is absent — an
+  `anyOf` of no alternative has no inhabitant. -/
+  anyOf : List Schema := []
+  /-- `oneOf` (§10.2.1.3): exactly one validates; `[]` is absent. -/
+  oneOf : List Schema := []
+  /-- `not` (§10.2.1.4): this one does not validate. -/
+  not : Option Schema := none
+  /-- `if` (§10.2.2.1). -/
+  «if» : Option Schema := none
+  /-- `then` (§10.2.2.2): applies when `if` validates. -/
+  «then» : Option Schema := none
+  /-- `else` (§10.2.2.3): applies when `if` does not. -/
+  «else» : Option Schema := none
+  /-- `description` (Validation §9.1): an annotation. -/
+  description : Option String := none
   /-- The name under which this schema is hoisted to `$defs`, written as
   `{"$ref": "#/$defs/name"}` where it occurs. Serialisation only: the
-  validator does not read it (`Schema.refsResolved_iff` says what is checked about it). -/
+  validator does not read it. -/
   refName : Option String := none
   -- Not `Repr`: Lean derives it for a nested structure as a `partial` def,
-  -- an opaque constant in the trust surface (found by the trust-surface
-  -- audit, 2026-11-12), and nothing needs it — a schema is read as its document,
-  -- `toText`.
+  -- an opaque constant in the trust surface.
   deriving Inhabited
 
 namespace Schema
 
-theorem sizeOf_properties_lt (schema : Schema) (props : List (String × Schema))
-    (h : schema.properties = some props) : sizeOf props < sizeOf schema := by
-  cases schema with | mk => subst h; simp [Schema.mk.sizeOf_spec]; omega
+/-! ## Subschemas are smaller -/
 
-theorem sizeOf_items_lt (schema : Schema) (itemSchema : Schema)
-    (h : schema.items = some itemSchema) : sizeOf itemSchema < sizeOf schema := by
-  cases schema with | mk => subst h; simp [Schema.mk.sizeOf_spec]; omega
+theorem sizeOf_mem_lt {l : List Schema} {a : Schema} (h : a ∈ l) : sizeOf a < sizeOf l := by
+  induction l with
+  | nil => cases h
+  | cons x xs ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · simp; omega
+    · have := ih h; simp; omega
 
-theorem sizeOf_prefixItems_lt (schema : Schema) (schemas : List Schema)
-    (h : schema.prefixItems = some schemas) : sizeOf schemas < sizeOf schema := by
-  cases schema with | mk => subst h; simp [Schema.mk.sizeOf_spec]; omega
+theorem sizeOf_prop_lt {l : List (String × Schema)} {p : String × Schema} (h : p ∈ l) :
+    sizeOf p.2 < sizeOf l := by
+  induction l with
+  | nil => cases h
+  | cons x xs ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · obtain ⟨n, s⟩ := p; simp; omega
+    · have := ih h; simp; omega
 
-theorem sizeOf_anyOf_lt (schema : Schema) (schemas : List Schema)
-    (h : schema.anyOf = some schemas) : sizeOf schemas < sizeOf schema := by
-  cases schema with | mk => subst h; simp [Schema.mk.sizeOf_spec]; omega
-
-theorem sizeOf_oneOf_lt (schema : Schema) (schemas : List Schema)
-    (h : schema.oneOf = some schemas) : sizeOf schemas < sizeOf schema := by
-  cases schema with | mk => subst h; simp [Schema.mk.sizeOf_spec]; omega
+theorem sizeOf_prefixItems_lt (s : Schema) : sizeOf s.prefixItems < sizeOf s := by
+  cases s; simp; omega
+theorem sizeOf_properties_lt (s : Schema) : sizeOf s.properties < sizeOf s := by
+  cases s; simp; omega
+theorem sizeOf_allOf_lt (s : Schema) : sizeOf s.allOf < sizeOf s := by
+  cases s; simp; omega
+theorem sizeOf_anyOf_lt (s : Schema) : sizeOf s.anyOf < sizeOf s := by
+  cases s; simp; omega
+theorem sizeOf_oneOf_lt (s : Schema) : sizeOf s.oneOf < sizeOf s := by
+  cases s; simp; omega
+theorem sizeOf_items_lt (s : Schema) {i : Schema} (h : s.items = some i) : sizeOf i < sizeOf s := by
+  cases s; simp at h; subst h; simp; omega
+theorem sizeOf_additional_lt (s : Schema) {i : Schema} (h : s.additionalProperties = some i) :
+    sizeOf i < sizeOf s := by
+  cases s; simp at h; subst h; simp; omega
+theorem sizeOf_not_lt (s : Schema) {i : Schema} (h : s.not = some i) : sizeOf i < sizeOf s := by
+  cases s; simp at h; subst h; simp; omega
+theorem sizeOf_if_lt (s : Schema) {i : Schema} (h : s.«if» = some i) : sizeOf i < sizeOf s := by
+  cases s; simp at h; subst h; simp; omega
+theorem sizeOf_then_lt (s : Schema) {i : Schema} (h : s.«then» = some i) : sizeOf i < sizeOf s := by
+  cases s; simp at h; subst h; simp; omega
+theorem sizeOf_else_lt (s : Schema) {i : Schema} (h : s.«else» = some i) : sizeOf i < sizeOf s := by
+  cases s; simp at h; subst h; simp; omega
 
 /-! ## Constructors
 
-Each constructor is `@[expose]`d: it is a record literal of the schema
-*value* — the document a server publishes is exactly these fields — so a
-client may read a field off a constructed schema (`nat_minimum`:
-`(schemaOf Nat).minimum = some ⟨0, 0⟩`), and a derived instance's schema is
-compared with another by unfolding to the record. A constructor computes
-nothing; hiding it would hide the value, not a procedure. -/
+Each `@[expose]`d: a record literal of the schema *value* — the document a
+server publishes is exactly these fields — so a client reads a field off a
+constructed schema (`nat_minimum`). A constructor computes nothing; hiding it
+would hide the value. -/
 
-/-- An object with these members, these of them required, **closed**: a
-member not named in `props` is refused.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+/-- **The schema `false`**: no value validates (Core §4.3.2: "as if the
+schema `{ "not": {} }`"). Written `false`, and `false` reads as it.
+`@[expose]`d: a record literal ("Constructors"). -/
+@[expose] def nothing : Schema := { not := some {} }
+
+/-- An object with these members, these of them required, **closed**
+(`additionalProperties: false`).
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def object (props : List (String × Schema)) (req : List String := []) : Schema :=
-  { kind := .object, properties := some props, required := req }
+  { type := [.object], properties := props, additionalProperties := some nothing, required := req }
 
-/-- The same object, open: members not named in `props` are allowed (and
-not validated): what `@[open_world]` derives.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+/-- The same object, open (`additionalProperties: true`): what
+`@[open_world]` derives.
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def openObject (props : List (String × Schema)) (req : List String := []) : Schema :=
-  { kind := .object, properties := some props, required := req, additionalProperties := true }
+  { type := [.object], properties := props, additionalProperties := some {}, required := req }
 
 /-- A string, optionally one of `enum`.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def string (desc : Option String := none) (enum : Option (List String) := none) : Schema :=
-  { kind := .string, description := desc, enum := enum }
+  { type := [.string], description := desc, enum := enum.map (·.map .str) }
 
-/-- An integer (a number whose value is an integer: `1.0` is one, `1.5` is
-not), within the bounds.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+/-- An integer (`1.0` is one, `1.5` is not), within the bounds.
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def integer (min : Option Decimal := none) (max : Option Decimal := none) : Schema :=
-  { kind := .integer, minimum := min, maximum := max }
+  { type := [.integer], minimum := min, maximum := max }
 
 /-- A number within the bounds.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def number (min : Option Decimal := none) (max : Option Decimal := none) : Schema :=
-  { kind := .number, minimum := min, maximum := max }
+  { type := [.number], minimum := min, maximum := max }
 
 /-- `true` or `false`.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
-@[expose] def boolean : Schema := { kind := .boolean }
+`@[expose]`d: a record literal ("Constructors"). -/
+@[expose] def boolean : Schema := { type := [.boolean] }
 
 /-- An array whose every item is an `itemSchema`.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
-@[expose] def array (itemSchema : Schema) : Schema := { kind := .array, items := some itemSchema }
+`@[expose]`d: a record literal ("Constructors"). -/
+@[expose] def array (itemSchema : Schema) : Schema := { type := [.array], items := some itemSchema }
 
 /-- `null`.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
-@[expose] def null : Schema := { kind := .null }
+`@[expose]`d: a record literal ("Constructors"). -/
+@[expose] def null : Schema := { type := [.null] }
 
-/-- At least one of `schemas`. When `refName` is set it is hoisted to `$defs`
-(recursive types).
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+/-- At least one of `schemas`; of none, `nothing` (an `anyOf` of no
+alternative has no inhabitant, and would admit what `false` admits). With
+`refName`, hoisted to `$defs` (recursive types).
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def anyOfSchemas (schemas : List Schema) (refName : Option String := none) : Schema :=
-  { kind := .anyOf, anyOf := some schemas, refName := refName }
+  match schemas with
+  | [] => { nothing with refName := refName }
+  | s :: rest => { anyOf := s :: rest, refName := refName }
 
-/-- Exactly one of `schemas` (2020-12 `oneOf`). No derived type uses it: a
-derived union is `anyOf`, because `Option Json.Raw`'s `null` matches both of
-its alternatives, and exactly-one would refuse `none`.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+/-- Exactly one of `schemas` (`oneOf`); of none, `nothing`. No derived type
+uses it.
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def oneOfSchemas (schemas : List Schema) : Schema :=
-  { kind := .oneOf, oneOf := some schemas }
+  match schemas with
+  | [] => nothing
+  | s :: rest => { oneOf := s :: rest }
 
-/-- Any JSON value (`{}`), or with `refName`, a reference to a hoisted
-definition.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
-@[expose] def any (refName : Option String := none) : Schema := { kind := .any, refName := refName }
+/-- Any JSON value (`{}`, `true`), or with `refName`, a reference to a
+hoisted definition.
+`@[expose]`d: a record literal ("Constructors"). -/
+@[expose] def any (refName : Option String := none) : Schema := { refName := refName }
 
-/-- **The schema `false`**: no value validates (2020-12 §4.3.2). An `anyOf`
-of no alternative — what the reader makes of the document `false`, and what
-the emitter writes as `false` (an empty `anyOf` array is not a 2020-12
-schema, §10.2.1.2).
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
-@[expose] def nothing : Schema := anyOfSchemas []
-
-/-- **A tuple of exactly these positions**: an array of `schemas.length`
-items, the n-th validating against `schemas[n]`.
-
-`prefixItems` alone does not say this: it checks the items that exist and
-constrains neither end of the length (2020-12 §10.3.1.1). So the arity is
-published as well, in keywords every 2020-12 validator reads: `minItems` and
-`maxItems` equal to the length, and `items: false` (no item after the prefix;
-`maxItems` already implies it, and a reader of the document need not work
-that out). Until 2026-11 a tuple published `prefixItems` alone and relied on
-this validator's reading of it as "at least this many", which no other
-validator shares.
-`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+/-- **A tuple of exactly these positions**: `schemas.length` items, the n-th
+against `schemas[n]`. `prefixItems` alone constrains no length (Core
+§10.3.1.1), so the arity is published as well: `minItems` = `maxItems` = the
+length, and `items: false`.
+`@[expose]`d: a record literal ("Constructors"). -/
 @[expose] def tuple (schemas : List Schema) : Schema :=
-  { kind := .array, prefixItems := some schemas, items := some nothing,
+  { type := [.array], prefixItems := schemas, items := some nothing,
     minItems := some schemas.length, maxItems := some schemas.length }
 
-/-- **The node is an applicator of no alternative** — an `anyOf` or a `oneOf`
-whose list is empty. No value validates against it
-(`validateJson_isFalse`), so it is 2020-12's `false`, and the emitter writes
-it as `false`: an empty `anyOf` or `oneOf` array is not a 2020-12 schema
-(§10.2.1.2–3: "MUST be a non-empty array").
+/-! ## The empty schema and `false`, recognised
 
-`@[expose]`d: a decidable specification — `validateJson_isFalse` and the
-emitter's theorems are stated through it, so its body is its meaning, and a
-client decides it on its own schema. -/
-@[expose] def isFalse (s : Schema) : Bool :=
-  match s.kind, s.anyOf, s.oneOf with
-  | .anyOf, some [], _ => true
-  | .oneOf, _, some [] => true
-  | _, _, _ => false
+`@[expose]`d: decidable specifications — the emitter writes `true` and
+`false` through them. -/
+
+/-- No keyword at all: the schema `{}` (`true`). -/
+@[expose] def isEmpty (s : Schema) : Bool :=
+  s.type.isEmpty && s.enum.isNone && s.const.isNone && s.multipleOf.isNone &&
+  s.maximum.isNone && s.exclusiveMaximum.isNone && s.minimum.isNone &&
+  s.exclusiveMinimum.isNone && s.maxLength.isNone && s.minLength.isNone &&
+  s.prefixItems.isEmpty && s.items.isNone && s.maxItems.isNone && s.minItems.isNone &&
+  s.properties.isEmpty && s.additionalProperties.isNone && s.required.isEmpty &&
+  s.maxProperties.isNone && s.minProperties.isNone && s.dependentRequired.isEmpty &&
+  s.allOf.isEmpty && s.anyOf.isEmpty && s.oneOf.isEmpty && s.not.isNone &&
+  s.«if».isNone && s.«then».isNone && s.«else».isNone && s.description.isNone &&
+  s.refName.isNone
+
+/-- The schema `false`, exactly: `not` of the empty schema, and nothing else. -/
+@[expose] def isNothing (s : Schema) : Bool :=
+  match s.not with
+  | some n => n.isEmpty && ({ s with not := none } : Schema).isEmpty
+  | none => false
+
+/-- The empty schema is `{}`. -/
+theorem eq_of_isEmpty {s : Schema} (h : s.isEmpty = true) : s = {} := by
+  cases s
+  simp only [isEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩,
+    h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩, h20⟩, h21⟩, h22⟩, h23⟩, h24⟩, h25⟩, h26⟩, h27⟩,
+    h28⟩, h29⟩ := h
+  subst_vars; rfl
+
+theorem isEmpty_empty : ({} : Schema).isEmpty = true := rfl
+
+/-- `false`, recognised, is `nothing`. -/
+theorem eq_nothing_of_isNothing {s : Schema} (h : s.isNothing = true) : s = nothing := by
+  unfold isNothing at h
+  split at h
+  · rename_i n hn
+    simp only [Bool.and_eq_true] at h
+    have h1 := eq_of_isEmpty h.1
+    have h2 := eq_of_isEmpty h.2
+    subst h1
+    cases s
+    simp only at hn h2
+    subst hn
+    simp only [mk.injEq] at h2
+    simp_all [nothing]
+  · cases h
+
+theorem isNothing_nothing : nothing.isNothing = true := rfl
+
+/-- **Does the schema say anything about objects?** — `type` names `object`,
+or an object keyword is present. Only then is an object naming a member twice
+refused: Core §4.2.3 leaves such a document's meaning undefined, and this
+package refuses it rather than pick a reading (formality-json's
+`json-unique-names`) — but `{}` (`true`) "always passes" (§4.3.2), and so
+does a schema that constrains no object.
+
+`@[expose]`d: a decidable specification `Valid` is stated through. -/
+@[expose] def constrainsObjects (s : Schema) : Bool :=
+  s.type.contains .object || !s.properties.isEmpty || s.additionalProperties.isSome ||
+  !s.required.isEmpty || s.maxProperties.isSome || s.minProperties.isSome ||
+  !s.dependentRequired.isEmpty
 
 /-! ## Walking the tree
 
-`fold`, `foldProps` and `foldList` are `@[expose]`d: a statement combinator —
-"at every node of the tree" is said through `fold`, so its equations are its
-meaning, and a client proves such a statement by unfolding them (that no
-node of an opened schema is closed, by `rw [Schema.fold]`). `refDefs`, `refNames` and `refsResolved` are procedures
-built on it, hidden; `refsResolved_iff` says what `refsResolved` decides. -/
+`fold`, `foldProps`, `foldList` and `foldOpt` are `@[expose]`d: a statement
+combinator — "at every node of the tree" is said through `fold`, so its
+equations are its meaning. -/
 
 mutual
-  /-- A fold over every schema in the tree: `f` at each node, then the
-  `properties`, `items`, `prefixItems`, `anyOf` and `oneOf` subtrees, in that
-  order. `@[expose]`d: a statement combinator ("Walking the tree"). -/
+  /-- A fold over every schema in the tree: `f` at each node, then every
+  subschema — `prefixItems`, `items`, `properties`, `additionalProperties`,
+  `allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, in that order. -/
   @[expose] def fold {α : Type} (f : Schema → List α) (schema : Schema) : List α :=
-    let self := f schema
-    let fromProps := match _hp : schema.properties with
-      | some props => foldProps f props
-      | none => []
-    let fromItems := match _hi : schema.items with
-      | some itemSchema => fold f itemSchema
-      | none => []
-    let fromPrefixItems := match _hpi : schema.prefixItems with
-      | some schemas => foldList f schemas
-      | none => []
-    let fromAnyOf := match _ho : schema.anyOf with
-      | some schemas => foldList f schemas
-      | none => []
-    let fromOneOf := match _hx : schema.oneOf with
-      | some schemas => foldList f schemas
-      | none => []
-    self ++ fromProps ++ fromItems ++ fromPrefixItems ++ fromAnyOf ++ fromOneOf
-  termination_by sizeOf schema
+    f schema ++ foldList f schema.prefixItems ++
+      foldOpt f schema.items ++ foldProps f schema.properties ++
+      foldOpt f schema.additionalProperties ++
+      foldList f schema.allOf ++ foldList f schema.anyOf ++ foldList f schema.oneOf ++
+      foldOpt f schema.not ++ foldOpt f schema.«if» ++ foldOpt f schema.«then» ++
+      foldOpt f schema.«else»
+  termination_by (sizeOf schema, 1)
   decreasing_by
     all_goals simp_wf
     all_goals first
-      | omega
-      | exact sizeOf_properties_lt _ _ _hp
-      | exact sizeOf_items_lt _ _ _hi
-      | exact sizeOf_prefixItems_lt _ _ _hpi
-      | exact sizeOf_anyOf_lt _ _ _ho
-      | exact sizeOf_oneOf_lt _ _ _hx
+      | (have := sizeOf_prefixItems_lt schema; omega)
+      | (have := sizeOf_properties_lt schema; omega)
+      | (have := sizeOf_allOf_lt schema; omega)
+      | (have := sizeOf_anyOf_lt schema; omega)
+      | (have := sizeOf_oneOf_lt schema; omega)
+      | (cases schema; simp; omega)
 
-  /-- `fold` over a `properties` list. `@[expose]`d with `fold`. -/
+  /-- `fold` under an optional subschema. -/
+  @[expose] def foldOpt {α : Type} (f : Schema → List α) (o : Option Schema) : List α :=
+    match o with
+    | some i => fold f i
+    | none => []
+  termination_by (sizeOf o, 0)
+  decreasing_by all_goals simp_wf; omega
+
+  /-- `fold` over a `properties` list. -/
   @[expose] def foldProps {α : Type} (f : Schema → List α) (props : List (String × Schema)) : List α :=
     match props with
     | [] => []
     | (_, s) :: rest => fold f s ++ foldProps f rest
-  termination_by sizeOf props
+  termination_by (sizeOf props, 0)
   decreasing_by all_goals simp_wf; omega
 
-  /-- `fold` over a list of schemas. `@[expose]`d with `fold`. -/
+  /-- `fold` over a list of schemas. -/
   @[expose] def foldList {α : Type} (f : Schema → List α) (schemas : List Schema) : List α :=
     match schemas with
     | [] => []
     | s :: rest => fold f s ++ foldList f rest
-  termination_by sizeOf schemas
+  termination_by (sizeOf schemas, 0)
   decreasing_by all_goals simp_wf; omega
 end
 
-/-- Every `(refName, definition)` in the tree: a definition is a node with both
-a `refName` and `anyOf` alternatives (a recursive type's union). A reference
-marker (`any (refName := some n)`) is not a definition. -/
+/-- Every `(refName, definition)` in the tree: a node with both a `refName`
+and `anyOf` alternatives (a recursive type's union). -/
 def refDefs (schema : Schema) : List (String × Schema) :=
   fold (fun s => match s.refName, s.anyOf with
-    | some name, some _ => [(name, s)]
+    | some name, _ :: _ => [(name, s)]
     | _, _ => []) schema
 
 /-- Every `refName` in the tree, definitions and references alike. -/
@@ -329,15 +394,12 @@ def refNames (schema : Schema) : List String :=
     | some name => [name]
     | none => []) schema
 
-/-- Every reference has a definition in the same tree, so the emitted
-document's every `$ref` resolves inside its own `$defs` (`refsResolved_iff`). -/
+/-- Every reference has a definition in the same tree (`refsResolved_iff`). -/
 def refsResolved (schema : Schema) : Bool :=
   (refNames schema).all fun name => decide (name ∈ (refDefs schema).map Prod.fst)
 
-/-- **Every reference resolves**: when `refsResolved` holds, each `refName` in
-the tree — each `$ref` the document (`Json.Schema.toValue`) contains — is a
-key of the hoisted `$defs`. The specification of `refsResolved`, which with
-`fold`, `refDefs` and `refNames` is a procedure and not exposed. -/
+/-- **Every reference resolves**: each `refName` in the tree is a key of the
+hoisted `$defs`. -/
 theorem refsResolved_iff (schema : Schema) :
     schema.refsResolved = true ↔
       ∀ name ∈ refNames schema, name ∈ (refDefs schema).map Prod.fst := by
