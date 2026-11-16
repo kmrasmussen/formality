@@ -10,6 +10,8 @@ formality-rfc8259's `JsonValue`; README.md, "Provenance and licence", lists ever
 module
 
 public import JsonSchema2020.Validate
+-- `validatePrefixItems_ok_iff`: a tuple's positions, read off its verdict.
+public import JsonSchema2020.Soundness
 -- `import all`: the package's own proofs reason about the
 -- validator's body, which no other package sees (README.md, "What is
 -- exposed, and why").
@@ -250,18 +252,6 @@ theorem validateAnyOf_complete (schemas : List Schema) (json : JsonValue)
       obtain ⟨s', hs', hv'⟩ := ih hRest
       exact ⟨s', .tail s hs', hv'⟩
 
-/-- A pair tuple that validates is an array whose first two items validate. -/
-theorem validateJson_tuple_pair_complete (s1 s2 : Schema) (json : JsonValue)
-    (h : validateJson (Schema.tuple [s1, s2]) json = .ok ()) :
-    ∃ items, json = .arr items ∧ validatePrefixItems [s1, s2] items 0 = .ok () := by
-  cases json with
-  | arr items =>
-    simp [validateJson, Schema.tuple] at h
-    cases hp : validatePrefixItems [s1, s2] items 0 with
-    | ok => exact ⟨items, rfl, hp⟩
-    | error e => simp [hp] at h
-  | _ => simp [validateJson, Schema.tuple] at h
-
 /-- An `anyOf` schema that validates has an alternative that does. -/
 theorem validateJson_anyOf_complete (schemas : List Schema) (refName : Option String)
     (json : JsonValue)
@@ -296,6 +286,55 @@ theorem validateJson_array_count_complete {s : Schema} (hk : s.kind = .array)
   cases hc : countWithin items.length s.minItems s.maxItems with
   | true => rfl
   | false => simp [hc] at h
+
+/-- **A tuple states its arity**: a value that validates against
+`Schema.tuple schemas` is an array of exactly `schemas.length` items, each
+valid against the schema at its position. What a derived `α × β` publishes
+says "two items", and this is the theorem that the validator reads it so —
+through `minItems`/`maxItems`, which every 2020-12 validator reads, not
+through `prefixItems`, which constrains no length (`validatePrefixItems_ok_iff`). -/
+theorem validateJson_tuple_complete (schemas : List Schema) (json : JsonValue)
+    (h : validateJson (Schema.tuple schemas) json = .ok ()) :
+    ∃ items, json = .arr items ∧ items.length = schemas.length ∧
+      ∀ i (hs : i < schemas.length) (hv : i < items.length),
+        validateJson schemas[i] items[i] = .ok () := by
+  cases json with
+  | arr items =>
+    refine ⟨items, rfl, ?_, ?_⟩
+    · have := validateJson_array_count_complete (s := Schema.tuple schemas) rfl h
+      simp only [countWithin, Schema.tuple, Option.all_some, Bool.and_eq_true,
+        decide_eq_true_eq] at this
+      omega
+    · cases hp : validatePrefixItems schemas items 0 with
+      | ok u => exact (validatePrefixItems_ok_iff schemas items 0).mp hp
+      | error e =>
+        exfalso; revert h; unfold validateJson
+        simp only [Schema.tuple, hp]
+        split <;> simp
+  | _ => simp [validateJson, Schema.tuple] at h
+
+/-- **`false` admits nothing**: no value validates against an `anyOf` or a
+`oneOf` of no alternative (`Schema.isFalse`), whatever else the node holds. So
+writing such a node as the boolean schema `false` (`Json.Schema.toValueCore`)
+says exactly what the validator does. -/
+theorem validateJson_isFalse {s : Schema} (h : s.isFalse = true) (json : JsonValue) :
+    validateJson s json ≠ .ok () := by
+  intro hv
+  rcases s with ⟨kind, properties, addl, items, prefixItems, required, description, enum, minimum,
+    maximum, anyOf, oneOf, minLength, maxLength, minItems, maxItems, refName⟩
+  cases kind <;> simp only [Schema.isFalse] at h <;> try (cases h)
+  · cases anyOf with
+    | none => cases h
+    | some l =>
+      cases l with
+      | nil => rw [validateJson.eq_def] at hv; simp [validateAnyOf] at hv
+      | cons => cases h
+  · cases oneOf with
+    | none => cases h
+    | some l =>
+      cases l with
+      | nil => rw [validateJson.eq_def] at hv; simp [validateOneOf] at hv
+      | cons => cases h
 
 /-! ## `oneOf`: exactly one -/
 

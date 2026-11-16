@@ -5,6 +5,7 @@ module
 
 import Check
 import Check.Race
+import Check.Invocation
 import BlockOn
 import Std.Sync.Mutex
 import Std.Async.Basic
@@ -245,8 +246,7 @@ def mutEntries : List (String × String × String × String) :=
 
 def mutationDriverSuite : CheckM Unit := do
   let s ← Check.Scratch.dir
-  let some pkg := (← IO.appPath).parent.bind (·.parent) |>.bind (·.parent) |>.bind (·.parent)
-    | failWith "mutation driver" "coretest's own path has no package above it"; return
+  let pkg ← Check.Invocation.packageDir
   let root := s / "mutvac"
   IO.FS.createDirAll (root / "formality-core" / "tool")
   for f in ["mutation-driver.sh", "mutation-classify.py"] do
@@ -388,8 +388,7 @@ def probeEntries : List (String × String × String) :=
 
 def probeSuite : CheckM Unit := do
   let s ← Check.Scratch.dir
-  let some pkg := (← IO.appPath).parent.bind (·.parent) |>.bind (·.parent) |>.bind (·.parent)
-    | failWith "mutation probe" "coretest's own path has no package above it"; return
+  let pkg ← Check.Invocation.packageDir
   let root := s / "mutprobe"
   IO.FS.createDirAll (root / "formality-core" / "tool")
   for f in ["mutation-driver.sh", "mutation-classify.py"] do

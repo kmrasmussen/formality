@@ -12,7 +12,11 @@
 # classifier are formality-core/tool/mutation-driver.sh's.
 #
 # Started 2026-11-12 with the package.
-MUT_LIBS=(FormalityJsonSchema jsonschematest)
+# `JsonSchemaEvaluated` too (2026-11-16): the kernel-evaluated reader facts
+# and two Specs live in that plain library since it split from the suite, and
+# nothing in the other two imports it — so without it R14 and R18 built
+# unmutated and SURVIVED, a check that could not fail.
+MUT_LIBS=(FormalityJsonSchema JsonSchemaEvaluated jsonschematest)
 mutations() {
 # The validator's object rules: the two Specs' properties.
 mutate "S1 an object naming a member twice is validated anyway (the fork, via Lean.Json)" JsonSchema2020/Validate.lean \
@@ -79,9 +83,20 @@ mutate "S16 the handler's Lean import made run-time (libLean in every executable
   'public import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Basic' breaks
 # The reader: each a reader that checks less than it says.
-mutate "R1 a member name that is no keyword is skipped, not refused (2020-12 §6.5's advice)" JsonSchema2020/Read.lean \
-  '    | none => .error (unknownName n)' \
-  '    | none => classify rest' breaks:classify_unknown
+# Retargeted 2026-11-16 (the interim keyword policy): only a keyword 2020-12
+# defines and this package does not implement is refused; a name no 2020-12
+# vocabulary defines is an annotation (R17).
+mutate "R1 a keyword 2020-12 defines and this package does not implement is skipped, not refused" JsonSchema2020/Read.lean \
+  '      if unimplemented2020.contains n then .error { reason := .unimplementedKeyword n }' \
+  '      if false then .error { reason := .unimplementedKeyword n }' breaks:classify_unimplemented
+mutate "R17 a name no 2020-12 vocabulary defines refuses the document (this reader until 2026-11)" JsonSchema2020/Read.lean \
+  '      else classify rest' \
+  '      else .error { reason := .unimplementedKeyword n }' breaks:classify_unknown
+mutate "R18 unknownAnnotationSpec's implementation is the strict reader" test/JsonSchemaEvaluated.lean \
+  '  impl := ofValue
+  satisfies := fun ms₁ ms₂' \
+  '  impl := strictReader
+  satisfies := fun ms₁ ms₂' breaks:unknownAnnotationSpec
 mutate "R2 a foreign \$schema is not noticed (read as 2020-12)" JsonSchema2020/Read.lean \
   '        | .str u => if u = dialect2020 then none else some u' \
   '        | .str _ => none' breaks:ofValueWith_refuses_dialect
@@ -113,18 +128,18 @@ mutate "R10 an annotation's value type is not checked" JsonSchema2020/Read.lean 
   '  | (_, _) => .ok ()' suite:jsonschematest
 mutate "R11 an unreferenced definition is not read (its pattern passes)" JsonSchema2020/Read.lean \
   '    readAllDefs b.maxDepth defs defs' \
-  '    pure ()' breaks:ofValueWith_refuses_unknown
+  '    pure ()' breaks:ofValueWith_refuses_unimplemented
 mutate "R12 \$schema/\$defs below the root are accepted" JsonSchema2020/Read.lean \
   '    if k == .schema || k == .defs then .error { reason := .misplaced k.name } else' \
   '    if false then .error { reason := .misplaced k.name } else' suite:jsonschematest
 mutate "R13 \$ref beside an assertion is accepted (the assertion dropped)" JsonSchema2020/Read.lean \
   '    else .error { reason := .refWithSiblings k.name }' \
   '    else checkRefSiblings rest' breaks:checkRefSiblings_mem
-mutate "R14 unknownKeywordSpec's implementation is the lenient reader" test/JsonSchemaEvaluated.lean \
+mutate "R14 unimplementedKeywordSpec's implementation is the lenient reader" test/JsonSchemaEvaluated.lean \
   '  impl := ofValue
   satisfies := fun _ _ _ hm hu' \
   '  impl := lenientReader
-  satisfies := fun _ _ _ hm hu' breaks:unknownKeywordSpec
+  satisfies := fun _ _ _ hm hu' breaks:unimplementedKeywordSpec
 # The vocabulary added with it.
 mutate "V1 maxLength is published but not enforced" JsonSchema2020/Validate.lean \
   '              if countWithin s.length schema.minLength schema.maxLength then .ok ()' \
@@ -171,6 +186,30 @@ mutate "R15 the emitter escapes the name as a token but does not percent-encode 
 mutate "R16 the emitter writes the name raw (the fork's bug)" JsonSchema2020/Emit.lean \
   'def refTarget (name : String) : String := "#" ++ (refPointer name).toFragment' \
   'def refTarget (name : String) : String := "#/" ++ Keyword.defs.name ++ "/" ++ name' breaks:refDefinition_refTarget
+# 2020-12's arrays of schemas (2026-11-16): `prefixItems` constrains no
+# length (§10.3.1.1), a tuple states its arity, and no empty `anyOf`, `oneOf`
+# or `prefixItems` is written (§10.2.1.2–3).
+mutate "A1 prefixItems refuses an array shorter than itself (the fork, and this package until 2026-11)" JsonSchema2020/Validate.lean \
+  '      match items with
+      | [] => .ok ()
+      | item :: rest =>
+          match validateJson s item with
+          | .error e => .error (.arrayItemInvalid idx e)' \
+  '      match items with
+      | [] => .error (.itemCountOutOfRange idx (some (idx + schemas.length)) none)
+      | item :: rest =>
+          match validateJson s item with
+          | .error e => .error (.arrayItemInvalid idx e)' breaks:validatePrefixItems_ok_iff
+mutate "A2 a tuple publishes prefixItems alone, its arity unstated" JsonSchema2020/Keywords.lean \
+  '  { kind := .array, prefixItems := some schemas, items := some nothing,
+    minItems := some schemas.length, maxItems := some schemas.length }' \
+  '  { kind := .array, prefixItems := some schemas }' breaks:validateJson_tuple_complete
+mutate "E1 an empty anyOf is written as {\"anyOf\":[]}" JsonSchema2020/Emit.lean \
+  '  | .anyOf => w.anyOf.bind schemaArray' \
+  '  | .anyOf => w.anyOf.map .arr' breaks:toValueCore_schemaArray
+mutate "E2 an applicator of no alternative is written as its members (false written as {})" JsonSchema2020/Emit.lean \
+  '    if schema.isFalse then .bool false else' \
+  '    if false then .bool false else' breaks:toValueCore_isFalse
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

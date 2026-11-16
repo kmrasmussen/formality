@@ -219,10 +219,43 @@ definition.
 `@[expose]`d: a record literal of the schema value ("Constructors", above). -/
 @[expose] def any (refName : Option String := none) : Schema := { kind := .any, refName := refName }
 
-/-- A positional array: the n-th item against `schemas[n]`; further items are not
-constrained (2020-12 `prefixItems` without `items`).
+/-- **The schema `false`**: no value validates (2020-12 §4.3.2). An `anyOf`
+of no alternative — what the reader makes of the document `false`, and what
+the emitter writes as `false` (an empty `anyOf` array is not a 2020-12
+schema, §10.2.1.2).
 `@[expose]`d: a record literal of the schema value ("Constructors", above). -/
-@[expose] def tuple (schemas : List Schema) : Schema := { kind := .array, prefixItems := some schemas }
+@[expose] def nothing : Schema := anyOfSchemas []
+
+/-- **A tuple of exactly these positions**: an array of `schemas.length`
+items, the n-th validating against `schemas[n]`.
+
+`prefixItems` alone does not say this: it checks the items that exist and
+constrains neither end of the length (2020-12 §10.3.1.1). So the arity is
+published as well, in keywords every 2020-12 validator reads: `minItems` and
+`maxItems` equal to the length, and `items: false` (no item after the prefix;
+`maxItems` already implies it, and a reader of the document need not work
+that out). Until 2026-11 a tuple published `prefixItems` alone and relied on
+this validator's reading of it as "at least this many", which no other
+validator shares.
+`@[expose]`d: a record literal of the schema value ("Constructors", above). -/
+@[expose] def tuple (schemas : List Schema) : Schema :=
+  { kind := .array, prefixItems := some schemas, items := some nothing,
+    minItems := some schemas.length, maxItems := some schemas.length }
+
+/-- **The node is an applicator of no alternative** — an `anyOf` or a `oneOf`
+whose list is empty. No value validates against it
+(`validateJson_isFalse`), so it is 2020-12's `false`, and the emitter writes
+it as `false`: an empty `anyOf` or `oneOf` array is not a 2020-12 schema
+(§10.2.1.2–3: "MUST be a non-empty array").
+
+`@[expose]`d: a decidable specification — `validateJson_isFalse` and the
+emitter's theorems are stated through it, so its body is its meaning, and a
+client decides it on its own schema. -/
+@[expose] def isFalse (s : Schema) : Bool :=
+  match s.kind, s.anyOf, s.oneOf with
+  | .anyOf, some [], _ => true
+  | .oneOf, _, some [] => true
+  | _, _, _ => false
 
 /-! ## Walking the tree
 

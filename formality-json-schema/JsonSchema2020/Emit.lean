@@ -29,7 +29,11 @@ public section
 (`type`, `description`, `properties`, `additionalProperties`, `required`,
 `items`, `prefixItems`, `enum`, `minimum`, `maximum`, `anyOf`, then the
 bounds added with the reader, then `oneOf`, which only a schema built by
-hand or read from a document carries). Recursive
+hand or read from a document carries). A node that admits nothing — an
+`anyOf` or `oneOf` of no alternative (`Schema.isFalse`) — is written as the
+boolean schema `false`, and a list of subschemas is written only when it is
+non-empty (`schemaArray`): 2020-12 forbids an empty `prefixItems`, `anyOf` or
+`oneOf` (`toValue_schemaArrays_nonempty`, `JsonSchema2020.ReadTheory`). Recursive
 types' definitions are hoisted to a top-level `$defs`, and each occurrence is
 `{"$ref": "#/$defs/Name"}`. No `$schema` is written: 2020-12 is the default
 dialect where none is declared (MCP, "Schema dialect"), and the only one
@@ -80,6 +84,26 @@ structure Written where
   anyOf : Option (List JsonValue) := none
   oneOf : Option (List JsonValue) := none
 
+/-- A list of subschemas as the value of `prefixItems`, `anyOf` or `oneOf`:
+2020-12's `schemaArray` (core meta-schema, `minItems: 1`), so an empty list
+writes no member. For `prefixItems` that is exact ("Omitting this keyword has
+the same assertion behavior as an empty array", §10.3.1.1); for `anyOf` and
+`oneOf` the node that holds an empty list as its applicator is written as
+`false` instead (`Schema.isFalse`, `toValueCore`), and on a node of another
+kind the validator does not read them. `schemaArray_ne_nil` is the rule. -/
+def schemaArray : List JsonValue → Option JsonValue
+  | [] => none
+  | v :: vs => some (.arr (v :: vs))
+
+/-- **What the emitter writes for a list of subschemas is a non-empty
+array** — never `[]`, which 2020-12 forbids for `prefixItems` (§10.3.1.1),
+`anyOf` (§10.2.1.2) and `oneOf` (§10.2.1.3). -/
+theorem schemaArray_ne_nil {l : List JsonValue} {v : JsonValue} (h : schemaArray l = some v) :
+    ∃ x xs, v = .arr (x :: xs) := by
+  cases l with
+  | nil => cases h
+  | cons x xs => cases h; exact ⟨x, xs, rfl⟩
+
 /-- **The value `schema` writes for keyword `k`**, `none` when it writes no
 member for it. `w` holds the subschemas, written. Only the keywords of
 `Keyword.emitOrder` have one. -/
@@ -91,12 +115,12 @@ def keywordValue (schema : Schema) (w : Written) : Keyword → Option JsonValue
   | .additionalProperties => w.properties.map fun _ => .bool schema.additionalProperties
   | .required => if schema.required.isEmpty then none else some (.arr (schema.required.map .str))
   | .items => w.items
-  | .prefixItems => w.prefixItems.map .arr
+  | .prefixItems => w.prefixItems.bind schemaArray
   | .enum => schema.enum.map fun vals => .arr (vals.map .str)
   | .minimum => schema.minimum.map .num
   | .maximum => schema.maximum.map .num
-  | .anyOf => w.anyOf.map .arr
-  | .oneOf => w.oneOf.map .arr
+  | .anyOf => w.anyOf.bind schemaArray
+  | .oneOf => w.oneOf.bind schemaArray
   | .minLength => schema.minLength.map natValue
   | .maxLength => schema.maxLength.map natValue
   | .minItems => schema.minItems.map natValue
@@ -125,6 +149,8 @@ mutual
     match schema.refName with
     | some name => .obj [refMember name]
     | none =>
+    -- an applicator of no alternative admits nothing: 2020-12's `false`
+    if schema.isFalse then .bool false else
     .obj (emitMembers schema
       { properties := match _hp : schema.properties with
           | some props => some (toValueProps props)
@@ -189,7 +215,9 @@ def toValue (schema : Schema) : JsonValue :=
     | none =>
       match toValueCore schema with
       | .obj kvs => .obj ((Keyword.defs.name, defsValue) :: kvs)
-      | other => .obj [(Keyword.defs.name, defsValue), ("allOf", .arr [other])]
+      -- `false` (`Schema.isFalse`): the validator reads none of the node's
+      -- subschemas, so no definition hoisted from them is needed
+      | other => other
 
 /-- The document as text: `toValue`, printed by formality-rfc8259's printer
 (whose round trip is `JsonValue.parse_print`). A schema deeper than the

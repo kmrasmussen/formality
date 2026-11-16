@@ -21,11 +21,21 @@ public section
 /-!
 # What is proved about `Json.Schema.ofValue`
 
-* **Refusal of unknown keywords, everywhere** — `ofValueWith_refuses_unknown`:
-  a document holding, at any schema position (`DocReaches`), an object member
-  whose name is no `Keyword` is refused. The `Formality.Spec` giving it teeth
-  (`JsonSchemaTest.unknownKeywordSpec`) has as its counter the reader 2020-12
-  itself recommends — unknown keywords ignored.
+* **Refusal of unimplemented keywords, everywhere** —
+  `ofValueWith_refuses_unimplemented`: a document holding, at any schema
+  position (`DocReaches`), a member named by a keyword 2020-12 defines and
+  this package does not implement (`unimplemented2020`) is refused. The
+  `Formality.Spec` giving it teeth (`JsonSchemaTest.unimplementedKeywordSpec`)
+  has as its counter the reader that drops every name it does not implement.
+* **Unknown keywords are annotations** — `ofValueWith_unknown_annotation`,
+  `read_unknown_annotation`: a member no 2020-12 vocabulary defines changes
+  nothing; the object reads as it would without it (2020-12 §6.5).
+  `JsonSchemaTest.unknownAnnotationSpec` refutes the reader that refused them.
+* **The emitter writes no empty schema array** —
+  `toValue_schemaArrays_nonempty`: at every schema position of a document
+  `toValue` writes, `prefixItems`, `anyOf` and `oneOf` are non-empty arrays
+  (2020-12 §10.2.1.2–3, §10.3.1.1); an applicator of no alternative is
+  written as `false`.
 * **Refusal of foreign dialects** — `ofValueWith_refuses_dialect`: a `$schema`
   string other than 2020-12's is refused with `SchemaError.Reason.unsupportedDialect`, naming it.
 * **Only local references** — `refDefinition_local`: a `$ref` the reader
@@ -104,22 +114,44 @@ private theorem within_ok_iff {α : Type} (s : Step) (x : ReadM α) (n : Nat) (r
 
 /-! ## Classification -/
 
-/-- **A member name that is no `Keyword` refuses the object.** -/
-private theorem classify_unknown {ms : List (String × JsonValue)} {n : String} {v : JsonValue}
-    (hm : (n, v) ∈ ms) (hu : Keyword.ofName? n = none) : ∃ e, classify ms = .error e := by
+/-- **A member named by a keyword 2020-12 defines and this package does not
+implement refuses the object.** -/
+private theorem classify_unimplemented {ms : List (String × JsonValue)} {n : String} {v : JsonValue}
+    (hm : (n, v) ∈ ms) (hu : n ∈ unimplemented2020) : ∃ e, classify ms = .error e := by
   induction ms with
   | nil => cases hm
   | cons p rest ih =>
     obtain ⟨n', v'⟩ := p
     unfold classify
-    cases hk : Keyword.ofName? n' with
-    | none => exact ⟨_, rfl⟩
-    | some k =>
-      simp only
-      rcases List.mem_cons.mp hm with h | h
-      · cases h; rw [hu] at hk; cases hk
-      · obtain ⟨e, he⟩ := ih h
-        exact ⟨e, by rw [he]⟩
+    rcases List.mem_cons.mp hm with h | h
+    · cases h
+      rw [unimplemented2020_not_keyword hu]
+      simp only [List.contains_iff_mem, hu, ite_true]
+      exact ⟨_, rfl⟩
+    · obtain ⟨e, he⟩ := ih h
+      cases hk : Keyword.ofName? n' with
+      | none =>
+        simp only
+        split
+        · exact ⟨_, rfl⟩
+        · exact ⟨e, he⟩
+      | some k => exact ⟨e, by simp only [he]⟩
+
+/-- **A member no 2020-12 vocabulary defines is dropped**, wherever it stands
+among the members: classification is as if it were absent (2020-12 §6.5: an
+unknown keyword is an annotation). -/
+theorem classify_unknown (ms₁ ms₂ : List (String × JsonValue)) {n : String} (v : JsonValue)
+    (hk : Keyword.ofName? n = none) (hu : n ∉ unimplemented2020) :
+    classify (ms₁ ++ (n, v) :: ms₂) = classify (ms₁ ++ ms₂) := by
+  induction ms₁ with
+  | nil =>
+    simp only [List.nil_append]
+    rw [classify, hk]
+    simp [hu]
+  | cons p rest ih =>
+    obtain ⟨n', v'⟩ := p
+    simp only [List.cons_append]
+    rw [classify, classify, ih]
 
 /-- What `classify` returns names each member by its keyword. -/
 private theorem classify_mem {ms : List (String × JsonValue)} {m : KwMap} (h : classify ms = .ok m)
@@ -130,7 +162,14 @@ private theorem classify_mem {ms : List (String × JsonValue)} {m : KwMap} (h : 
     obtain ⟨n', v'⟩ := p
     unfold classify at h
     cases hk : Keyword.ofName? n' with
-    | none => rw [hk] at h; cases h
+    | none =>
+      rw [hk] at h
+      simp only at h
+      split at h
+      · cases h
+      · rcases List.mem_cons.mp hm with he | he
+        · cases he; rw [Keyword.ofName?_name] at hk; cases hk
+        · exact ih h he
     | some k' =>
       rw [hk] at h
       simp only at h
@@ -158,7 +197,12 @@ private theorem classify_nodup {ms : List (String × JsonValue)} {m : KwMap} (h 
     obtain ⟨n', v'⟩ := p
     unfold classify at h
     cases hk : Keyword.ofName? n' with
-    | none => rw [hk] at h; cases h
+    | none =>
+      rw [hk] at h
+      simp only at h
+      split at h
+      · cases h
+      · exact ih h
     | some k' =>
       rw [hk] at h
       simp only at h
@@ -195,21 +239,34 @@ private theorem get_of_mem {m : KwMap} (hn : (m.map (·.1)).Nodup) {k : Keyword}
       simp only [List.lookup, this]
       exact ih hn.2 he
 
-/-! ## Refusing an unknown keyword -/
+/-! ## Refusing an unimplemented keyword; reading past an unknown one -/
 
-/-- **An object schema with a member that is no `Keyword` is refused**, at any
-fuel, whatever the definitions and the budget. -/
-theorem read_refuses_unknown (f : Nat) (defs : List (String × JsonValue)) (stack : List String)
-    {ms : List (String × JsonValue)} {n : String} {v : JsonValue} (hm : (n, v) ∈ ms)
-    (hu : Keyword.ofName? n = none) (budget : Nat) :
+/-- **An object schema with a member named by an unimplemented 2020-12
+keyword is refused**, at any fuel, whatever the definitions and the budget. -/
+theorem read_refuses_unimplemented (f : Nat) (defs : List (String × JsonValue))
+    (stack : List String) {ms : List (String × JsonValue)} {n : String} {v : JsonValue}
+    (hm : (n, v) ∈ ms) (hu : n ∈ unimplemented2020) (budget : Nat) :
     ∃ e, read f defs stack (.obj ms) budget = .error e := by
   cases f with
   | zero => exact ⟨_, rfl⟩
   | succ f =>
-    obtain ⟨e, he⟩ := classify_unknown hm hu
+    obtain ⟨e, he⟩ := classify_unimplemented hm hu
     refine ⟨e, ?_⟩
     simp only [read]
     exact bind_error (by rw [he]; rfl)
+
+/-- **An unknown keyword is an annotation**: a schema object holding a member
+that no 2020-12 vocabulary defines reads exactly as it does without that
+member — the same schema, or the same refusal, and the same `$ref` budget
+left (2020-12 §6.5). Every subschema of a document is read by `read`, so this
+is the rule at every schema position. -/
+theorem read_unknown_annotation (f : Nat) (defs : List (String × JsonValue)) (stack : List String)
+    (ms₁ ms₂ : List (String × JsonValue)) {n : String} (v : JsonValue)
+    (hk : Keyword.ofName? n = none) (hu : n ∉ unimplemented2020) :
+    read f defs stack (.obj (ms₁ ++ (n, v) :: ms₂)) = read f defs stack (.obj (ms₁ ++ ms₂)) := by
+  cases f with
+  | zero => rfl
+  | succ f => simp only [read, classify_unknown ms₁ ms₂ v hk hu]
 
 /-! ## Subschema positions -/
 
@@ -418,17 +475,17 @@ theorem read_reaches_ok {f : Nat} {defs : List (String × JsonValue)} {stack : L
       obtain ⟨n', res', h'⟩ := read_child_ok h hc
       exact ih h'
 
-/-- **An unknown keyword at any schema position refuses the schema.** -/
-theorem read_refuses_unknown_below (f : Nat) (defs : List (String × JsonValue))
+/-- **An unimplemented keyword at any schema position refuses the schema.** -/
+theorem read_refuses_unimplemented_below (f : Nat) (defs : List (String × JsonValue))
     (stack : List String) {v : JsonValue} {ms : List (String × JsonValue)}
     (hr : Reaches v (.obj ms)) {k : String} {x : JsonValue} (hm : (k, x) ∈ ms)
-    (hu : Keyword.ofName? k = none) (budget : Nat) :
+    (hu : k ∈ unimplemented2020) (budget : Nat) :
     ∃ e, read f defs stack v budget = .error e := by
   cases hv : read f defs stack v budget with
   | error e => exact ⟨e, rfl⟩
   | ok res =>
     obtain ⟨f', n', res', h'⟩ := read_reaches_ok hv hr
-    obtain ⟨e, he⟩ := read_refuses_unknown f' defs stack hm hu n'
+    obtain ⟨e, he⟩ := read_refuses_unimplemented f' defs stack hm hu n'
     rw [he] at h'; cases h'
 
 /-! ## The document -/
@@ -467,13 +524,14 @@ private theorem child_rootless {ms : List (String × JsonValue)} {c : JsonValue}
   | anyOf hp hm => exact .anyOf (keep (by decide) (by decide) hp) hm
   | oneOf hp hm => exact .oneOf (keep (by decide) (by decide) hp) hm
 
-/-- **`ofValueWith` refuses an unknown keyword at any schema position of the
-document** — its root schema, every subschema, every definition in `$defs`
-(referenced or not). The guardrail of `JsonSchema2020.Read`'s docstring: a keyword the
-validator does not implement is never ignored. -/
-theorem ofValueWith_refuses_unknown (b : Bounds) {doc : JsonValue}
+/-- **`ofValueWith` refuses a keyword 2020-12 defines and this package does
+not implement, at any schema position of the document** — its root schema,
+every subschema, every definition in `$defs` (referenced or not). The
+guardrail of `JsonSchema2020.Read`'s docstring: a keyword we know the meaning
+of and cannot honour is never ignored. -/
+theorem ofValueWith_refuses_unimplemented (b : Bounds) {doc : JsonValue}
     {ms : List (String × JsonValue)} (hr : DocReaches doc (.obj ms)) {k : String} {x : JsonValue}
-    (hm : (k, x) ∈ ms) (hu : Keyword.ofName? k = none) :
+    (hm : (k, x) ∈ ms) (hu : k ∈ unimplemented2020) :
     ∃ e, ofValueWith b doc = .error e := by
   unfold ofValueWith
   split
@@ -503,15 +561,15 @@ theorem ofValueWith_refuses_unknown (b : Bounds) {doc : JsonValue}
           obtain ⟨m, defs, _, n5, _, hcl, -, -, hread⟩ := root top rfl
           cases hr with
           | refl =>
-            obtain ⟨e, he⟩ := classify_unknown hm hu
+            obtain ⟨e, he⟩ := classify_unimplemented hm hu
             rw [he] at hcl; cases hcl
           | step hc hr' =>
-            obtain ⟨e, he⟩ := read_refuses_unknown_below b.maxDepth defs []
+            obtain ⟨e, he⟩ := read_refuses_unimplemented_below b.maxDepth defs []
               (Reaches.step (child_rootless hc) hr') hm hu n5
             rw [he] at hread; cases hread
         | _ =>
           simp only [readRoot] at hroot
-          obtain ⟨e, he⟩ := read_refuses_unknown_below b.maxDepth [] [] hr hm hu b.maxRefs
+          obtain ⟨e, he⟩ := read_refuses_unimplemented_below b.maxDepth [] [] hr hm hu b.maxRefs
           rw [he] at hroot; cases hroot
       | @defn top ds nm d _ hd hmem hr' =>
         obtain ⟨m, defs, n4, _, _, hcl, hdefs, hall, -⟩ := root top rfl
@@ -523,8 +581,29 @@ theorem ofValueWith_refuses_unknown (b : Bounds) {doc : JsonValue}
           · cases hdefs; rfl
         subst hds
         obtain ⟨n', res', hread⟩ := readAllDefs_ok_mem hall hmem
-        obtain ⟨e, he⟩ := read_refuses_unknown_below b.maxDepth defs [nm] hr' hm hu n'
+        obtain ⟨e, he⟩ := read_refuses_unimplemented_below b.maxDepth defs [nm] hr' hm hu n'
         rw [he] at hread; cases hread
+
+/-- **An unknown keyword at the document's root is an annotation**: a
+member no 2020-12 vocabulary defines, anywhere among the root's members,
+changes nothing — the document reads as it does without it (2020-12 §6.5:
+"Implementations SHOULD treat keywords they do not support as annotations").
+Below the root, `read_unknown_annotation` says the same of every subschema. -/
+theorem ofValueWith_unknown_annotation (b : Bounds) (ms₁ ms₂ : List (String × JsonValue))
+    {n : String} (v : JsonValue) (hk : Keyword.ofName? n = none) (hu : n ∉ unimplemented2020) :
+    ofValueWith b (.obj (ms₁ ++ (n, v) :: ms₂)) = ofValueWith b (.obj (ms₁ ++ ms₂)) := by
+  have hs : n ≠ Keyword.schema.name := fun h => by rw [h, Keyword.ofName?_name] at hk; cases hk
+  have hd : n ≠ Keyword.defs.name := fun h => by rw [h, Keyword.ofName?_name] at hk; cases hk
+  have hf : foreignDialect? (.obj (ms₁ ++ (n, v) :: ms₂)) = foreignDialect? (.obj (ms₁ ++ ms₂)) := by
+    simp only [foreignDialect?, List.findSome?_append, List.findSome?_cons, hs, ite_false]
+  have hr : rootless (ms₁ ++ (n, v) :: ms₂) = rootless ms₁ ++ (n, v) :: rootless ms₂ := by
+    simp [rootless, List.filter_append, hs, hd]
+  have hr' : rootless (ms₁ ++ ms₂) = rootless ms₁ ++ rootless ms₂ := by
+    simp [rootless, List.filter_append]
+  unfold ofValueWith
+  rw [hf]
+  simp only [readRoot, classify_unknown ms₁ ms₂ v hk hu, hr, hr',
+    read_unknown_annotation _ _ _ _ _ v hk hu]
 
 /-! ## The dialect -/
 
@@ -642,8 +721,11 @@ it, or because it means the same as another value:
   written);
 * a name twice in `properties` or `required` (refused on reading);
 * `enum` on a kind other than `string` (the validator consults it only there);
-* an empty `prefixItems`, `anyOf` or `oneOf` (not a 2020-12 schema:
-  `#/$defs/schemaArray` has `minItems: 1`);
+* an empty `prefixItems` or `oneOf` (not a 2020-12 schema:
+  `#/$defs/schemaArray` has `minItems: 1`; the emitter omits the first and
+  writes a `oneOf` of none as `false`, which reads back as `anyOf []`), and an
+  empty `anyOf` on any node but `Schema.nothing` itself — the one empty
+  applicator that round-trips, through the document `false`;
 * an `anyOf`, a `oneOf` or a type-specific keyword beside a kind they are not
   read with (the validator ignores them there; the reader refuses the
   combination). -/
@@ -653,7 +735,7 @@ it, or because it means the same as another value:
   (s.properties.all fun ps => decide (ps.map (·.1)).Nodup) &&
   decide s.required.Nodup &&
   (s.enum.isNone || s.kind == .string) &&
-  (s.prefixItems.all (!·.isEmpty)) && (s.anyOf.all (!·.isEmpty)) &&
+  (s.prefixItems.all (!·.isEmpty)) && (s.anyOf.all (!·.isEmpty) || s.description.isNone) &&
   (s.oneOf.all (!·.isEmpty)) &&
   (match s.kind with
    | .anyOf => s.anyOf.isSome && s.oneOf.isNone && s.free
@@ -692,10 +774,16 @@ private def written (s : Schema) : Written :=
     anyOf := s.anyOf.map (·.map toValueCore)
     oneOf := s.oneOf.map (·.map toValueCore) }
 
-private theorem toValueCore_eq (s : Schema) (h : s.refName = none) :
+/-- An applicator of no alternative is written as `false`. -/
+private theorem toValueCore_isFalse {s : Schema} (h : s.refName = none) (hf : s.isFalse = true) :
+    toValueCore s = .bool false := by
+  rw [toValueCore]
+  simp [h, hf]
+
+private theorem toValueCore_eq (s : Schema) (h : s.refName = none) (hf : s.isFalse = false) :
     toValueCore s = .obj (emitMembers s (written s)) := by
   rw [toValueCore]
-  simp only [h, written]
+  simp only [h, hf, Bool.false_eq_true, ite_false, written]
   congr 3
   · split <;> simp_all [toValueProps_eq]
   · split <;> simp_all
@@ -935,21 +1023,61 @@ private theorem map_ok {α β : Type} {g : α → β} {x : ReadM α} {n : Nat} {
 
 private theorem readList_emit {k : Keyword} {r : JsonValue → ReadM Schema} {o : Option (List Schema)}
     (hne : o.all (!·.isEmpty) = true) (h : ∀ l, o = some l → ∀ s ∈ l, ∀ n, r (toValueCore s) n = .ok (s, n))
-    (n : Nat) : readList k r ((o.map (·.map toValueCore)).map .arr) n = .ok (o, n) := by
+    (n : Nat) : readList k r ((o.map (·.map toValueCore)).bind schemaArray) n = .ok (o, n) := by
   cases o with
   | none => rfl
   | some l =>
     cases l with
     | nil => simp at hne
     | cons s rest =>
-      simp only [Option.map_some, List.map_cons, readList]
+      simp only [Option.map_some, List.map_cons, Option.bind_some, schemaArray, readList]
       have := readEach_emit (h _ rfl) 0 n
       simp only [List.map_cons] at this
       exact map_ok ((within_ok_iff _ _ _ _).mpr this)
 
+/-- A canonical node that is not `false` has no empty `anyOf`: the one
+canonical node with an empty `anyOf` is `Schema.nothing`. -/
+private theorem anyOf_nonempty_of_canonical {s : Schema} (hc : s.nodeCanonical = true)
+    (hf : s.isFalse = false) : s.anyOf.all (!·.isEmpty) = true := by
+  rcases s with ⟨kind, properties, addl, items, prefixItems, required, description, enum, minimum,
+    maximum, anyOf, oneOf, minLength, maxLength, minItems, maxItems, refName⟩
+  cases anyOf with
+  | none => rfl
+  | some l =>
+    cases l with
+    | cons => rfl
+    | nil =>
+      exfalso
+      simp only [nodeCanonical, Bool.and_eq_true] at hc
+      cases kind <;> simp_all [Schema.isFalse]
+
+/-- **A canonical node that is `false` is `Schema.nothing`**: an `anyOf` of
+none, with no other keyword — what the reader makes of the document
+`false`. -/
+private theorem eq_nothing_of_canonical {s : Schema} (hc : s.nodeCanonical = true)
+    (hf : s.isFalse = true) : s = Schema.nothing := by
+  rcases s with ⟨kind, properties, addl, items, prefixItems, required, description, enum, minimum,
+    maximum, anyOf, oneOf, minLength, maxLength, minItems, maxItems, refName⟩
+  simp only [nodeCanonical, free, Bool.and_eq_true] at hc
+  cases kind <;> try (simp [Schema.isFalse] at hf; done)
+  · cases anyOf with
+    | none => simp [Schema.isFalse] at hf
+    | some l =>
+      cases l with
+      | cons => simp [Schema.isFalse] at hf
+      | nil =>
+        simp only [Option.isNone_iff_eq_none, Option.isSome_some, decide_eq_true_eq] at hc
+        simp_all [Schema.nothing, Schema.anyOfSchemas]
+  · cases oneOf with
+    | none => simp [Schema.isFalse] at hf
+    | some l =>
+      cases l with
+      | cons => simp [Schema.isFalse] at hf
+      | nil => simp_all
+
 /-- **The subschemas, written, read back** — given that each one does. -/
 private theorem readChildren_emit (s : Schema) (r : JsonValue → ReadM Schema)
-    (hc : s.nodeCanonical = true)
+    (hc : s.nodeCanonical = true) (hf : s.isFalse = false)
     (hp : ∀ ps, s.properties = some ps → ∀ p ∈ ps, ∀ n, r (toValueCore p.2) n = .ok (p.2, n))
     (hi : ∀ i, s.items = some i → ∀ n, r (toValueCore i) n = .ok (i, n))
     (hpi : ∀ l, s.prefixItems = some l → ∀ x ∈ l, ∀ n, r (toValueCore x) n = .ok (x, n))
@@ -958,8 +1086,9 @@ private theorem readChildren_emit (s : Schema) (r : JsonValue → ReadM Schema)
     readChildren r (emitMap s (written s)) n =
       .ok ({ properties := s.properties, items := s.items, prefixItems := s.prefixItems,
              anyOf := s.anyOf, oneOf := s.oneOf }, n) := by
+  have hany := anyOf_nonempty_of_canonical hc hf
   simp only [nodeCanonical, Bool.and_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hprops⟩, -⟩, -⟩, hpre⟩, hany⟩, hone⟩, -⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hprops⟩, -⟩, -⟩, hpre⟩, -⟩, hone⟩, -⟩ := hc
   simp only [readChildren, get_emitMap, keywordValue, written]
   have h1 : readProperties r (Option.map JsonValue.obj
       (s.properties.map fun ps => ps.map fun p => (p.1, toValueCore p.2))) n =
@@ -998,13 +1127,19 @@ theorem read_toValueCore (d : Nat) : ∀ (s : Schema), canonical d s = true →
     have href : s.refName = none := by
       simp only [nodeCanonical, Bool.and_eq_true] at hnode
       exact Option.isNone_iff_eq_none.mp hnode.1.1.1.1.1.1.1.1
-    rw [toValueCore_eq s href]
+    cases hf : s.isFalse with
+    | true =>
+      -- `false`, written and read: `Schema.nothing`, which `s` is
+      rw [toValueCore_isFalse href hf, eq_nothing_of_canonical hnode hf]
+      rfl
+    | false =>
+    rw [toValueCore_eq s href hf]
     simp only [read]
     rw [bind_ok (by rw [classify_emit]; rfl)]
     simp only [readNode]
     rw [bind_ok (by rw [checkNode_emit]; rfl)]
     simp only [get_emitMap, keywordValue]
-    have hch := readChildren_emit s (read d defs stack) hnode
+    have hch := readChildren_emit s (read d defs stack) hnode hf
       (fun ps hps p hp n => ih _ (by
         rw [hps] at hprops; simp only [Option.all_some, List.all_eq_true] at hprops
         exact hprops p hp) _ _ _)
@@ -1078,17 +1213,10 @@ theorem refDefs_canonical {d : Nat} {s : Schema} (h : canonical d s = true) : s.
 
 /-- What the emitter writes for a canonical schema: its node, alone. -/
 private theorem toValue_canonical {d : Nat} {s : Schema} (h : canonical d s = true) :
-    toValue s = .obj (emitMembers s (written s)) := by
-  have href : s.refName = none := by
-    cases d with
-    | zero => simp [canonical] at h
-    | succ d =>
-      simp only [canonical, nodeCanonical, Bool.and_eq_true] at h
-      exact Option.isNone_iff_eq_none.mp h.1.1.1.1.1.1.1.1.1.1.1.1.1
+    toValue s = toValueCore s := by
   unfold toValue
   rw [refDefs_canonical h]
   simp only [dedupByKey, List.foldl_nil, List.isEmpty_nil, ite_true]
-  exact toValueCore_eq s href
 
 private theorem emitMembers_names {s : Schema} {w : Written} {n : String} {v : JsonValue}
     (h : (n, v) ∈ emitMembers s w) : ∃ k ∈ Keyword.emitOrder, k.name = n := by
@@ -1112,6 +1240,23 @@ read back within the bounds, is itself. -/
 theorem ofValueWith_toValue (b : Bounds) (s : Schema) (h : canonical b.maxDepth s = true) :
     ofValueWith b (toValue s) = .ok s := by
   rw [toValue_canonical h]
+  have hd : b.maxDepth ≠ 0 := by
+    intro h0; rw [h0] at h; simp [canonical] at h
+  obtain ⟨d, hd'⟩ := Nat.exists_eq_succ_of_ne_zero hd
+  have hnode : s.nodeCanonical = true := by
+    rw [hd'] at h; simp only [canonical, Bool.and_eq_true] at h; exact h.1.1.1.1.1
+  have hnoref : s.refName = none := by
+    simp only [nodeCanonical, Bool.and_eq_true] at hnode
+    exact Option.isNone_iff_eq_none.mp hnode.1.1.1.1.1.1.1.1
+  cases hf : s.isFalse with
+  | true =>
+    -- `false`: read at the root as `Schema.nothing`, which `s` is
+    rw [toValueCore_isFalse hnoref hf, eq_nothing_of_canonical hnode hf]
+    unfold ofValueWith
+    simp only [foreignDialect?, readRoot, hd']
+    rfl
+  | false =>
+  rw [toValueCore_eq s hnoref hf]
   have hnone : foreignDialect? (.obj (emitMembers s (written s))) = none := by
     simp only [foreignDialect?]
     rw [List.findSome?_eq_none_iff]
@@ -1123,13 +1268,6 @@ theorem ofValueWith_toValue (b : Bounds) (s : Schema) (h : canonical b.maxDepth 
     intro ⟨n, v⟩ hm
     have := emitMembers_not_root hm
     simp [this.1, this.2]
-  have hd : b.maxDepth ≠ 0 := by
-    intro h0; rw [h0] at h; simp [canonical] at h
-  have hnoref : s.refName = none := by
-    obtain ⟨d, hd'⟩ := Nat.exists_eq_succ_of_ne_zero hd
-    rw [hd'] at h
-    simp only [canonical, nodeCanonical, Bool.and_eq_true] at h
-    exact Option.isNone_iff_eq_none.mp h.1.1.1.1.1.1.1.1.1.1.1.1.1
   unfold ofValueWith
   rw [hnone]
   simp only [readRoot]
@@ -1137,7 +1275,286 @@ theorem ofValueWith_toValue (b : Bounds) (s : Schema) (h : canonical b.maxDepth 
   rw [get_emitMap, get_emitMap]
   simp only [keywordValue]
   rw [bind_ok (x := liftE (checkDialect none)) rfl, bind_ok (x := liftE (readDefs none)) rfl]
-  rw [bind_ok (x := readAllDefs b.maxDepth [] []) rfl, hroot, ← toValueCore_eq s hnoref,
+  rw [bind_ok (x := readAllDefs b.maxDepth [] []) rfl, hroot, ← toValueCore_eq s hnoref hf,
     read_toValueCore _ s h]
+
+
+/-! ## The emitter writes no empty schema array
+
+2020-12 requires `prefixItems` (§10.3.1.1), `anyOf` (§10.2.1.2) and `oneOf`
+(§10.2.1.3) to be non-empty arrays of schemas. The emitter writes each from a
+list of subschemas through `schemaArray`, which writes no member for an empty
+list, and writes a node whose applicator has no alternative as `false`
+(`Schema.isFalse`). The theorem is stated over the *document*: at every schema
+position `toValue` writes (`DocReaches`, the reader's own notion of a schema
+position), a `prefixItems`, `anyOf` or `oneOf` member is a non-empty array. -/
+
+private theorem toValueCore_ref {s : Schema} {name : String} (h : s.refName = some name) :
+    toValueCore s = .obj [refMember name] := by
+  rw [toValueCore]; simp [h]
+
+/-- A member the emitter writes for keyword `k` is `k`'s value. -/
+private theorem keywordValue_of_mem {s : Schema} {w : Written} {k : Keyword} {v : JsonValue}
+    (h : (k.name, v) ∈ emitMembers s w) : keywordValue s w k = some v := by
+  obtain ⟨k', -, hx⟩ := List.mem_filterMap.mp h
+  cases hkv : keywordValue s w k' with
+  | none => rw [hkv] at hx; cases hx
+  | some v' =>
+    rw [hkv] at hx
+    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hx
+    obtain ⟨hn, rfl⟩ := hx
+    have := Keyword.ofName?_name k'
+    rw [hn, Keyword.ofName?_name] at this
+    cases this
+    exact hkv
+
+/-- The names a `Child` step follows. -/
+private def childNames : List String :=
+  [Keyword.properties.name, Keyword.items.name, Keyword.prefixItems.name, Keyword.anyOf.name,
+   Keyword.oneOf.name]
+
+/-- A `Child` step follows a member named in `childNames`. -/
+private theorem child_name {ms : List (String × JsonValue)} {c : JsonValue}
+    (h : Child (.obj ms) c) : ∃ n ∈ childNames, ∃ x, (n, x) ∈ ms := by
+  cases h with
+  | property hp _ => exact ⟨_, by simp [childNames], _, hp⟩
+  | items hi => exact ⟨_, by simp [childNames], _, hi⟩
+  | prefixItem hp _ => exact ⟨_, by simp [childNames], _, hp⟩
+  | anyOf hp _ => exact ⟨_, by simp [childNames], _, hp⟩
+  | oneOf hp _ => exact ⟨_, by simp [childNames], _, hp⟩
+
+/-- A member that is no `Child` name does not change the children. -/
+private theorem child_of_cons {n : String} {x : JsonValue} {ms : List (String × JsonValue)}
+    {c : JsonValue} (hn : n ∉ childNames) (h : Child (.obj ((n, x) :: ms)) c) :
+    Child (.obj ms) c := by
+  have tl : ∀ {m : String} {y : JsonValue}, m ∈ childNames → (m, y) ∈ (n, x) :: ms → (m, y) ∈ ms :=
+    fun hm hy => by
+      rcases List.mem_cons.mp hy with he | he
+      · cases he; exact absurd hm hn
+      · exact he
+  cases h with
+  | property hp hm => exact .property (tl (by simp [childNames]) hp) hm
+  | items hi => exact .items (tl (by simp [childNames]) hi)
+  | prefixItem hp hm => exact .prefixItem (tl (by simp [childNames]) hp) hm
+  | anyOf hp hm => exact .anyOf (tl (by simp [childNames]) hp) hm
+  | oneOf hp hm => exact .oneOf (tl (by simp [childNames]) hp) hm
+
+/-- A schema array the emitter wrote holds written schemas. -/
+private theorem written_list {o : Option (List Schema)} {cs : List JsonValue} {c : JsonValue}
+    (h : (o.map (·.map toValueCore)).bind schemaArray = some (.arr cs)) (hc : c ∈ cs) :
+    ∃ s', c = toValueCore s' := by
+  cases o with
+  | none => cases h
+  | some l =>
+    cases l with
+    | nil => cases h
+    | cons x xs =>
+      simp only [Option.map_some, List.map_cons, Option.bind_some, schemaArray, Option.some.injEq,
+        JsonValue.arr.injEq] at h
+      subst h
+      have hc' : c ∈ (x :: xs).map toValueCore := by simpa using hc
+      obtain ⟨y, -, rfl⟩ := List.mem_map.mp hc'
+      exact ⟨y, rfl⟩
+
+/-- **A subschema of a written schema is a written schema.** -/
+private theorem child_toValueCore {s : Schema} {c : JsonValue} (h : Child (toValueCore s) c) :
+    ∃ s', c = toValueCore s' := by
+  cases hr : s.refName with
+  | some name =>
+    rw [toValueCore_ref hr] at h
+    obtain ⟨n, hn, x, hx⟩ := child_name h
+    simp only [List.mem_singleton, refMember, Prod.mk.injEq] at hx
+    rw [hx.1] at hn
+    exact absurd hn (by decide)
+  | none =>
+    cases hf : s.isFalse with
+    | true => rw [toValueCore_isFalse hr hf] at h; cases h
+    | false =>
+      rw [toValueCore_eq s hr hf] at h
+      cases h with
+      | property hp hm =>
+        have hk := keywordValue_of_mem hp
+        simp only [keywordValue, written] at hk
+        cases hps : s.properties with
+        | none => rw [hps] at hk; cases hk
+        | some ps =>
+          rw [hps] at hk
+          simp only [Option.map_some, Option.some.injEq, JsonValue.obj.injEq] at hk
+          subst hk
+          obtain ⟨p, -, hp'⟩ := List.mem_map.mp hm
+          cases hp'
+          exact ⟨p.2, rfl⟩
+      | items hi =>
+        have hk := keywordValue_of_mem hi
+        simp only [keywordValue, written] at hk
+        cases his : s.items with
+        | none => rw [his] at hk; cases hk
+        | some i => rw [his] at hk; cases hk; exact ⟨i, rfl⟩
+      | prefixItem hp hm =>
+        have hk := keywordValue_of_mem hp
+        simp only [keywordValue, written] at hk
+        exact written_list hk hm
+      | anyOf hp hm =>
+        have hk := keywordValue_of_mem hp
+        simp only [keywordValue, written] at hk
+        exact written_list hk hm
+      | oneOf hp hm =>
+        have hk := keywordValue_of_mem hp
+        simp only [keywordValue, written] at hk
+        exact written_list hk hm
+
+/-- Every schema position below a written schema is a written schema. -/
+private theorem reaches_toValueCore {s : Schema} {t : JsonValue} (h : Reaches (toValueCore s) t) :
+    ∃ s', t = toValueCore s' := by
+  generalize hv : toValueCore s = v at h
+  induction h generalizing s with
+  | refl => exact ⟨s, hv.symm⟩
+  | step hc _ ih =>
+    subst hv
+    obtain ⟨s', rfl⟩ := child_toValueCore hc
+    exact ih rfl
+
+/-- The keywords whose value 2020-12 requires to be a non-empty array of
+schemas. -/
+private def schemaArrayKeyword : Keyword → Bool
+  | .prefixItems | .anyOf | .oneOf => true
+  | _ => false
+
+/-- **A written schema object's `prefixItems`, `anyOf` and `oneOf` are
+non-empty arrays.** -/
+private theorem toValueCore_schemaArray {s : Schema} {ms : List (String × JsonValue)}
+    (h : toValueCore s = .obj ms) {k : Keyword} (hk : schemaArrayKeyword k = true) {v : JsonValue}
+    (hm : (k.name, v) ∈ ms) : ∃ x xs, v = .arr (x :: xs) := by
+  cases hr : s.refName with
+  | some name =>
+    rw [toValueCore_ref hr] at h
+    cases h
+    simp only [List.mem_singleton, refMember, Prod.mk.injEq] at hm
+    have := Keyword.ofName?_name k
+    rw [hm.1, Keyword.ofName?_name] at this
+    cases this
+    cases hk
+  | none =>
+    cases hf : s.isFalse with
+    | true => rw [toValueCore_isFalse hr hf] at h; cases h
+    | false =>
+      rw [toValueCore_eq s hr hf] at h
+      cases h
+      have hv := keywordValue_of_mem hm
+      cases k <;> (try cases hk) <;> simp only [keywordValue] at hv <;>
+        (obtain ⟨l, -, hl⟩ := Option.bind_eq_some_iff.mp hv; exact schemaArray_ne_nil hl)
+
+/-- `$defs` is a member of no written schema object. -/
+private theorem toValueCore_no_defs {s : Schema} {ms : List (String × JsonValue)}
+    (h : toValueCore s = .obj ms) {x : JsonValue} : (Keyword.defs.name, x) ∉ ms := by
+  intro hm
+  cases hr : s.refName with
+  | some name =>
+    rw [toValueCore_ref hr] at h
+    cases h
+    simp only [List.mem_singleton, refMember, Prod.mk.injEq] at hm
+    exact absurd hm.1 (by decide)
+  | none =>
+    cases hf : s.isFalse with
+    | true => rw [toValueCore_isFalse hr hf] at h; cases h
+    | false =>
+      rw [toValueCore_eq s hr hf] at h
+      cases h
+      exact (emitMembers_not_root hm).2 rfl
+
+/-- The hoisted definitions, as `toValue` writes them. -/
+private def defsValue (s : Schema) : JsonValue :=
+  .obj ((dedupByKey (Schema.refDefs s)).map fun (name, s') =>
+    (name, toValueCore { s' with refName := none }))
+
+/-- `toValue`'s three shapes: the node alone; a reference beside `$defs`; the
+node's members after `$defs`. -/
+private theorem toValue_cases (s : Schema) :
+    toValue s = toValueCore s ∨
+    (∃ name, toValue s = .obj [(Keyword.defs.name, defsValue s), refMember name]) ∨
+    (∃ kvs, toValueCore s = .obj kvs ∧ toValue s = .obj ((Keyword.defs.name, defsValue s) :: kvs)) := by
+  unfold toValue
+  by_cases he : (dedupByKey s.refDefs).isEmpty = true
+  · exact Or.inl (by simp only [he, ite_true])
+  · simp only [he, Bool.false_eq_true, ite_false]
+    cases hr : s.refName with
+    | some name => exact Or.inr (Or.inl ⟨name, rfl⟩)
+    | none =>
+      simp only
+      cases hc : toValueCore s with
+      | obj kvs => exact Or.inr (Or.inr ⟨kvs, rfl, rfl⟩)
+      | _ => exact Or.inl rfl
+
+private theorem schemaArray_name {k : Keyword} (hk : schemaArrayKeyword k = true) :
+    k.name ≠ Keyword.defs.name ∧ k.name ≠ Keyword.ref.name := by
+  cases k <;> (try cases hk) <;> exact ⟨by decide, by decide⟩
+
+/-- **Every `prefixItems`, `anyOf` and `oneOf` the emitter writes is a
+non-empty array** (2020-12 §10.3.1.1, §10.2.1.2, §10.2.1.3: "MUST be a
+non-empty array"), at every schema position of the document — its root, every
+subschema, every `$defs` entry. The regression theorem for the emitter that
+wrote `{"anyOf":[]}` for `false` (and `prefixItems: []` for `Schema.tuple []`). -/
+theorem toValue_schemaArrays_nonempty (s : Schema) {ms : List (String × JsonValue)}
+    (hr : DocReaches (toValue s) (.obj ms)) {k : Keyword}
+    (hk : k = .prefixItems ∨ k = .anyOf ∨ k = .oneOf) {v : JsonValue}
+    (hm : (k.name, v) ∈ ms) : ∃ x xs, v = .arr (x :: xs) := by
+  have hk' : schemaArrayKeyword k = true := by rcases hk with rfl | rfl | rfl <;> rfl
+  obtain ⟨hkd, hkr⟩ := schemaArray_name hk'
+  -- a schema position below a written schema
+  have below : ∀ {s' : Schema}, Reaches (toValueCore s') (.obj ms) → ∃ x xs, v = .arr (x :: xs) :=
+    fun h => by
+      obtain ⟨s'', hs''⟩ := reaches_toValueCore h
+      exact toValueCore_schemaArray hs''.symm hk' hm
+  -- a `$defs` entry
+  have defn : ∀ {ds : List (String × JsonValue)} {n : String} {d : JsonValue},
+      JsonValue.obj ds = defsValue s → (n, d) ∈ ds → Reaches d (.obj ms) →
+      ∃ x xs, v = .arr (x :: xs) := fun hds hd hr' => by
+    simp only [defsValue, JsonValue.obj.injEq] at hds
+    subst hds
+    obtain ⟨⟨n', s'⟩, -, he⟩ := List.mem_map.mp hd
+    cases he
+    exact below hr'
+  rcases toValue_cases s with h | ⟨name, h⟩ | ⟨kvs, hkvs, h⟩ <;> rw [h] at hr
+  · -- the node alone
+    generalize hT : toValueCore s = T at hr
+    cases hr with
+    | root hr => rw [← hT] at hr; exact below hr
+    | defn hdefs _ _ => exact absurd hdefs (toValueCore_no_defs hT)
+  · -- a reference at the root, beside `$defs`
+    cases hr with
+    | root hr =>
+      cases hr with
+      | refl =>
+        simp only [List.mem_cons, refMember, Prod.mk.injEq, List.not_mem_nil, or_false] at hm
+        rcases hm with ⟨h1, -⟩ | ⟨h1, -⟩
+        · exact absurd h1 hkd
+        · exact absurd h1 hkr
+      | step hc _ =>
+        obtain ⟨n, hn, x, hx⟩ := child_name hc
+        simp only [List.mem_cons, refMember, Prod.mk.injEq, List.not_mem_nil, or_false] at hx
+        rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> exact absurd hn (by decide)
+    | defn hdefs hd hr' =>
+      simp only [List.mem_cons, refMember, Prod.mk.injEq, List.not_mem_nil, or_false] at hdefs
+      rcases hdefs with ⟨-, h2⟩ | ⟨h1, -⟩
+      · exact defn h2 hd hr'
+      · exact absurd h1 (by decide)
+  · -- the root node, `$defs` prepended
+    cases hr with
+    | root hr =>
+      cases hr with
+      | refl =>
+        rcases List.mem_cons.mp hm with he | he
+        · simp only [Prod.mk.injEq] at he; exact absurd he.1 hkd
+        · exact toValueCore_schemaArray hkvs hk' he
+      | step hc hr' =>
+        have hc' := child_of_cons (by decide) hc
+        rw [← hkvs] at hc'
+        obtain ⟨s', rfl⟩ := child_toValueCore hc'
+        exact below hr'
+    | defn hdefs hd hr' =>
+      rcases List.mem_cons.mp hdefs with he | he
+      · simp only [Prod.mk.injEq] at he
+        exact defn he.2 hd hr'
+      · exact absurd he (toValueCore_no_defs hkvs)
 
 end Json.Schema

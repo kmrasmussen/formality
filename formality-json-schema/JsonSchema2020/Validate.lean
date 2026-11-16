@@ -49,8 +49,15 @@ it is about the code that runs (`JsonSchema2020.Soundness`,
   the wrong type pass validation, to be refused later by the decoder; a web
   framework's validation schema once did exactly that.)
 * **`anyOf`** (was `oneOf`, validated with `anyOf` semantics).
-* **`tooFewItems`** replaces the fork's `typeMismatch` reused for an arity
-  error, which its own comment called a stopgap.
+* **`prefixItems` does not constrain the array's length** (2020-12
+  §10.3.1.1: "This keyword does not constrain the length of the array"): the
+  items that exist are checked against the schemas at their positions, and an
+  array shorter than the prefix validates. The fork reported a short array as
+  `typeMismatch`, and this package as "too few items" until 2026-11, so `[]`
+  against `{"prefixItems":[{"type":"string"}]}` — valid in 2020-12 — was
+  refused. A tuple's arity is stated by `minItems`/`maxItems` and `items:
+  false` (`Schema.tuple`), keywords every validator reads, not by a reading of
+  `prefixItems` only this one had. `validatePrefixItems_ok_iff` is the rule.
 
 Added with the reader (`JsonSchema2020.Read`): **`minLength`/`maxLength`** on a string
 (its characters, `String.length`) and **`minItems`/`maxItems`** on an array
@@ -74,7 +81,6 @@ inductive ValidationError where
   | duplicateName (field : String)
   | outOfRange (value : Decimal) (min : Option Decimal) (max : Option Decimal)
   | invalidEnum (value : String) (allowed : List String)
-  | tooFewItems (expected : Nat) (actual : Nat)
   | lengthOutOfRange (length : Nat) (min : Option Nat) (max : Option Nat)
   | itemCountOutOfRange (count : Nat) (min : Option Nat) (max : Option Nat)
   | arrayItemInvalid (index : Nat) (error : ValidationError)
@@ -106,7 +112,6 @@ def toString : ValidationError → String
       let range := if minStr.isEmpty && maxStr.isEmpty then "" else s!" (expected {minStr} {maxStr})"
       s!"Value {printNumber value} out of range{range}"
   | invalidEnum value allowed => s!"Invalid enum value '{value}'. Allowed: {allowed}"
-  | tooFewItems expected actual => s!"Expected at least {expected} array items, got {actual}"
   | lengthOutOfRange n min max => s!"String of {n} characters out of range{countRange min max}"
   | itemCountOutOfRange n min max => s!"Array of {n} items out of range{countRange min max}"
   | arrayItemInvalid index error => s!"Invalid array item at index {index}: {toString error}"
@@ -279,14 +284,16 @@ decreasing_by
     | (have := Schema.sizeOf_anyOf_lt _ _ _ho; omega)
     | (have := Schema.sizeOf_oneOf_lt _ _ _hx; omega)
 
-/-- Item `idx + i` against `schemas[i]` (`prefixItems`). -/
+/-- Item `idx + i` against `schemas[i]` (`prefixItems`), for each item there
+is: an array shorter than the prefix is not refused (2020-12 §10.3.1.1, "does
+not constrain the length of the array"; `validatePrefixItems_ok_iff`). -/
 def validatePrefixItems (schemas : List Schema) (items : List JsonValue) (idx : Nat) :
     Except ValidationError Unit :=
   match schemas with
   | [] => .ok ()
   | s :: ss =>
       match items with
-      | [] => .error (.tooFewItems (idx + schemas.length) idx)
+      | [] => .ok ()
       | item :: rest =>
           match validateJson s item with
           | .error e => .error (.arrayItemInvalid idx e)

@@ -16,8 +16,9 @@ import Spec
 /-!
 # The reader, evaluated by the kernel
 
-`unknownKeywordSpec` (its counter's verdict is computed) and the reader's
-2020-12 meanings, each a closed document read by `decide`.
+`unimplementedKeywordSpec` and `unknownAnnotationSpec` (their counters'
+verdicts are computed) and the reader's 2020-12 meanings, each a closed
+document read by `decide`.
 -/
 
 open Json Json.Schema
@@ -25,21 +26,26 @@ open Rfc8259 (JsonValue Decimal)
 
 namespace JsonSchemaTest
 
-/-! ## `unknownKeywordSpec` -/
+/-! ## The two kinds of name that are not a `Keyword`
+
+A keyword 2020-12 defines and this package does not implement is refused
+(`unimplementedKeywordSpec`); a name no 2020-12 vocabulary defines is an
+annotation (`unknownAnnotationSpec`). Each property refutes the reader that
+gets its case wrong in the plausible direction. -/
 
 /-- A reader: a schema document to a schema. -/
 abbrev Reader := JsonValue → Except SchemaError Schema
 
-/-- An object schema naming a member that is no keyword this package knows is
-refused. -/
-def RefusesUnknown (R : Reader) : Prop :=
+/-- An object schema naming a keyword 2020-12 defines and this package does
+not implement is refused. -/
+def RefusesUnimplemented (R : Reader) : Prop :=
   ∀ (ms : List (String × JsonValue)) (k : String) (x : JsonValue),
-    (k, x) ∈ ms → Keyword.ofName? k = none → ∃ e, R (.obj ms) = .error e
+    (k, x) ∈ ms → k ∈ unimplemented2020 → ∃ e, R (.obj ms) = .error e
 
-/-- **2020-12 §6.5's advice, applied to a partial validator**: unknown keywords
-are dropped ("SHOULD … treat as annotations"), and the rest read. Right for a
-validator implementing the whole vocabulary; for this one, a `pattern` it
-cannot check silently disappears. -/
+/-- **2020-12 §6.5's advice, applied to every name a partial validator does
+not implement**: dropped ("SHOULD … treat as annotations"), and the rest read.
+Right for a validator implementing the whole vocabulary; for this one, a
+`pattern` it cannot check silently disappears. -/
 def lenientReader : Reader := fun v =>
   match v with
   | .obj ms => ofValue (.obj (ms.filter fun (k, _) => (Keyword.ofName? k).isSome))
@@ -51,17 +57,58 @@ def patterned : List (String × JsonValue) := [("type", .str "string"), ("patter
 /-- The lenient reader reads it — as every string. Kernel-checked. -/
 theorem lenient_reads_patterned : (lenientReader (.obj patterned)).toBool = true := by decide
 
-/-- **"Refused, never ignored", with teeth.** -/
-def unknownKeywordSpec : Formality.Spec Reader where
-  prop := RefusesUnknown
+/-- **"Refused, never ignored", with teeth**, for the keywords we know the
+meaning of and cannot honour. -/
+def unimplementedKeywordSpec : Formality.Spec Reader where
+  prop := RefusesUnimplemented
   impl := ofValue
-  satisfies := fun _ _ _ hm hu => ofValueWith_refuses_unknown {} (.root (.refl _)) hm hu
+  satisfies := fun _ _ _ hm hu => ofValueWith_refuses_unimplemented {} (.root (.refl _)) hm hu
   counter := lenientReader
   rejects := fun h => by
     obtain ⟨e, he⟩ := h patterned "pattern" (.str "^[a-z]+$") (by decide) (by decide)
     have := lenient_reads_patterned
     rw [he] at this
     cases this
+
+/-- A member no 2020-12 vocabulary defines changes nothing: the object reads
+as it does without it (2020-12 §6.5). -/
+def AnnotatesUnknown (R : Reader) : Prop :=
+  ∀ (ms₁ ms₂ : List (String × JsonValue)) (n : String) (v : JsonValue),
+    Keyword.ofName? n = none → n ∉ unimplemented2020 →
+      R (.obj (ms₁ ++ (n, v) :: ms₂)) = R (.obj (ms₁ ++ ms₂))
+
+/-- **The reader this package had until 2026-11**: every name that is not a
+`Keyword` refuses the document, the unknown with the unimplemented — so a
+tool schema carrying a vendor extension (`"x-vendor"`) was refused whole. -/
+def strictReader : Reader := fun v =>
+  match v with
+  | .obj ms =>
+    match ms.find? (fun (k, _) => (Keyword.ofName? k).isNone) with
+    | some (k, _) => .error { reason := .unimplementedKeyword k }
+    | none => ofValue v
+  | v => ofValue v
+
+/-- A string schema, and the same with a vendor extension. -/
+def plainString : List (String × JsonValue) := [("type", .str "string")]
+
+/-- The strict reader refuses the extension and reads the plain schema.
+Kernel-checked. -/
+theorem strict_refuses_vendor :
+    (strictReader (.obj (plainString ++ [("x-vendor", .num ⟨1, 0⟩)]))).toBool = false ∧
+      (strictReader (.obj (plainString ++ []))).toBool = true := by decide
+
+/-- **"An unknown keyword is an annotation", with teeth**: the property
+refutes the reader that refused every name it did not know. -/
+def unknownAnnotationSpec : Formality.Spec Reader where
+  prop := AnnotatesUnknown
+  impl := ofValue
+  satisfies := fun ms₁ ms₂ _ v hk hu => ofValueWith_unknown_annotation {} ms₁ ms₂ v hk hu
+  counter := strictReader
+  rejects := fun h => by
+    have he := h plainString [] "x-vendor" (.num ⟨1, 0⟩) (by decide) (by decide)
+    have := strict_refuses_vendor
+    rw [he] at this
+    simp at this
 
 /-! ## The reader's 2020-12 meanings, kernel-checked -/
 
@@ -86,10 +133,16 @@ theorem read_typeArray_enum_no_null :
         ("enum", .arr [.str "a"])])).toOption.map fun s => (s.kind, s.enum)) =
       some (.string, some ["a"]) := by decide
 
-/-- **`false` reads as `anyOf []`**, which admits nothing (`validateAnyOf`'s
-empty case); not as `{}`. -/
+/-- **`false` reads as `anyOf []`** (`Schema.nothing`), which admits nothing
+(`validateJson_isFalse`); not as `{}`. -/
 theorem read_false_nothing :
     ((ofValue (.bool false)).toOption.map fun s => (s.kind, s.anyOf.map List.length)) =
       some (.anyOf, some 0) := by decide
+
+/-- **An unknown keyword is read past**: `{"type":"string","x-vendor":1}` reads
+as a string schema — not refused (the reader until 2026-11), and not more. -/
+theorem read_unknown_annotation_string :
+    ((ofValue (.obj [("type", .str "string"), ("x-vendor", .num ⟨1, 0⟩)])).toOption.map
+      fun s => (s.kind, s.enum)) = some (.string, none) := by decide
 
 end JsonSchemaTest

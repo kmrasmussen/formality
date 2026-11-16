@@ -32,17 +32,21 @@ checks instances against — or says why it cannot.
   keyword `"definitions"`". An absent `$schema` means 2020-12: MCP, "Schema
   Dialect", rule 1: "When a schema does not include a `$schema` field, it
   defaults to JSON Schema 2020-12".
-* **Every keyword outside `Keyword` is refused, never ignored.** 2020-12 says
-  an implementation SHOULD treat an unknown keyword as an annotation (§6.5);
-  that is right for a validator that implements the whole vocabulary, and
-  wrong for one that implements part of it: `{"type":"string","pattern":"^[a-z]+$"}`
-  read by ignoring `pattern` validates every string, and an attacker-supplied
-  schema says what the attacker likes. A declared strengthening of 2020-12
-  (README.md: "a document is read only if all of it will be enforced"). The annotations (`JsonSchema2020.Vocabulary`) are the exception, by
-  2020-12's own statement that they assert nothing — `format` among them:
-  2020-12 §7.2.1 makes it an annotation by default (its
-  assertion "MUST be disabled by default"), so reading it as one is
-  conformant, and it is read as nothing more.
+* **A keyword 2020-12 defines and this package does not implement is
+  refused, never ignored** (`unimplemented2020`: `"pattern"`, `"allOf"`,
+  `"if"`, `"$dynamicRef"`, …). `{"type":"string","pattern":"^[a-z]+$"}` read
+  by ignoring `pattern` validates every string, and an attacker-supplied
+  schema says what the attacker likes. 2020-12 §6.5 says an implementation
+  SHOULD treat a keyword it does not support as an annotation; for these, it
+  is a declared strengthening (README.md: "a document is read only if all of
+  it will be enforced"). The annotations (`JsonSchema2020.Vocabulary`) are
+  read, by 2020-12's own statement that they assert nothing — `format` among
+  them: 2020-12 §7.2.1 makes it an annotation by default (its assertion "MUST
+  be disabled by default"), so reading it as one is conformant, and it is
+  read as nothing more.
+* **A name no 2020-12 vocabulary defines is an annotation** (`"x-vendor"`),
+  as §6.5 recommends: it asserts nothing in any 2020-12 validator, so reading
+  the document without it changes no verdict (`ofValueWith_unknown_annotation`).
 * **Every combination outside what the validator implements is refused.**
   `Json.Schema` is kind-dispatched: a `string` node never looks at `anyOf`, an
   `anyOf` node never looks at `minimum`. Where 2020-12 would apply both, the
@@ -101,8 +105,6 @@ inductive SchemaError.Reason where
   | unsupportedDialect (uri : String)
   /-- A 2020-12 keyword this package does not implement. -/
   | unimplementedKeyword (name : String)
-  /-- A member name that is no 2020-12 keyword. -/
-  | unknownKeyword (name : String)
   | duplicateKeyword (name : String)
   /-- A name twice in `"properties"`, `"$defs"`, `"required"` or `"type"`. -/
   | duplicateName (keyword : String) (name : String)
@@ -138,7 +140,6 @@ def Reason.describe : Reason → String
   | .unsupportedDialect uri =>
       s!"dialect not supported: $schema is {uri}; only JSON Schema 2020-12 ({dialect2020}) is"
   | .unimplementedKeyword n => s!"keyword not implemented by this validator: {n}"
-  | .unknownKeyword n => s!"unknown keyword: {n}"
   | .duplicateKeyword n => s!"keyword named more than once: {n}"
   | .duplicateName k n => s!"{k} names {n} more than once"
   | .invalidValue k e => s!"{k} must be {e}"
@@ -175,17 +176,17 @@ abbrev KwMap := List (Keyword × JsonValue)
 /-- The value of keyword `k`, if the schema object has one. -/
 def KwMap.get (m : KwMap) (k : Keyword) : Option JsonValue := m.lookup k
 
-/-- The refusal of a member name that is no `Keyword`. -/
-def unknownName (n : String) : SchemaError :=
-  { reason := if unimplemented2020.contains n then .unimplementedKeyword n else .unknownKeyword n }
-
-/-- **Classify a schema object's members**: each name is a `Keyword`, or the
-object is refused; no keyword twice. -/
+/-- **Classify a schema object's members**: a `Keyword` is kept, each at
+most once; a keyword 2020-12 defines and this package does not implement
+(`unimplemented2020`) refuses the object; any other name is an annotation
+(2020-12 §6.5) and is dropped — it asserts nothing. -/
 def classify : List (String × JsonValue) → Except SchemaError KwMap
   | [] => .ok []
   | (n, v) :: rest =>
     match Keyword.ofName? n with
-    | none => .error (unknownName n)
+    | none =>
+      if unimplemented2020.contains n then .error { reason := .unimplementedKeyword n }
+      else classify rest
     | some k =>
       match classify rest with
       | .error e => .error e

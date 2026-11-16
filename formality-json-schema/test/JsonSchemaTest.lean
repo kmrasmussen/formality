@@ -36,10 +36,13 @@ their teeth:
   `properties` does not" (`additionalProperties: false`). The counter opens
   every schema — what a web framework's validation schema once did to an open
   type, applied to all types, a one-line refactor — and accepts `{"role":"user","admin":true}`.
-* `unknownKeywordSpec` — "an object schema naming a member that
-  is no keyword is refused". The counter is the lenient reader 2020-12 §6.5
-  recommends, which reads `{"type":"string","pattern":"^[a-z]+$"}` as every
-  string.
+* `unimplementedKeywordSpec` — "an object schema naming a keyword 2020-12
+  defines and this package does not implement is refused". The counter is
+  the reader that drops every name it does not implement, which reads
+  `{"type":"string","pattern":"^[a-z]+$"}` as every string.
+* `unknownAnnotationSpec` — "a member no 2020-12 vocabulary defines changes
+  nothing" (2020-12 §6.5). The counter is this package's reader until
+  2026-11, which refused `{"type":"string","x-vendor":1}`.
 * `exactlyOneSpec` — "a `oneOf` that validates has exactly one
   alternative that does". The counter is **the fork's `oneOf`**, validated as
   `anyOf`, which accepts `null` against `Option Json.Raw`'s `[{}, null]`.
@@ -228,7 +231,8 @@ def closedWorldSpec : Formality.Spec Validator where
   counter := openEverything
   rejects := fun h => absurd (h _ _ extraMember openEverything_extra "admin" (by decide)) (by decide)
 
-/-! `unknownKeywordSpec` and the reader's 2020-12 meanings evaluate the
+/-! `unimplementedKeywordSpec`, `unknownAnnotationSpec` and the reader's
+2020-12 meanings evaluate the
 reader in the kernel, which needs its body: they are in
 `JsonSchemaEvaluated`, a plain (non-`module`) file that sees every body. -/
 
@@ -247,6 +251,16 @@ theorem chat_roundTrip : ofValue (toValue (schemaOf ChatRequest)) = .ok (schemaO
   ofValueWith_toValue {} _ (by decide)
 
 theorem box_roundTrip : ofValue (toValue (schemaOf (Box Nat))) = .ok (schemaOf (Box Nat)) :=
+  ofValueWith_toValue {} _ (by decide)
+
+/-- A pair reads back as itself: its arity (`minItems`, `maxItems`, `items:
+false`) included — `false` written as the boolean schema and read back as
+`Schema.nothing`. -/
+theorem pair_roundTrip : ofValue (toValue (schemaOf (Int × Nat))) = .ok (schemaOf (Int × Nat)) :=
+  ofValueWith_toValue {} _ (by decide)
+
+/-- `false` reads back as itself, through the document `false`. -/
+theorem nothing_roundTrip : ofValue (toValue Schema.nothing) = .ok Schema.nothing :=
   ofValueWith_toValue {} _ (by decide)
 
 /-- A hand-built `oneOf` reads back as itself: the emitter writes it, the
@@ -307,8 +321,9 @@ MCP specification would write for `"structuredContent"`, which MCP declares
 as an object (`{ [key: string]: unknown }`): `{"type":"object"}`, open. It is
 false of `Bounded d`, which may hold an array or a scalar — `null`, at
 `d = 1`. (A schema claiming the depth itself, a `"maxDepth"`, cannot be
-written: `Json.Schema` has no field for it, and the reader refuses the name
-as an unknown keyword — checked in `bounded`, below.) -/
+written: `Json.Schema` has no field for it, and 2020-12 no keyword, so the
+reader reads the name as an annotation that asserts nothing — checked in
+`bounded`, below.) -/
 
 open Rfc8259.JsonValue (Bounded) in
 /-- The published schema is true of every bounded value, at every bound. -/
@@ -391,8 +406,20 @@ def validator : CheckM Unit := do
   checkEq "a pure enum refuses another string" (verdict (schemaOf Shade) "\"grey\"")
     "Invalid enum value 'grey'. Allowed: [light, dark]"
   -- arrays
-  checkEq "a pair needs two items" (verdict (schemaOf (Int × Nat)) "[1]")
-    "Expected at least 2 array items, got 1"
+  checkEq "a pair needs two items: its minItems" (verdict (schemaOf (Int × Nat)) "[1]")
+    "Array of 1 items out of range (expected min=2 max=2)"
+  checkEq "…and no third: its maxItems" (verdict (schemaOf (Int × Nat)) "[1,2,3]")
+    "Array of 3 items out of range (expected min=2 max=2)"
+  checkEq "a pair validates" (verdict (schemaOf (Int × Nat)) "[-1,2]") "ok"
+  checkEq "prefixItems does not constrain the length: [] validates (2020-12 §10.3.1.1)"
+    (verdict { kind := .array, prefixItems := some [Schema.string] } "[]") "ok"
+  checkEq "…and a shorter array is checked where it has items"
+    (verdict { kind := .array, prefixItems := some [Schema.string, Schema.string] } "[1]")
+    "Invalid array item at index 0: Type mismatch: expected string, got number"
+  checkEq "items: false refuses an item after the prefix"
+    (verdict { kind := .array, prefixItems := some [Schema.string], items := some Schema.nothing }
+      "[\"a\",1]")
+    "Invalid array item at index 1: No schema in anyOf matched"
   checkEq "a list item refusal names its index" (verdict (schemaOf (List Nat)) "[1,2,-3]")
     "Invalid array item at index 2: Value -3 out of range (expected min=0 )"
   checkEq "items after the prefix are indexed from the prefix's end (the fork restarted at 0)"
@@ -408,6 +435,20 @@ def validator : CheckM Unit := do
 /-! ## The emitted documents -/
 
 def emitted : CheckM Unit := do
+  checkEq "a pair states its arity: minItems, maxItems, items: false"
+    (toText (schemaOf (Int × Nat)))
+    "{\"type\":\"array\",\"items\":false,\"prefixItems\":[{\"type\":\"integer\"},{\"type\":\"integer\",\"minimum\":0}],\"minItems\":2,\"maxItems\":2}"
+  checkEq "false is written false, not {\"anyOf\":[]} (2020-12 §10.2.1.2)"
+    (toText Schema.nothing) "false"
+  checkEq "…as is a oneOf of none" (toText (Schema.oneOfSchemas [])) "false"
+  checkEq "…with a description, which a boolean schema cannot carry"
+    (toText { Schema.nothing with description := some "never" }) "false"
+  checkEq "an empty prefixItems is not written (2020-12 §10.3.1.1: as if absent)"
+    (toText { kind := .array, prefixItems := some [] }) "{\"type\":\"array\"}"
+  checkEq "an empty tuple: no items at all"
+    (toText (Schema.tuple [])) "{\"type\":\"array\",\"items\":false,\"minItems\":0,\"maxItems\":0}"
+  checkEq "an empty anyOf on a string node is not written (the validator does not read it)"
+    (toText { kind := .string, anyOf := some [] }) "{\"type\":\"string\"}"
   checkEq "Point's schema"
     (toText (schemaOf Point))
     "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\",\"minimum\":0},\"label\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}},\"additionalProperties\":false,\"required\":[\"x\",\"y\"]}"
@@ -473,8 +514,19 @@ def reader : CheckM Unit := do
     "at the root: keyword not implemented by this validator: pattern"
   checkEq "if/then is refused" (readOf "{\"if\":{\"type\":\"string\"},\"then\":{\"minLength\":1}}")
     "at the root: keyword not implemented by this validator: if"
-  checkEq "an unknown name is refused" (readOf "{\"type\":\"string\",\"x-vendor\":1}")
-    "at the root: unknown keyword: x-vendor"
+  checkEq "a keyword of an earlier draft that the 2020-12 meta-schema still lists is refused"
+    (readOf "{\"type\":\"object\",\"dependencies\":{\"a\":[\"b\"]}}")
+    "at the root: keyword not implemented by this validator: dependencies"
+  -- an unknown name: an annotation (2020-12 §6.5)
+  checkEq "an unknown name is an annotation: read past" (readOf "{\"type\":\"string\",\"x-vendor\":1}")
+    "{\"type\":\"string\"}"
+  checkEq "…at any depth, with any value"
+    (readOf "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-ui\":{\"pattern\":\"x\"}}}}")
+    "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"additionalProperties\":true}"
+  checkEq "…and it asserts nothing" (readThenValidate "{\"type\":\"string\",\"x-vendor\":1}" "\"a\"") "ok"
+  checkEq "…beside $ref too" (readOf
+    "{\"$defs\":{\"N\":{\"type\":\"string\"}},\"$ref\":\"#/$defs/N\",\"x-vendor\":1}")
+    "{\"type\":\"string\"}"
   checkEq "…at any depth, located" (readOf
     "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"pattern\":\"^a$\"}}}")
     "at /properties/a: keyword not implemented by this validator: pattern"
@@ -660,8 +712,8 @@ def bounded : CheckM Unit := do
   checkEq "…which the decoder refuses (bounded_decode_ok)"
     (decodeBoundedOf 2 "[[1]]") "at the root: nested deeper than 2 levels"
   checkEq "…and reads at its own depth (bounded_decode_of)" (decodeBoundedOf 3 "[[1]]") "ok"
-  checkEq "a schema claiming a depth is refused: 2020-12 has no maxDepth"
-    (readOf "{\"maxDepth\":3}") "at the root: unknown keyword: maxDepth"
+  checkEq "a schema claiming a depth asserts nothing: 2020-12 has no maxDepth, so it is an annotation"
+    (readOf "{\"maxDepth\":3}") "{}"
 
 end JsonSchemaTest
 

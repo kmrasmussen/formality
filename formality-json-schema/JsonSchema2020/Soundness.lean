@@ -126,35 +126,72 @@ theorem validateJson_anyOf_correct (schemas : List Schema) (json : JsonValue) (s
     validateJson (Schema.any (refName := refName)) json = .ok () := by
   simp only [Schema.any]; unfold validateJson; simp
 
+/-- **`prefixItems`, as 2020-12 §10.3.1.1 defines it**: "Validation succeeds
+if each element of the instance validates against the schema at the same
+position, if any. This keyword does not constrain the length of the array."
+Both directions, for every list of schemas and every list of items — longer,
+shorter or as long. The regression theorem for the defect this package
+carried until 2026-11 (an array shorter than the prefix refused, as
+"too few items"): with that check back, `←` fails at `items = []`. -/
+theorem validatePrefixItems_ok_iff (schemas : List Schema) (items : List JsonValue) (idx : Nat) :
+    validatePrefixItems schemas items idx = .ok () ↔
+      ∀ i (hs : i < schemas.length) (hv : i < items.length),
+        validateJson schemas[i] items[i] = .ok () := by
+  induction schemas generalizing items idx with
+  | nil => simp [validatePrefixItems]
+  | cons s ss ih =>
+    cases items with
+    | nil => simp [validatePrefixItems]
+    | cons v vs =>
+      simp only [validatePrefixItems]
+      cases h : validateJson s v with
+      | error e =>
+        simp only [reduceCtorEq, false_iff, Classical.not_forall]
+        exact ⟨0, by simp, by simp, by simp [h]⟩
+      | ok u =>
+        simp only
+        rw [ih vs (idx + 1)]
+        constructor
+        · intro hall i hs hv
+          cases i with
+          | zero => simpa using h
+          | succ j => simpa using hall j (by simpa using hs) (by simpa using hv)
+        · intro hall i hs hv
+          have := hall (i + 1) (by simpa using hs) (by simpa using hv)
+          simpa using this
+
+/-- **An array shorter than `prefixItems` validates against it** — the empty
+array included, against any prefix: `prefixItems` "does not constrain the
+length of the array" (2020-12 §10.3.1.1). The regression theorem, stated on
+the validator's entry: `[]` against `{"prefixItems":[{"type":"string"}]}` was
+refused here ("too few items") and is valid in every 2020-12 validator. -/
+theorem validateJson_prefixItems_empty (schemas : List Schema) :
+    validateJson { kind := .array, prefixItems := some schemas } (.arr []) = .ok () := by
+  have hp : validatePrefixItems schemas [] 0 = .ok () :=
+    (validatePrefixItems_ok_iff schemas [] 0).mpr fun _ _ hv => absurd hv (by simp)
+  unfold validateJson; simp [hp]
+
 /-- Positional items validate when each validates against its schema. -/
 theorem validatePrefixItems_all (schemas : List Schema) (values : List JsonValue)
     (hLen : schemas.length ≤ values.length)
     (hValid : ∀ i (hi : i < schemas.length),
       validateJson schemas[i] (values[i]'(by omega)) = .ok ())
     (idx : Nat) :
-    validatePrefixItems schemas values idx = .ok () := by
-  induction schemas generalizing values idx with
-  | nil => simp [validatePrefixItems]
-  | cons s ss ih =>
-    cases values with
-    | nil => simp at hLen
-    | cons v vs =>
-      have h0 : validateJson s v = .ok () := by
-        have := hValid 0 (by simp)
-        simpa using this
-      simp only [validatePrefixItems, h0]
-      exact ih vs (by simp at hLen; omega) (fun i hi => by
-        have := hValid (i + 1) (by simp; omega)
-        simpa using this) (idx + 1)
+    validatePrefixItems schemas values idx = .ok () :=
+  (validatePrefixItems_ok_iff schemas values idx).mpr fun i hs _ => hValid i hs
 
-/-- A tuple validates when each position does. -/
+/-- **A tuple validates an array of exactly its arity** whose every item
+validates at its position (`Schema.tuple`: `prefixItems`, `items: false`,
+`minItems` = `maxItems` = the length). -/
 theorem validateJson_tuple (schemas : List Schema) (values : List JsonValue)
-    (hLen : schemas.length ≤ values.length)
+    (hLen : values.length = schemas.length)
     (hValid : ∀ i (hi : i < schemas.length),
       validateJson schemas[i] (values[i]'(by omega)) = .ok ()) :
     validateJson (Schema.tuple schemas) (.arr values) = .ok () := by
-  have hPre := validatePrefixItems_all schemas values hLen hValid 0
-  simp only [Schema.tuple]; unfold validateJson; simp [hPre]
+  have hPre := validatePrefixItems_all schemas values (by omega) hValid 0
+  have hDrop : values.drop schemas.length = [] := by simp [← hLen]
+  simp only [Schema.tuple]; unfold validateJson
+  simp [hPre, hDrop, countWithin, hLen, validateArrayItems]
 
 /-- A pair validates against a two-position tuple. -/
 theorem validateJson_tuple_pair (s1 s2 : Schema) (v1 v2 : JsonValue)

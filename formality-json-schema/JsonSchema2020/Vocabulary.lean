@@ -15,11 +15,8 @@ public section
 # The vocabulary: which 2020-12 keywords this package understands
 
 `Json.Schema.Keyword` is the closed set of keyword names the emitter writes and
-the reader accepts — and therefore the set it **refuses outside of**: a member
-of a schema object whose name is not `Keyword.name k` for some `k : Keyword` is
-refused by `Json.Schema.ofValue`, never ignored (`JsonSchema2020.ReadTheory`,
-`ofValueWith_refuses_unknown`). One inductive, so the emitter and the reader name a
-keyword by the same constructor, and a keyword's spelling is written once
+the reader reads. One inductive, so the emitter and the reader name a keyword
+by the same constructor, and a keyword's spelling is written once
 (`Keyword.name`): neither side looks a keyword up by a string literal.
 
 Each keyword has a **role**, which is what the reader does with it:
@@ -35,9 +32,20 @@ Each keyword has a **role**, which is what the reader does with it:
   convey … validation") — so accepting them changes no verdict. Their *values*
   are still checked against the meta-schema's types (a `title` is a string).
 
-`unimplemented2020` lists the other 2020-12 keyword names, only to say *why*
-one is refused: "not implemented" for a real keyword (`"pattern"`, `"allOf"`) and
-"unknown" for a name 2020-12 does not define (`"definitions"`, `"x-foo"`).
+**A member name that is not a `Keyword` is one of two things**, and the reader
+treats them oppositely:
+
+* **Known, not implemented** (`unimplemented2020`): a keyword 2020-12 defines
+  (`"pattern"`, `"allOf"`, `"if"`, `"$dynamicRef"`, …). We know what it means
+  and cannot honour it, so a document holding one is **refused**
+  (`ofValueWith_refuses_unimplemented`), never read as if it were absent:
+  `{"type":"string","pattern":"^[a-z]+$"}` read without its `pattern` admits
+  every string.
+* **Unknown** (anything else: `"x-vendor"`, `"maxDepth"`): no 2020-12
+  vocabulary defines it, so it asserts nothing in 2020-12 either, and the
+  reader treats it **as an annotation**, as §6.5 says an implementation SHOULD
+  ("treat keywords they do not support as annotations"). The document reads as
+  it would without the member (`ofValueWith_unknown_annotation`).
 -/
 
 namespace Json.Schema
@@ -129,10 +137,28 @@ theorem emitOrder_nodup : emitOrder.Nodup := by decide
 
 end Keyword
 
-/-- The 2020-12 keywords (core, applicator, unevaluated, validation,
-format-annotation, content and meta-data vocabularies) that are **not** a
-`Keyword`: refused as "not implemented", where a name outside 2020-12 is
-refused as "unknown". Messages only — refusal does not depend on this list. -/
+/-- **The keywords 2020-12 defines that this package does not implement**: a
+member of a schema object named by one is refused ("not implemented"), at
+every schema position (`ofValueWith_refuses_unimplemented`). A name in
+neither this list nor `Keyword` is unknown to 2020-12, and read as an
+annotation (§6.5).
+
+The list is every keyword of 2020-12's seven vocabularies (Core §8,
+Applicator §10, Unevaluated §11; Validation §6, Format-Annotation §7.2.1,
+Content §8, Meta-Data §9 of the validation document) that is not a `Keyword`,
+and four more: `"definitions"`, `"dependencies"`, `"$recursiveAnchor"` and
+`"$recursiveRef"`. No vocabulary defines those four; the 2020-12 dialect
+meta-schema (`https://json-schema.org/draft/2020-12/schema`) still lists them
+as deprecated properties, with their earlier drafts' meanings (`"definitions"`
+replaced by `$defs`; `"dependencies"` split into `"dependentSchemas"` and
+`"dependentRequired"`). A document carrying one was written to the older
+meaning — `"dependencies"` is an assertion there — so it is refused with them,
+never read as an annotation. The Content keywords are annotations in 2020-12
+(Validation §8.1: "They do not function as validation assertions"), as
+`format` is; they stay refused until they are read as such, which is the
+safe direction.
+
+`unimplemented2020_not_keyword`: no name here is a `Keyword`. -/
 def unimplemented2020 : List String :=
   ["$id", "$anchor", "$dynamicRef", "$dynamicAnchor", "$vocabulary",
    "allOf", "not", "if", "then", "else", "dependentSchemas",
@@ -140,7 +166,20 @@ def unimplemented2020 : List String :=
    "unevaluatedItems", "unevaluatedProperties",
    "multipleOf", "exclusiveMaximum", "exclusiveMinimum", "pattern", "uniqueItems",
    "maxContains", "minContains", "maxProperties", "minProperties", "dependentRequired",
-   "contentEncoding", "contentMediaType", "contentSchema"]
+   "contentEncoding", "contentMediaType", "contentSchema",
+   -- the dialect meta-schema's deprecated properties (above)
+   "definitions", "dependencies", "$recursiveAnchor", "$recursiveRef"]
+
+/-- No known-but-unimplemented name is a `Keyword`: the two lists are
+disjoint, so a member name is a keyword, known and unimplemented, or unknown —
+exactly one. -/
+theorem unimplemented2020_not_keyword {n : String} (h : n ∈ unimplemented2020) :
+    Keyword.ofName? n = none := by
+  simp only [unimplemented2020, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
+    h | h | h | h | h | h | h | h | h | h | h | h <;> subst h <;> decide
+
+theorem unimplemented2020_nodup : unimplemented2020.Nodup := by decide
 
 namespace Kind
 
