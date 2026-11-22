@@ -34,7 +34,7 @@ The key WebAuthn's ES256 credentials carry (WebAuthn L3 §6.5.1.1):
   32 bytes; the common parameters well-typed (`Common.Accepts`).
 * `ofValue_perm` — entry order is not meaning (RFC 8949 §5.6).
 * `P256Key.encode` and the round trips `decodeCtap2_encode`,
-  `decodeDet_encode`, `decode_encode` — one encoder, `Value.encodeDet`, for
+  `decodeDet_encode`, `decode_encode` — one encoder, `EncodableValue.encodeDet`, for
   CTAP2's canonical CBOR, RFC 8949 §4.2.1's deterministic CBOR and plain valid
   CBOR, by `Rfc8949.Ctap2.decode_encodeDet` (COSE labels are scalars, where
   CTAP2's key order is bytewise order — `Rfc8949.Ctap2.ctap2Lt_eq_lexLt`).
@@ -85,12 +85,36 @@ public key. -/
 /-- A P-256 field element as SEC1 encodes it: exactly 32 bytes. -/
 abbrev Coord := { b : List UInt8 // b.length = 32 }
 
-/-- An EC2 public key on P-256 (RFC 9053 §7.1.1). -/
+/-- An EC2 public key on P-256 (RFC 9053 §7.1.1) — one CBOR can carry: its
+common parameters are `Common.wf` (labels in CBOR's integer range, text
+labels valid UTF-8, strings shorter than 2^64 bytes). The field is what makes
+`P256Key.encode` total *and* right: a key whose `alg` is `.int (2 ^ 64)` —
+which the encoder of before 2026-11-17 wrote as the integer 0 — has no
+inhabitant. Every key the decoder returns has it
+(`Common.ofEntries_wf`); a key written as a literal gets it by `decide`. -/
 structure P256Key where
   common : Common := {}
   x : Coord
   y : Coord
+  wf : common.wf = true := by decide
   deriving DecidableEq
+
+/-- A key from its parts, if CBOR can carry them (`Common.wf`): the
+constructor for parts known only at run time — a text label's UTF-8, say,
+which `decide` cannot see through. -/
+def P256Key.mk? (common : Common) (x y : Coord) : Option P256Key :=
+  if h : common.wf = true then some { common, x, y, wf := h } else none
+
+theorem P256Key.mk?_eq_some {common : Common} {x y : Coord} {k : P256Key} :
+    P256Key.mk? common x y = some k ↔ k.common = common ∧ k.x = x ∧ k.y = y := by
+  unfold P256Key.mk?
+  split
+  · constructor
+    · rintro ⟨⟩; exact ⟨rfl, rfl, rfl⟩
+    · obtain ⟨c, kx, ky, kw⟩ := k; rintro ⟨rfl, rfl, rfl⟩; rfl
+  · rename_i h
+    simp only [reduceCtorEq, false_iff, not_and]
+    rintro rfl - -; exact h k.wf
 
 /-! ## Reading -/
 
@@ -118,8 +142,9 @@ def build (kvs : List (Value × Value)) : Except Error P256Key := do
   checkCrv (find kvs crvL)
   let x ← readCoord xL (find kvs xL)
   let y ← readCoord yL (find kvs yL)
-  let common ← Common.ofEntries kvs
-  pure { common, x, y }
+  match h : Common.ofEntries kvs with
+  | .ok common => pure { common, x, y, wf := Common.ofEntries_wf h }
+  | .error e => .error e
 
 /-- A COSE_Key, over the CBOR data model, as an EC2 public key on P-256. -/
 def ofValue : Value → Except Error P256Key
@@ -176,14 +201,25 @@ theorem readCoord_iff (l : Label) (o : Option Value) (c : Coord) :
   · simp
 
 theorem build_iff (kvs : List (Value × Value)) (k : P256Key) : build kvs = .ok k ↔ Fields kvs k := by
-  simp only [build, bind_eq_ok, pure, Except.pure, Except.ok.injEq, Fields]
+  simp only [build, bind_eq_ok, pure, Except.pure, Fields]
   constructor
-  · rintro ⟨_, h1, _, h2, x, h3, y, h4, c, h5, rfl⟩
-    exact ⟨(checkKty_iff _).mp h1, (checkCrv_iff _).mp h2, (readCoord_iff _ _ _).mp h3,
-      (readCoord_iff _ _ _).mp h4, (Common.ofEntries_iff _ _).mp h5⟩
+  · rintro ⟨_, h1, _, h2, x, h3, y, h4, h5⟩
+    split at h5
+    · rename_i c hc
+      cases h5
+      exact ⟨(checkKty_iff _).mp h1, (checkCrv_iff _).mp h2, (readCoord_iff _ _ _).mp h3,
+        (readCoord_iff _ _ _).mp h4, (Common.ofEntries_iff _ _).mp hc⟩
+    · cases h5
   · rintro ⟨h1, h2, h3, h4, h5⟩
-    exact ⟨(), (checkKty_iff _).mpr h1, (), (checkCrv_iff _).mpr h2, _, (readCoord_iff _ _ _).mpr h3,
-      _, (readCoord_iff _ _ _).mpr h4, _, (Common.ofEntries_iff _ _).mpr h5, rfl⟩
+    refine ⟨(), (checkKty_iff _).mpr h1, (), (checkCrv_iff _).mpr h2, _, (readCoord_iff _ _ _).mpr h3,
+      _, (readCoord_iff _ _ _).mpr h4, ?_⟩
+    split
+    · rename_i c hc
+      rw [(Common.ofEntries_iff _ _).mpr h5] at hc
+      cases hc; rfl
+    · rename_i e he
+      rw [(Common.ofEntries_iff _ _).mpr h5] at he
+      cases he
 
 /-- **The decoder is its specification.** `ofValue` accepts a value exactly
 when `Accepts` holds, and returns the key `Accepts` describes. -/
@@ -306,10 +342,6 @@ def P256Key.entries (k : P256Key) : List (Value × Value) :=
 /-- The key as a CBOR data item. -/
 def P256Key.toValue (k : P256Key) : Value := .map k.entries
 
-/-- The key's bytes: its deterministic encoding, which is also CTAP2's
-canonical encoding (`decodeCtap2_encode`). -/
-def P256Key.encode (k : P256Key) : List UInt8 := k.toValue.encodeDet
-
 /-- The labels an entry list carries, one per present entry. -/
 def labelsOpt {α : Type} (l : Label) (o : Option α) : List Label := (o.map fun _ => l).toList
 
@@ -372,9 +404,9 @@ theorem accepts_toValue (k : P256Key) : Accepts k.toValue k := by
     rw [← e]
     simpa using allLabels_known l ((labels_sublist k).subset hl)
   · simp only [Fields, Common.Accepts, P256Key.entries, Common.toEntries, find_append, find_entry]
-    obtain ⟨⟨kid, alg, ops, iv⟩, x, y⟩ := k
+    obtain ⟨⟨kid, alg, ops, iv⟩, x, y, hw⟩ := k
     simp only [reduceCtorEq, Label.int.injEq, ↓reduceIte, Option.or_none, Option.none_or]
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> first | rfl | decide | simp
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hw⟩ <;> first | rfl | decide | simp
 
 /-- Encoding then reading gives the key back, at the data-model level. -/
 theorem ofValue_toValue (k : P256Key) : ofValue k.toValue = .ok k :=
@@ -394,8 +426,8 @@ theorem mem_entry {l : Label} {o : Option Value} {kv : Value × Value} (h : kv �
     ∃ v, o = some v ∧ kv = (l.toValue, v) := by
   cases o <;> simp_all [entry]
 
-theorem params (k : P256Key) (hw : k.common.wf = true) : ∀ kv ∈ k.entries, Param kv.2 := by
-  obtain ⟨⟨kid, alg, ops, iv⟩, ⟨x, hx⟩, ⟨y, hy⟩⟩ := k
+theorem params (k : P256Key) : ∀ kv ∈ k.entries, Param kv.2 := by
+  obtain ⟨⟨kid, alg, ops, iv⟩, ⟨x, hx⟩, ⟨y, hy⟩, hw⟩ := k
   simp only [Common.wf, Bool.and_eq_true, Option.all_eq_true, decide_eq_true_eq] at hw
   obtain ⟨⟨⟨⟨hkid, halg⟩, hol⟩, hops⟩, hiv⟩ := hw
   intro kv hkv
@@ -488,7 +520,7 @@ theorem key_scalar (k : P256Key) : ∀ kv ∈ k.entries, kv.1.scalar = true ∧ 
   exact ⟨Label.toValue_scalar l, Label.toValue_ctap2Ok hw, Label.toValue_encodable hw,
     Label.toValue_keysDistinct l, Label.toDet_value l⟩
 
-theorem toValue_encodable (k : P256Key) (hw : k.common.wf = true) : k.toValue.encodable = true := by
+theorem toValue_encodable (k : P256Key) : k.toValue.encodable = true := by
   have hl : k.entries.length < 2 ^ 64 := by
     have := (labels_sublist k).length_le
     have e := congrArg List.length (map_fst_entries k)
@@ -497,24 +529,31 @@ theorem toValue_encodable (k : P256Key) (hw : k.common.wf = true) : k.toValue.en
     omega
   simp only [P256Key.toValue, Value.encodable, hl, decide_true, Bool.true_and,
     Value.encodablePairs_eq, List.all_eq_true, Bool.and_eq_true]
-  exact fun kv hkv => ⟨(key_scalar k kv hkv).2.2.1, (params k hw kv hkv).encodable⟩
+  exact fun kv hkv => ⟨(key_scalar k kv hkv).2.2.1, (params k kv hkv).encodable⟩
 
-theorem toValue_ctap2Ok (k : P256Key) (hw : k.common.wf = true) : k.toValue.ctap2Ok = true := by
+/-- The key as a data item CBOR can carry — always: the type carries `wf`. -/
+def P256Key.toEncodable (k : P256Key) : EncodableValue := ⟨k.toValue, toValue_encodable k⟩
+
+/-- The key's bytes: its deterministic encoding, which is also CTAP2's
+canonical encoding (`decodeCtap2_encode`). Total, and right on every key:
+there is no `P256Key` it cannot encode (`P256Key.wf`). -/
+def P256Key.encode (k : P256Key) : List UInt8 := k.toEncodable.encodeDet
+
+theorem toValue_ctap2Ok (k : P256Key) : k.toValue.ctap2Ok = true := by
   simp only [P256Key.toValue, Value.ctap2Ok, Value.ctap2OkPairs_eq, List.all_eq_true,
     Bool.and_eq_true]
   exact fun kv hkv => ⟨⟨(key_scalar k kv hkv).1, (key_scalar k kv hkv).2.1⟩,
-    (params k hw kv hkv).ctap2Ok⟩
+    (params k kv hkv).ctap2Ok⟩
 
-theorem toValue_keysDistinct (k : P256Key) (hw : k.common.wf = true) :
-    k.toValue.keysDistinct = true := by
+theorem toValue_keysDistinct (k : P256Key) : k.toValue.keysDistinct = true := by
   simp only [P256Key.toValue, Value.keysDistinct, Bool.and_eq_true, decide_eq_true_eq,
     keysDistinctPairs_eq, List.all_eq_true]
   refine ⟨?_, fun kv hkv => by
-    simp [(key_scalar k kv hkv).2.2.2.1, (params k hw kv hkv).keysDistinct]⟩
+    simp [(key_scalar k kv hkv).2.2.2.1, (params k kv hkv).keysDistinct]⟩
   have e : (Value.toDetPairs k.entries).map keyBytes =
-      (k.labels.map Label.toValue).map Value.encodeDet := by
+      (k.labels.map Label.toValue).map fun v => encode v.toDet := by
     rw [← map_fst_entries, Value.toDetPairs_eq]
-    simp [List.map_map, keyBytes, Value.encodeDet, Function.comp_def]
+    simp [List.map_map, keyBytes, Function.comp_def]
   rw [e, List.map_map]
   -- The labels are distinct (decided over `Label`, on the closed `allLabels`)
   -- and the deterministic encoding is injective on them, each a scalar CBOR
@@ -522,11 +561,12 @@ theorem toValue_keysDistinct (k : P256Key) (hw : k.common.wf = true) :
   refine ((labels_sublist k).map _).nodup ?_
   rw [List.Nodup, List.pairwise_map]
   refine (show allLabels.Nodup by decide).imp_of_mem fun ha hb hne hab => hne ?_
-  exact Label.toValue_inj.mp (encodeDet_inj_scalar (Label.toValue_scalar _)
-    (Label.toValue_scalar _) (Label.toValue_encodable (allLabels_wf _ ha))
-    (Label.toValue_encodable (allLabels_wf _ hb)) hab)
+  have := encodeDet_inj_scalar (a := ⟨_, Label.toValue_encodable (allLabels_wf _ ha)⟩)
+    (b := ⟨_, Label.toValue_encodable (allLabels_wf _ hb)⟩) (Label.toValue_scalar _)
+    (Label.toValue_scalar _) hab
+  exact Label.toValue_inj.mp (congrArg EncodableValue.value this)
 
-theorem toValue_depth (k : P256Key) (hw : k.common.wf = true) : depth k.toValue.toDet ≤ 4 := by
+theorem toValue_depth (k : P256Key) : depth k.toValue.toDet ≤ 4 := by
   simp only [P256Key.toValue, Value.toDet_map, depth]
   rw [← Value.toDetPairs_eq]
   have : depthPairs (sortPairs (Value.toDetPairs k.entries)) ≤ 3 := by
@@ -534,15 +574,14 @@ theorem toValue_depth (k : P256Key) (hw : k.common.wf = true) : depth k.toValue.
     intro kv hkv
     obtain ⟨a, b, hab, rfl⟩ := mem_toDetPairs hkv
     have ha := depth_toDet_scalar (key_scalar k _ hab).1
-    have hb := (params k hw _ hab).depth
+    have hb := (params k _ hab).depth
     simp only at ha hb ⊢
     omega
   omega
 
 /-- The deterministic item of a key denotes a permutation of its entries,
 which is the key. -/
-theorem ofValue_toDet (k : P256Key) (hw : k.common.wf = true) :
-    ofValue k.toValue.toDet.value = .ok k := by
+theorem ofValue_toDet (k : P256Key) : ofValue k.toValue.toDet.value = .ok k := by
   simp only [P256Key.toValue, Value.toDet_map, Item.value, Item.valuePairs_eq]
   rw [← Value.toDetPairs_eq]
   apply ofValue_perm _ (ofValue_toValue k)
@@ -551,7 +590,7 @@ theorem ofValue_toDet (k : P256Key) (hw : k.common.wf = true) :
     conv => rhs; rw [← List.map_id k.entries]
     apply List.map_congr_left
     intro kv hkv
-    simp [(key_scalar k kv hkv).2.2.2.2, (params k hw kv hkv).toDet_value]
+    simp [(key_scalar k kv hkv).2.2.2.2, (params k kv hkv).toDet_value]
   have hp := ((sortPairs_perm (Value.toDetPairs k.entries)).map
     (fun kv : Item × Item => (kv.1.value, kv.2.value))).symm
   rw [hid] at hp
@@ -580,28 +619,29 @@ def decode (bs : List UInt8) : Except Error P256Key :=
   | .ok x => ofValue x.value
   | .error e => .error (.cbor e)
 
-/-- **Round trip, CTAP2.** WebAuthn's reader reads back what `encode` wrote. -/
-theorem decodeCtap2_encode (k : P256Key) (hw : k.common.wf = true) : decodeCtap2 k.encode = .ok k := by
+/-- **Round trip, CTAP2.** WebAuthn's reader reads back what `encode` wrote —
+every key: `P256Key.wf` is the type's, not a hypothesis. -/
+theorem decodeCtap2_encode (k : P256Key) : decodeCtap2 k.encode = .ok k := by
   simp only [decodeCtap2, P256Key.encode,
-    Ctap2.decode_encodeDet _ (toValue_encodable k hw) (toValue_keysDistinct k hw)
-      (toValue_ctap2Ok k hw) (toValue_depth k hw)]
-  exact ofValue_toDet k hw
+    Ctap2.decode_encodeDet k.toEncodable (toValue_keysDistinct k) (toValue_ctap2Ok k)
+      (toValue_depth k)]
+  exact ofValue_toDet k
 
 /-- **Round trip, deterministic.** -/
-theorem decodeDet_encode (k : P256Key) (hw : k.common.wf = true) : decodeDet k.encode = .ok k := by
+theorem decodeDet_encode (k : P256Key) : decodeDet k.encode = .ok k := by
   have h : decodeDetValid 4 k.encode = .ok k.toValue.toDet :=
-    (decodeDetValid_iff _ _ _).mpr ⟨toDet_shaped _ (toValue_encodable k hw),
-      toDet_deterministic _ (toValue_keysDistinct k hw),
-      toDet_valid _ (toValue_keysDistinct k hw) (toValue_ctap2Ok k hw), toValue_depth k hw, rfl⟩
+    (decodeDetValid_iff _ _ _).mpr ⟨toDet_shaped _ (toValue_encodable k),
+      toDet_deterministic _ (toValue_keysDistinct k),
+      toDet_valid _ (toValue_keysDistinct k) (toValue_ctap2Ok k), toValue_depth k, rfl⟩
   simp only [decodeDet, h]
-  exact ofValue_toDet k hw
+  exact ofValue_toDet k
 
 /-- **Round trip, any valid CBOR.** -/
-theorem decode_encode (k : P256Key) (hw : k.common.wf = true) : decode k.encode = .ok k := by
+theorem decode_encode (k : P256Key) : decode k.encode = .ok k := by
   have h : decodeValid 4 k.encode = .ok k.toValue.toDet :=
-    (decodeValid_iff _ _ _).mpr ⟨toDet_shaped _ (toValue_encodable k hw),
-      toDet_valid _ (toValue_keysDistinct k hw) (toValue_ctap2Ok k hw), toValue_depth k hw, rfl⟩
+    (decodeValid_iff _ _ _).mpr ⟨toDet_shaped _ (toValue_encodable k),
+      toDet_valid _ (toValue_keysDistinct k) (toValue_ctap2Ok k), toValue_depth k, rfl⟩
   simp only [decode, h]
-  exact ofValue_toDet k hw
+  exact ofValue_toDet k
 
 end Cose.Ec2

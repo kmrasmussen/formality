@@ -1,0 +1,36 @@
+name = "formality-rfc9110"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 9110 HTTP semantics: tokens, field values, methods, status codes, ranges and HTTP-date, decided and proved"
+# formality-rfc9110 — RFC 9110, HTTP Semantics: the byte rules every HTTP
+# parser shares (tchar §5.6.2, field-vchar §5.5), methods (§9), status codes and
+# §15's rule for unrecognised ones, `Range`/`Content-Range` (§14) and
+# HTTP-date (§5.6.7), media types.
+#
+# Split out of formality-parse on 2026-11-14, where
+# it was `Parse.Rfc9110`. It never used the combinators: the library imports
+# Lean core and formality-core's `Spec`/`KernelDecide` only (the standards
+# packages may import formality-core's proof vocabulary).
+defaultTargets = ["Rfc9110", "rfc9110test"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# `Rfc9110.All` is the census root and the umbrella.
+[[lean_lib]]
+name = "Rfc9110"
+roots = ["Rfc9110", "Rfc9110.All"]
+
+# Root named after the package, not `Test`: on a shared LEAN_PATH one
+# package's `Test` shadows another's.
+[[lean_exe]]
+name = "rfc9110test"
+root = "Rfc9110Test"
+srcDir = "test"

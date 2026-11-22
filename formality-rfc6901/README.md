@@ -13,7 +13,7 @@ A JSON Pointer names one value inside a JSON document: `/items/3/price`, each
 an array's element, by index.
 
 * **Reference tokens (§3).** `~` is written `~0` and `/` is written `~1`; the
-  reader refuses anything else after a `~` and a bare `/`. One left-to-right
+  reader refuses a `~` followed by anything but `0` or `1`. One left-to-right
   scan is §4's two ordered substitutions: `~01` is `~1`, never `/`.
 * **Pointers (§3).** `Pointer` is a list of unescaped tokens, with
   `Pointer.print` and `Pointer.parse`.
@@ -25,8 +25,7 @@ an array's element, by index.
   UTF-8 exactly where RFC 3986's `fragment` rule requires (formality-rfc3986's
   `Percent.isFragmentChar`); `Pointer.ofFragment` reads one back.
 
-Split out of formality-parse on 2026-11-14 (slice S1 of the parse split). The
-namespace is `Rfc6901`.
+Split out of formality-parse on 2026-11-14. The namespace is `Rfc6901`.
 
 **Requires** Lean `v4.35.0` and `formality-rfc8259` (the value),
 `formality-rfc3986` (percent-encoding), `formality-parse` (a UTF-8 lemma) and
@@ -57,9 +56,10 @@ or `axiom` of its own. `Rfc6901/Vectors.lean` is a plain file (`decide
 
 A pointer does not say whether a token addresses a member or an element: that
 depends on the value it is applied to (`"0"` is a member name of an object and
-an index of an array). Callers that know which keep that knowledge. What a
-failed evaluation *does* is each application's duty — the one clause of RFC
-6901's ten that this package cannot prove (9 PROVED, 1 RESIDUE).
+an index of an array). Callers that know which keep that knowledge. What an
+application does when evaluation fails (§7, error handling) is left to that
+application — the one clause of RFC 6901's ten that this package cannot prove
+(9 PROVED, 1 RESIDUE).
 
 ## Standards
 
@@ -74,21 +74,21 @@ that must make `lake build` fail.
 
 ## Depending on it
 
-`formality-rfc6901` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.1.0`
+`formality-rfc6901` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-rfc6901"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.1.0"
+rev = "v0.3.0"
 subDir = "formality-rfc6901"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-rfc6901» from git "https://github.com/kmrasmussen/formality" @ "v0.1.0" / "formality-rfc6901"
+require «formality-rfc6901» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-rfc6901"
 ```
 
 It requires `formality-core`, `formality-parse`, `formality-rfc3986`, `formality-rfc8259`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

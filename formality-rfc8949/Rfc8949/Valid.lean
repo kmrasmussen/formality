@@ -21,7 +21,8 @@ Well-formedness is the decoder's business and is decided by it
 well-formed items, invalid ones included (§5.3: lower layers "can't notice
 any validity errors in data they don't process and MUST forward that data
 as-is" — and an `Item` re-encodes byte for byte, `encode_injective`), and
-`ValidItem` is the subtype of the valid ones.
+`ValidItem` is the subtype of the shaped items that are valid (§1.2: valid
+presupposes well-formed).
 
 What `Item.valid` checks (§5.3.1, §5.3.2, §3.2.3):
 
@@ -84,8 +85,11 @@ def tagValid (t : Nat) (x : Value) : Bool :=
   | 4, _ | 5, _ => false
   | _, _ => true
 
-/-- A map entry's key, as the data item it denotes, deterministically encoded. -/
-def keyIdentity (kv : Item × Item) : List UInt8 := kv.1.value.encodeDet
+/-- A map entry's key, as the data item it denotes, deterministically encoded.
+`encode ∘ toDet` and not `EncodableValue.encodeDet`: an identity, compared
+and never emitted, so it needs no bound — and over a decoded key, which is
+shaped, it is that encoder's output anyway. -/
+def keyIdentity (kv : Item × Item) : List UInt8 := encode kv.1.value.toDet
 
 mutual
 /-- §5.3's validity, on what a decoder returns. -/
@@ -106,8 +110,12 @@ def Item.validPairs : List (Item × Item) → Bool
   | (k, v) :: kvs => k.valid && v.valid && Item.validPairs kvs
 end
 
-/-- A valid item. -/
-abbrev ValidItem := { x : Item // x.valid = true }
+/-- A valid item — §1.2: "A data item that is well-formed and also follows
+the semantic restrictions", so a shaped item that is valid. Until 2026-11-17
+it was `{ x : Item // x.valid = true }`, which forgot the first half: an
+unshaped item can be valid (`.uint .w1 300` breaks no semantic rule), and
+`encodeValid` wrote it. -/
+abbrev ValidItem := { x : ShapedItem // x.item.valid = true }
 
 /-- Decode, then refuse an invalid item: §5.3's "Issue an error and stop
 processing altogether". -/
@@ -140,14 +148,18 @@ theorem decodeValid_invalid (d : Nat) (bs : List UInt8) (x : Item) (h : decode d
   simp [decodeValid, h, hv]
 
 /-- §5's "Encoders for CBOR-based protocols MUST produce only valid items", as a
-type: this encoder takes only valid items, and what it writes decodes, under
-`decodeValid`, to the item it was given.
-`@[expose]`d: a public name — it IS `encode` restricted to valid items, by type. -/
-@[expose] def encodeValid (x : ValidItem) : List UInt8 := encode x.1
+type: this encoder takes only valid items — well-formed ones, so shaped
+(`ValidItem`) — and what it writes decodes, under `decodeValid`, to the item
+it was given.
+`@[expose]`d: a public name — it IS `ShapedItem.encode` restricted to valid items, by type. -/
+@[expose] def encodeValid (x : ValidItem) : List UInt8 := x.1.encode
 
-theorem decodeValid_encodeValid (d : Nat) (x : ValidItem) (hs : shaped x.1 = true)
-    (hd : depth x.1 ≤ d) : decodeValid d (encodeValid x) = .ok x.1 :=
-  (decodeValid_iff _ _ _).mpr ⟨hs, x.2, hd, rfl⟩
+/-- What `encodeValid` writes, the validating decoder gives back — with no
+shape hypothesis: until 2026-11-17 this theorem needed `shaped x.1 = true`,
+because `ValidItem` did not carry it. -/
+theorem decodeValid_encodeValid (d : Nat) (x : ValidItem)
+    (hd : depth x.1.item ≤ d) : decodeValid d (encodeValid x) = .ok x.1.item :=
+  (decodeValid_iff _ _ _).mpr ⟨x.1.shaped, x.2, hd, rfl⟩
 
 /-- The deterministic *and* valid decoder: what WebAuthn and COSE-style
 profiles start from. -/

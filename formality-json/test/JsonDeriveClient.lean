@@ -57,6 +57,28 @@ structure Dir where
   parent : Option Dir
   deriving Json.Encode, Json.Decode, Json.LawfulCodec
 
+/-- A structure with an omitted-default member, used from a module that imports
+`Json` without `import all`: the generated term and proof name
+`Json.memberOfDefault` / `Json.Agree.fieldDefault` from here, so a missing
+exposure fails this module. -/
+structure Config where
+  name : String
+  retries : Nat := 3
+  deriving DecidableEq
+
+attribute [json_omit_default] Config.retries
+deriving instance Json.Encode, Json.Decode, Json.LawfulCodec for Config
+
+/-- …and one whose omitted-default field is on the recursive path
+(`Json.Rec.EncFieldBelow.omitDefault`, `Json.Rec.LawfulF.omitDefault`). -/
+structure Doc where
+  title : String
+  version : Nat := 1
+  sections : List Doc
+
+attribute [json_omit_default] Doc.version
+deriving instance Json.Encode, Json.Decode, Json.LawfulCodec for Doc
+
 mutual
 /-- A mutual pair: an expression holds statements… -/
 inductive Expr where

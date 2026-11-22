@@ -26,5 +26,5 @@ this one imports them all: the parser type indexed by consumption (`Parse.Core`)
 and decimal facts (`Parse.Bytes.*`), the one repeat detector
 (`Parse.Distinct`) and the text layer (`Parse.Text`). The standards built on
 it are their own packages: formality-rfc8259, -rfc6901, -rfc9110, -rfc9112,
--rfc6265, -http-auth, -url, -event-stream.
+-rfc6265, -auth-headers, -url, -event-stream.
 -/

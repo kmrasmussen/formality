@@ -5,6 +5,10 @@ module
 
 public import Parse.Text.Fold
 public import Parse.Text.Pattern
+-- `import all`: the regression theorems below are the kernel evaluating
+-- `foldChar` and the reader on closed input, which needs their bodies.
+import all Parse.Text.Fold
+import all Parse.Text.Pattern
 import all Init.Prelude
 import all Init.Data.String.Basic
 import all Init.Data.String.Bootstrap
@@ -55,21 +59,23 @@ compile error naming the construct, never a runtime failure.
 
 Supported: literals, `.`, `\d \w \s \D \W \S \b \B \n \t \r`, escaped
 punctuation, classes `[…]` with ranges, negation and escapes, groups `(…)`,
-`(?:…)`, `(?P<name>…)` (names are dropped — see `Parse.Text.Pattern`, no
-captures), lookahead `(?=…)` `(?!…)`, single-character lookbehind `(?<=…)`
+`(?:…)`, `(?P<name>…)` (the name an ASCII identifier, as Python requires
+an identifier; names are dropped — see `Parse.Text.Pattern`, no captures), lookahead `(?=…)` `(?!…)`, single-character lookbehind `(?<=…)`
 `(?<!…)`, quantifiers `* + ? {n} {n,} {n,m}` each optionally lazy, `|`, and
 the anchors `^ $`.
 
 Refused, with a message: backreferences, multi-character lookbehind, inline
-flags, possessive quantifiers, conditionals, and a `{n,m}` whose upper bound
-exceeds `maxRepeat` (bounded repetition is unrolled, so its size is real).
+flags, possessive quantifiers, conditionals, a group name that is empty or
+not an ASCII identifier, and a `{n,m}` whose upper bound exceeds `maxRepeat`
+(bounded repetition is unrolled, so its size is real).
 
 ## Case-insensitivity is a property of the INPUT here
 
 Python's `re.I` compares case-insensitively. Here the caller folds the input
 once (`Parse.Text.foldChars`) and the reader folds the pattern
-(`ignoreCase := true`): literals and class members through `foldChar`, so
-`[A-ZÆØÅ]` becomes `[a-zæøå]`. Folding is length-preserving, so a position in
+(`ignoreCase := true`): literals through `foldChar`, ranges through
+`foldRange` (the image of the range under `foldChar`), so `[A-ZÆØÅ]` becomes
+`[a-zæøå]` (with the capitals kept, which folded input never holds). Folding is length-preserving, so a position in
 the folded input is the same position in the original — which is what lets a
 caller report spans of the text the person wrote.
 -/
@@ -83,15 +89,51 @@ alternatives, so a large bound is a large pattern. The heuristics use at most
 `{0,120}`. -/
 def maxRepeat : Nat := 200
 
-/-- Fold a class item when reading case-insensitively. A range is folded only
-when both ends are capitals of the same block (`A-Z`, `À-Þ`), which are the
-only ranges whose fold is again a range. -/
+/-- The capitals `foldChar` lowers, as code-point intervals: `A-Z`, `À-Ö`,
+`Ø-Þ` (`isFoldableUpperNat`; `×`, U+00D7, is not a letter and is skipped). -/
+def upperBlocks : List (Nat × Nat) := [(0x41, 0x5A), (0xC0, 0xD6), (0xD8, 0xDE)]
+
+/-- A range read case-insensitively, against FOLDED input: the image of
+`[lo-hi]` under `foldChar`. That is the range itself (its non-capitals fold
+to themselves; its capitals can no longer occur in folded input) together
+with the lowered part of each capital block it overlaps. So a folded
+character matches exactly when some character of `[lo-hi]` folds to it
+(`foldRange_iff_sample`), which is Python's `re.I` on these blocks: `[À-Þ]`
+admits `×` and refuses `÷`, `[0-Z]` admits `a`.
+
+The previous rule folded only a range whose both ends were capitals, into
+`[foldChar lo-foldChar hi]`: `[À-Þ]` became `[à-þ]`, which admits `÷`
+(U+00F7) and refuses `×`; `[A-Þ]` became `[a-þ]`, refusing `[`; `[0-Z]` was
+left alone, refusing `A`. -/
+def foldRange (lo hi : Char) : Cls :=
+  upperBlocks.foldl (fun acc ab =>
+    let a := max ab.1 lo.toNat
+    let b := min ab.2 hi.toNat
+    if a ≤ b then .union acc (.range (Char.ofNat (a + 0x20)) (Char.ofNat (b + 0x20))) else acc)
+    (.range lo hi)
+
+/-- Fold a class item when reading case-insensitively: a character by
+`foldChar`, a range by `foldRange`. -/
 def foldCls (ic : Bool) : Cls → Cls
   | .char c => if ic then .char (foldChar c) else .char c
-  | .range lo hi =>
-      if ic && isFoldableUpper lo && isFoldableUpper hi then .range (foldChar lo) (foldChar hi)
-      else .range lo hi
+  | .range lo hi => if ic then foldRange lo hi else .range lo hi
   | c => c
+
+/-- Read a `(?P<name>` group's name, up to and including `>`, returning what
+follows. Python requires a name that is an identifier ("missing group name"
+for `(?P<>…)`, "bad character in group name" otherwise); here an ASCII
+identifier — a letter or `_`, then letters, digits or `_`. Python also
+accepts a non-ASCII identifier, which is refused here with a message: a
+narrowing at compile time, not a different reading (`(?P<>a)`
+was accepted). -/
+def groupName (cs : List Char) : Except String (List Char) :=
+  let name := cs.takeWhile (· != '>')
+  match cs.drop name.length, name with
+  | [], _ => .error "unterminated group name (?P<…"
+  | _, [] => .error "missing group name in (?P<>…)"
+  | _ :: rest, c :: more =>
+    if (c.isAlpha || c == '_') && more.all (fun d => d.isAlphanum || d == '_') then .ok rest
+    else .error s!"bad character in group name '{String.ofList name}' (an ASCII identifier is required)"
 
 /-- The parser state: remaining characters. Every function takes `fuel`, which
 bounds the recursion depth and makes the reader total by structural recursion;
@@ -264,8 +306,9 @@ def atom (ic : Bool) : Nat → St → Except String (Pat × St)
       | '?' :: '<' :: '=' :: r => group (lookbehind true) r
       | '?' :: '<' :: '!' :: r => group (lookbehind false) r
       | '?' :: 'P' :: '<' :: r =>
-        let r := (r.dropWhile (· != '>')).drop 1
-        group .ok r
+        match groupName r with
+        | .error e => .error e
+        | .ok r => group .ok r
       | '?' :: _ => .error "unsupported group syntax (?…)"
       | r => group .ok r
     | ')' => .error "unbalanced parenthesis"
@@ -281,5 +324,34 @@ def parse (src : String) (ignoreCase : Bool := true) : Except String Pat :=
   | .error e => .error e
   | .ok (p, []) => .ok p
   | .ok (_, r) => .error s!"unexpected '{String.ofList (r.take 10)}'"
+
+/-- **Regression theorem: a range read case-insensitively
+matches exactly the folds of its members.** Stated through `parse`, so it is
+about what the reader produces, not about a helper it might stop calling.
+For the ranges the bug hunt and its review found wrong — `[À-Þ]` (admitted
+`÷`, refused `×`), `[A-Þ]` (refused `[`), `[0-Z]` (refused `A`) — and every
+character below U+0100 (above it `foldChar` is the identity and none of these
+classes reaches): the class admits `foldChar c` exactly when some member of
+the range folds to it, which is Python's `re.I` on these blocks. Decided by
+the kernel over that domain; the general statement (every range) is not
+proved here. -/
+theorem parse_range_folds :
+    [('À', 'Þ'), ('A', 'Þ'), ('0', 'Z')].all (fun r =>
+      match parse (String.ofList ['[', r.1, '-', r.2, ']']) with
+      | .ok (.cls cl) =>
+        (List.range 0x100).all fun n =>
+          cl.test (foldChar (Char.ofNat n)) ==
+            ((List.range (r.2.toNat + 1 - r.1.toNat)).any fun k =>
+              foldChar (Char.ofNat (r.1.toNat + k)) == foldChar (Char.ofNat n))
+      | _ => false) = true := by
+  decide +kernel
+
+/-- **Regression theorem: an empty group name is refused**, as
+Python refuses it ("missing group name"); so is a name that is not an
+identifier. A well-formed name is still read. -/
+theorem parse_groupName :
+    (parse "(?P<>a)").toBool = false ∧ (parse "(?P<1a>a)").toBool = false ∧
+      (parse "(?P<a").toBool = false ∧ (parse "(?P<_a1>a)").toBool = true := by
+  decide +kernel
 
 end Parse.Text.Regex

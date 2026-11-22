@@ -12,6 +12,11 @@ module
 
 public import JsonSchema2020.Vocabulary
 public import Rfc8259.Value
+-- `jsonText`: `toText` prints at any depth, never `null`.
+public import Rfc8259.JsonText
+-- `import all`: `refsCoherent_of_fold` reasons about `refNames`, `refDefs` and
+-- `refsResolved`, whose bodies a client does not see.
+import all JsonSchema2020.Keywords
 public import Json.Error
 -- RFC 6901 §6: a `$ref` is a pointer in a URI fragment.
 public import Rfc6901
@@ -236,9 +241,11 @@ def dedupByKey {α : Type} (pairs : List (String × α)) : List (String × α) :
   pairs.foldl (fun acc (k, v) =>
     if acc.any (fun (k', _) => k' == k) then acc else acc ++ [(k, v)]) []
 
-/-- **The schema as a 2020-12 document.** Recursive definitions anywhere in the
-tree are hoisted to a top-level `$defs`. -/
-def toValue (schema : Schema) : JsonValue :=
+/-- The schema written with its definitions hoisted: every node with a
+`refName` written as a `$ref`, the first definition of each name under a
+top-level `$defs`. Faithful exactly when the hints are coherent
+(`refsCoherent`); `toValue` calls it only then. -/
+def toValueHoisted (schema : Schema) : JsonValue :=
   let defs := dedupByKey (Schema.refDefs schema)
   if defs.isEmpty then
     toValueCore schema
@@ -254,8 +261,81 @@ def toValue (schema : Schema) : JsonValue :=
       -- `false`: no subschema of it is read, so no definition is needed
       | other => other
 
-/-- The document as text: `toValue`, printed by formality-rfc8259's printer.
-A schema deeper than the printer's depth bound (512) prints as `null`. -/
-def toText (schema : Schema) : String := (toValue schema).printD
+/-- Every definition in the tree, as `toValueHoisted` would write its body. -/
+def defBodies (schema : Schema) : List (String × JsonValue) :=
+  (Schema.refDefs schema).map fun (name, s) => (name, toValueCore { s with refName := none })
+
+/-- A reference node — a `refName` and no `anyOf` — carries no other keyword:
+the emitter writes it as `{"$ref": …}` alone, so any other keyword would be
+dropped. -/
+def refNodesBare (schema : Schema) : Bool :=
+  (Schema.fold (fun n => match n.refName, n.anyOf with
+    | some _, [] => [({ n with refName := none } : Schema).isEmpty]
+    | _, _ => []) schema).all id
+
+/-- **The `refName` hints describe one set of definitions**, so writing every
+hinted node as a `$ref` keeps the schema's meaning:
+
+* every reference has a definition (`refsResolved`) — else the document has
+  a `$ref` that resolves to nothing (Core §8.2.3.1);
+* every definition of a name writes the same body — else `$defs` keeps the
+  first and a `$ref` meant for another applies the wrong schema;
+* a reference node holds nothing but its name — else its keywords are
+  dropped. -/
+def refsCoherent (schema : Schema) : Bool :=
+  schema.refsResolved && refNodesBare schema &&
+    (defBodies schema).all fun (name, body) => (defBodies schema).lookup name == some body
+
+/-- **The schema as a 2020-12 document.** Recursive definitions anywhere in the
+tree are hoisted to a top-level `$defs` — when the `refName` hints are
+coherent (`refsCoherent`). When they are not (a reference without a
+definition, two different definitions under one name, a reference node with
+keywords of its own) the hints are dropped (`Schema.eraseRefs`) and every
+subschema is written in place: the document then says what `validate` checks,
+which never reads a `refName`, rather than something else
+(`toValue_hoists_coherent`). -/
+def toValue (schema : Schema) : JsonValue :=
+  toValueHoisted (if schema.refsCoherent then schema else schema.eraseRefs)
+
+/-- A schema with no `refName` anywhere is coherent. -/
+theorem refsCoherent_of_fold {s : Schema}
+    (h : ∀ {α : Type} (f : Schema → List α), (∀ n, n.refName = none → f n = []) →
+      Schema.fold f s = []) : s.refsCoherent = true := by
+  have hn : Schema.refNames s = [] := h _ fun n hn => by simp [hn]
+  have hd : Schema.refDefs s = [] := h _ fun n hn => by simp [hn]
+  have hb : Schema.fold (fun n => match n.refName, n.anyOf with
+      | some _, [] => [({ n with refName := none } : Schema).isEmpty]
+      | _, _ => []) s = [] := h _ fun n hn => by simp [hn]
+  simp [refsCoherent, Schema.refsResolved, refNodesBare, defBodies, hn, hd, hb]
+
+/-- An erased schema is coherent. -/
+theorem refsCoherent_eraseRefs (s : Schema) : s.eraseRefs.refsCoherent = true :=
+  refsCoherent_of_fold fun f hf => Schema.fold_eraseRefs f hf s
+
+/-- **Regression theorem: the emitter hoists only from coherent
+hints.** Whatever `toValue` writes is `toValueHoisted` of a schema whose
+references all resolve, whose definitions agree per name and whose reference
+nodes are bare — never the first of two different definitions, never a
+dangling `$ref`. -/
+theorem toValue_hoists_coherent (s : Schema) :
+    ∃ s', s'.refsCoherent = true ∧ toValue s = toValueHoisted s' := by
+  unfold toValue
+  split
+  · exact ⟨s, by assumption, rfl⟩
+  · exact ⟨s.eraseRefs, refsCoherent_eraseRefs s, rfl⟩
+
+/-- The document as text: `toValue`, printed by formality-rfc8259's printer —
+at the document's own depth when it nests deeper than the printer's default
+bound (512), never as `null` (`Rfc8259.jsonText`). Our own
+reader refuses a document that deep (`Bounds`), but it is still this schema's
+text, and `null` is not a schema (Core §4.3.1). -/
+def toText (schema : Schema) : String := Rfc8259.jsonText (toValue schema)
+
+/-- **Regression theorem: `toText` is the printer's text** — at
+the default bound or at the document's own depth, never a substitute. -/
+theorem toText_printed (schema : Schema) :
+    JsonValue.print? (JsonValue.depth (toValue schema)) (toValue schema) = some (toText schema) ∨
+      JsonValue.print (toValue schema) = some (toText schema) :=
+  Rfc8259.jsonText_print? _
 
 end Json.Schema

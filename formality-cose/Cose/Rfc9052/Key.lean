@@ -81,8 +81,11 @@ theorem ofValue?_toValue (l : Label) : ofValue? l.toValue = some l := ofValue?_e
   List.map_inj_right (fun _ _ h => toValue_inj.mp h)
 
 /-- A label CBOR can carry and CTAP2 accepts: an integer in −2^64 … 2^64 − 1,
-a text string shorter than 2^64 bytes and valid UTF-8 (RFC 8949 §3.1, §5.3.1). -/
-def wf : Label → Bool
+a text string shorter than 2^64 bytes and valid UTF-8 (RFC 8949 §3.1, §5.3.1).
+`@[expose]`d: a specification — part of `Ec2.P256Key.wf`, which a client
+building a key discharges (`by decide` on integer labels); its body is its
+meaning. -/
+@[expose] def wf : Label → Bool
   | .int i => decide (-(2 ^ 64 : Int) ≤ i ∧ i < 2 ^ 64)
   | .text b => decide (b.length < 2 ^ 64) && utf8 b
 
@@ -239,18 +242,34 @@ structure Common where
   baseIV : Option (List UInt8) := none
   deriving DecidableEq, Repr, Inhabited
 
-/-- A byte-string parameter. -/
+/-- What CBOR can carry and CTAP2 accepts (`Label.wf`; strings shorter than
+2^64 bytes). Every common parameter decoded from bytes has it, and the
+readers below refuse what lacks it (`Common.ofEntries_wf`), so a
+`Ec2.P256Key` — which carries it — is always encodable.
+`@[expose]`d: a specification — the type of `Ec2.P256Key.wf`, which a client
+building a key discharges; its body is its meaning. -/
+@[expose] def Common.wf (c : Common) : Bool :=
+  c.kid.all (fun b => decide (b.length < 2 ^ 64)) && c.alg.all Label.wf &&
+    decide (c.keyOps.length < 2 ^ 64) && c.keyOps.all Label.wf &&
+    c.baseIV.all (fun b => decide (b.length < 2 ^ 64))
+
+/-- A byte-string parameter, shorter than 2^64 bytes (RFC 8949 §3.1: no
+longer one has a head; a decoded one never is). -/
 def readBytes (l : Label) : Option Value → Except Error (Option (List UInt8))
   | none => .ok none
-  | some (.bytes b) => .ok (some b)
+  | some (.bytes b) => if b.length < 2 ^ 64 then .ok (some b) else .error (.badValue l)
   | some _ => .error (.badValue l)
 
-/-- A `tstr / int` parameter. -/
+/-- A `tstr / int` parameter: a label CBOR can carry, whose text is valid
+UTF-8 (`Label.wf`). A `Value` built by hand can hold a text
+string of invalid UTF-8 or an integer of 2^64, which no decoder returns and
+no encoder can write back; the reader refuses it rather than letting it into
+a key. -/
 def readLabel (l : Label) : Option Value → Except Error (Option Label)
   | none => .ok none
   | some v =>
     match Label.ofValue? v with
-    | some x => .ok (some x)
+    | some x => if x.wf then .ok (some x) else .error (.badValue l)
     | none => .error (.badValue l)
 
 /-- A list of labels, if every item is one. -/
@@ -266,13 +285,17 @@ def opsValue : List Label → Option Value
   | [] => none
   | o :: os => some (.array ((o :: os).map Label.toValue))
 
-/-- `key_ops`: `[+ (tstr/int)]`. -/
+/-- `key_ops` can be carried: fewer than 2^64 labels, each `Label.wf`.
+`@[expose]`d: a specification — `readOps_iff`'s statement; its body is its meaning. -/
+@[expose] def opsWf (ls : List Label) : Bool := decide (ls.length < 2 ^ 64) && ls.all Label.wf
+
+/-- `key_ops`: `[+ (tstr/int)]`, each label one CBOR can carry (`opsWf`). -/
 def readOps : Option Value → Except Error (List Label)
   | none => .ok []
   | some (.array []) => .error .emptyKeyOps
   | some (.array (x :: xs)) =>
     match labelsOf (x :: xs) with
-    | some ls => .ok ls
+    | some ls => if opsWf ls then .ok ls else .error (.badValue keyOpsL)
     | none => .error (.badValue keyOpsL)
   | some _ => .error (.badValue keyOpsL)
 
@@ -284,26 +307,31 @@ def Common.ofEntries (kvs : List (Value × Value)) : Except Error Common := do
   let baseIV ← readBytes baseIVL (find kvs baseIVL)
   pure { kid, alg, keyOps, baseIV }
 
-/-- What `Common.ofEntries` accepts, said declaratively.
+/-- What `Common.ofEntries` accepts, said declaratively: the parameters
+the entries hold, and only ones CBOR can carry (`Common.wf`).
 `@[expose]`d: a specification — what `Common.ofEntries` accepts, stated; its body is its meaning. -/
 @[expose] def Common.Accepts (kvs : List (Value × Value)) (c : Common) : Prop :=
   find kvs kidL = c.kid.map .bytes ∧ find kvs algL = c.alg.map Label.toValue ∧
-    find kvs keyOpsL = opsValue c.keyOps ∧ find kvs baseIVL = c.baseIV.map .bytes
+    find kvs keyOpsL = opsValue c.keyOps ∧ find kvs baseIVL = c.baseIV.map .bytes ∧
+    c.wf = true
 
 theorem bind_eq_ok {ε α β : Type} (x : Except ε α) (f : α → Except ε β) (b : β) :
     (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
   cases x <;> simp [bind, Except.bind]
 
 theorem readBytes_iff (l : Label) (o : Option Value) (r : Option (List UInt8)) :
-    readBytes l o = .ok r ↔ o = r.map .bytes := by
+    readBytes l o = .ok r ↔
+      o = r.map .bytes ∧ r.all (fun b => decide (b.length < 2 ^ 64)) = true := by
   rcases o with _ | v
   · cases r <;> simp [readBytes]
-  · cases r with
-    | none => cases v <;> simp [readBytes]
-    | some r => cases v <;> simp [readBytes, eq_comm]
+  · cases v with
+    | bytes b =>
+      simp only [readBytes]
+      split <;> cases r <;> simp_all [eq_comm] <;> rintro rfl <;> omega
+    | _ => cases r <;> simp [readBytes]
 
 theorem readLabel_iff (l : Label) (o : Option Value) (r : Option Label) :
-    readLabel l o = .ok r ↔ o = r.map Label.toValue := by
+    readLabel l o = .ok r ↔ o = r.map Label.toValue ∧ r.all Label.wf = true := by
   rcases o with _ | v
   · cases r <;> simp [readLabel]
   · simp only [readLabel]
@@ -311,7 +339,12 @@ theorem readLabel_iff (l : Label) (o : Option Value) (r : Option Label) :
     | none => cases r <;> simp <;> (rintro rfl; simp [Label.ofValue?_toValue] at h)
     | some x =>
       rw [Label.ofValue?_eq_some] at h; subst h
-      cases r <;> simp [eq_comm]
+      cases r with
+      | none => cases hw : x.wf <;> simp [hw]
+      | some y =>
+        by_cases hxy : x = y
+        · subst hxy; cases hw : x.wf <;> simp [hw]
+        · cases hw : x.wf <;> simp [hw, hxy]
 
 theorem labelsOf_iff : ∀ (xs : List Value) (ls : List Label),
     labelsOf xs = some ls ↔ xs = ls.map Label.toValue
@@ -323,9 +356,9 @@ theorem labelsOf_iff : ∀ (xs : List Value) (ls : List Label),
     split <;> simp_all
 
 theorem readOps_iff (o : Option Value) (ops : List Label) :
-    readOps o = .ok ops ↔ o = opsValue ops := by
+    readOps o = .ok ops ↔ o = opsValue ops ∧ opsWf ops = true := by
   rcases o with _ | v
-  · cases ops <;> simp [readOps, opsValue]
+  · cases ops <;> simp [readOps, opsValue, opsWf]
   · cases v with
     | array xs =>
       cases xs with
@@ -334,17 +367,18 @@ theorem readOps_iff (o : Option Value) (ops : List Label) :
         cases h : labelsOf (x :: xs) with
         | some ls =>
           have he := (labelsOf_iff _ _).mp h
-          simp only [readOps, h, Except.ok.injEq]
+          simp only [readOps, h]
           cases ls with
           | nil => simp at he
           | cons l ls' =>
             rw [he]
             cases ops with
-            | nil => simp [opsValue]
-            | cons o os => simp only [opsValue, Option.some.injEq, Value.array.injEq,
-                Label.map_toValue_inj]
+            | nil => split <;> simp [opsValue]
+            | cons o os =>
+              simp only [opsValue, Option.some.injEq, Value.array.injEq, Label.map_toValue_inj]
+              split <;> simp_all <;> rintro rfl rfl <;> simp_all
         | none =>
-          simp only [readOps, h, reduceCtorEq, false_iff]
+          simp only [readOps, h, reduceCtorEq, false_iff, not_and]
           intro he
           cases ops with
           | nil => simp [opsValue] at he
@@ -354,16 +388,30 @@ theorem readOps_iff (o : Option Value) (ops : List Label) :
             cases h
     | _ => cases ops <;> simp [readOps, opsValue]
 
+theorem Common.wf_iff (c : Common) :
+    c.wf = true ↔ c.kid.all (fun b => decide (b.length < 2 ^ 64)) = true ∧
+      c.alg.all Label.wf = true ∧ opsWf c.keyOps = true ∧
+      c.baseIV.all (fun b => decide (b.length < 2 ^ 64)) = true := by
+  simp only [Common.wf, opsWf, Bool.and_eq_true]
+  constructor
+  · rintro ⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩; exact ⟨a, b, ⟨c, d⟩, e⟩
+  · rintro ⟨a, b, ⟨c, d⟩, e⟩; exact ⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩
+
 /-- `Common.ofEntries` reads exactly `Common.Accepts`. -/
 theorem Common.ofEntries_iff (kvs : List (Value × Value)) (c : Common) :
     Common.ofEntries kvs = .ok c ↔ Common.Accepts kvs c := by
   simp only [Common.ofEntries, bind_eq_ok, readBytes_iff, readLabel_iff, readOps_iff, pure,
-    Except.pure, Except.ok.injEq, Common.Accepts]
+    Except.pure, Except.ok.injEq, Common.Accepts, Common.wf_iff]
   constructor
-  · rintro ⟨kid, h1, alg, h2, ops, h3, iv, h4, rfl⟩
-    exact ⟨h1, h2, h3, h4⟩
-  · rintro ⟨h1, h2, h3, h4⟩
-    exact ⟨_, h1, _, h2, _, h3, _, h4, rfl⟩
+  · rintro ⟨kid, ⟨h1, w1⟩, alg, ⟨h2, w2⟩, ops, ⟨h3, w3⟩, iv, ⟨h4, w4⟩, rfl⟩
+    exact ⟨h1, h2, h3, h4, w1, w2, w3, w4⟩
+  · rintro ⟨h1, h2, h3, h4, w1, w2, w3, w4⟩
+    exact ⟨_, ⟨h1, w1⟩, _, ⟨h2, w2⟩, _, ⟨h3, w3⟩, _, ⟨h4, w4⟩, rfl⟩
+
+/-- Whatever `Common.ofEntries` reads, CBOR can carry. -/
+theorem Common.ofEntries_wf {kvs : List (Value × Value)} {c : Common}
+    (h : Common.ofEntries kvs = .ok c) : c.wf = true :=
+  ((Common.ofEntries_iff kvs c).mp h).2.2.2.2
 
 /-! ## Writing a map -/
 
@@ -387,12 +435,5 @@ theorem labels_entry (l : Label) (o : Option Value) :
 def Common.toEntries (c : Common) : List (Value × Value) :=
   entry kidL (c.kid.map .bytes) ++ entry algL (c.alg.map Label.toValue) ++
     entry keyOpsL (opsValue c.keyOps) ++ entry baseIVL (c.baseIV.map .bytes)
-
-/-- What CBOR can carry and CTAP2 accepts (`Label.wf`; strings shorter than
-2^64 bytes). Every common parameter decoded from bytes has it. -/
-def Common.wf (c : Common) : Bool :=
-  c.kid.all (fun b => decide (b.length < 2 ^ 64)) && c.alg.all Label.wf &&
-    decide (c.keyOps.length < 2 ^ 64) && c.keyOps.all Label.wf &&
-    c.baseIV.all (fun b => decide (b.length < 2 ^ 64))
 
 end Cose

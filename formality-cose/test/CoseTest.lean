@@ -18,7 +18,7 @@ import Check
 
 The guarantees are theorems (`Cose.Rfc9053.Ec2`, `Cose.Use`, `Cose.Vectors`).
 This suite adds what a theorem cannot — the compiled code on the inputs (the
-compiler is not the kernel) — and four `Formality.Spec`s, each with the
+compiler is not the kernel) — and five `Formality.Spec`s, each with the
 mistake someone would actually make as its counter:
 
 * `unknownSpec` — "a key with a label the reader does not understand is
@@ -34,6 +34,10 @@ mistake someone would actually make as its counter:
   ES256". Counter: an admission that checks `key_ops` and forgets `alg`.
 * `keyOpsSpec` — "a key whose `key_ops` omit `verify` is not admitted".
   Counter: an admission that checks `alg` and forgets `key_ops`.
+* `labelSpec` — "a `tstr / int` parameter is read only as a label CBOR can
+  carry". Counter: the reader of before 2026-11-17, which took
+  any integer or text — `.uint (2 ^ 64)` as `alg`, which the encoder then
+  wrote as `0`.
 -/
 
 open Rfc8949 Cose Cose.Ec2 Check
@@ -115,9 +119,36 @@ def coordSpec : Formality.Spec (Value → Bool) where
     revert this
     decide +kernel
 
-/-- A key with the given `alg` and `key_ops`. -/
-def keyWith (alg : Option Label) (ops : List Label) : P256Key :=
-  { common := { alg, keyOps := ops }, x := ⟨ex, rfl⟩, y := ⟨ey, rfl⟩ }
+/-- The `tstr / int` reader without the `Label.wf` check. -/
+def readLabelUnchecked (l : Label) : Option Value → Except Cose.Error (Option Label)
+  | none => .ok none
+  | some v =>
+    match Label.ofValue? v with
+    | some x => .ok (some x)
+    | none => .error (.badValue l)
+
+/-- a label parameter is one CBOR can carry. -/
+def labelSpec : Formality.Spec (Label → Option Value → Except Cose.Error (Option Label)) where
+  prop r := ∀ l o x, r l o = .ok (some x) → x.wf = true
+  impl := readLabel
+  satisfies := fun l o x h => by simpa using ((readLabel_iff l o (some x)).mp h).2
+  counter := readLabelUnchecked
+  rejects := by
+    intro h
+    have := h algL (some (.uint (2 ^ 64))) (.int (2 ^ 64)) rfl
+    revert this
+    decide
+
+/-- A key with the given `alg` and `key_ops`, which `decide` shows CBOR can
+carry (`P256Key.wf`). -/
+def keyWith (alg : Option Label) (ops : List Label)
+    (hw : ({ alg, keyOps := ops } : Common).wf = true := by decide) : P256Key :=
+  { common := { alg, keyOps := ops }, x := ⟨ex, rfl⟩, y := ⟨ey, rfl⟩, wf := hw }
+
+/-- The same, checked at run time (`P256Key.mk?`): for text labels, whose
+UTF-8 check `decide` does not see through. -/
+def keyWith? (alg : Option Label) (ops : List Label) : Option P256Key :=
+  P256Key.mk? { alg, keyOps := ops } ⟨ex, rfl⟩ ⟨ey, rfl⟩
 
 /-- RFC 9052 §7.1: a key whose `alg` is another algorithm is not used. -/
 def algSpec : Formality.Spec (P256Key → Bool) where
@@ -233,18 +264,28 @@ def refusals : CheckM Unit := do
     (Es256Key.ofKey (keyWith none [KeyOp.sign, KeyOp.verify])).isOk
   check "alg as text: read, not admitted"
     ((ofValue (tweak (set (.uint 3) (.text [69, 83])))).isOk &&
-      !(Es256Key.ofKey (keyWith (some (.text [69, 83])) [])).isOk)
+      (match keyWith? (some (.text [69, 83])) [] with
+       | some k => !(Es256Key.ofKey k).isOk | none => false))
+  -- what no decoder returns and no encoder can write back
+  check "alg as text of invalid UTF-8 (0xc0ae): refused (Label.wf)"
+    (failsWith (ofValue (tweak (set (.uint 3) (.text [0xc0, 0xae])))) (.badValue algL))
+  check "alg 2^64: refused (Label.wf; the old encoder wrote it as 0)"
+    (failsWith (ofValue (tweak (set (.uint 3) (.uint (2 ^ 64))))) (.badValue algL))
+  check "key_ops holding -2^64 - 1: refused (Label.wf)"
+    (failsWith (ofValue (tweak (· ++ [(.uint 4, .array [.nint (2 ^ 64)])]))) (.badValue keyOpsL))
+  check "a key with alg 2^64 cannot be built (P256Key.mk?)"
+    (keyWith? (some (.int (2 ^ 64))) []).isNone
 
 /-- A key with every common parameter, a text `alg` and `key_ops` entry, a
 300-byte Base IV (a two-byte length head), and a coordinate of zero bytes. -/
-def bigKey : P256Key where
-  common := { kid := some [1, 2, 3], alg := some (.text [69, 83, 50, 53, 54]),
-              keyOps := [KeyOp.verify, .text [118]], baseIV := some (List.replicate 300 7) }
-  x := ⟨ex, rfl⟩
-  y := ⟨List.replicate 32 0, rfl⟩
+def bigKey? : Option P256Key :=
+  P256Key.mk? { kid := some [1, 2, 3], alg := some (.text [69, 83, 50, 53, 54]),
+                keyOps := [KeyOp.verify, .text [118]], baseIV := some (List.replicate 300 7) }
+    ⟨ex, rfl⟩ ⟨List.replicate 32 0, rfl⟩
 
 /-- Round trips, compiled, over keys with every common parameter. -/
 def roundTrips : CheckM Unit := do
+  let some bigKey := bigKey? | failWith "bigKey is a key CBOR can carry" "P256Key.mk? refused it"
   let keys : List P256Key :=
     [ keyWith none [], keyWith (some Alg.es256.label) [], keyWith none [KeyOp.verify],
       bigKey ]

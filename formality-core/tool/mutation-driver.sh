@@ -60,7 +60,8 @@
 #
 # `retire NAME REASON` keeps a mutation whose property was REDESIGNED AWAY in
 # the table, with the reason, instead of deleting it: it is printed on every
-# run and counted, and never applied.
+# run and counted, and never applied. A retire's label counts for uniqueness
+# too: a tombstone that reuses a live entry's label would answer `ONLY=` twice.
 #
 # `equivalent FILE OLD NEW REASON` declares a mutation NO property can refuse
 # (the mutant computes the same function), for a mutation discovery scan to
@@ -69,41 +70,103 @@
 # this driver's PROBE MODE, at the end of this file.
 #
 #   tool/mutations.sh           preflight, baseline build, every mutation
-#   tool/mutations.sh --check   preflight only: every pattern applies (seconds, no build)
+#   tool/mutations.sh --check   preflight only: every pattern applies and every
+#                               label names one entry (seconds, no build)
 #   tool/mutations.sh --equivalents   the `equivalent` entries as JSON lines (the scan's reader)
-#   ONLY=B1 tool/mutations.sh   just the entries whose name starts with B1
+#   tool/mutations.sh --bazel   the same run through Bazel (below, ENGINES)
+#   ONLY=B1 tool/mutations.sh   just the entry whose LABEL is B1 — exactly, so
+#                               B10 is not selected; ONLY='B1*' is the prefix
+#                               form (quote it: the shell would glob it)
 #   ONLY=@3f2a91c0 tool/…       just the entry with that content id (below)
 #
-# AN ENTRY'S IDENTITY IS ITS CONTENT; ITS LABEL IS A NOTE (2026-11-11).
-# The first word of NAME ("G1", "R1") is the entry's LABEL: what notes and
-# reviews cite and what `ONLY=` selects by. Labels are chosen by hand, one branch at a
-# time, so two branches that each add the next free label pick THE SAME ONE —
-# on 2026-11-11 two branches each added `R1` to one package's table. Each
-# was fine alone; merged, this driver called the duplicate STALE, exit 2,
-# "nothing was tested", and CI went red over a table whose every pattern
-# still applied.
+# ENGINES (2026-11-20). A run needs a build engine. The
+# preflight (`--check`) never builds, so it is the same under both.
 #
-# So the entry's identity is its CONTENT ID: `@` and the first 8 hex digits of
-# SHA-256 over FILE, OLD, NEW and the build target, NUL-separated — the
-# mutation itself, which two branches cannot pick by accident. It is printed
-# beside the label on every line, and `ONLY=@<id>` selects exactly one entry.
-# A label that two entries share is then a fact about naming, not about what
-# is tested: the preflight prints SHARED LABEL with both entries' table lines
-# and the commit that wrote each (`git blame`), both entries run, and the exit
-# code is unaffected. Rename one when convenient; notes that cite the label
-# keep working, and can cite the content id when a label is ambiguous.
-# What is still STALE: the SAME mutation twice with CONTRADICTING
+#   (default)  `lake build MUT_LIBS` in each package — the Lake gate's engine.
+#   --bazel    formality-bazel/bin/fbz: `fbz build //PKG/...`, and
+#              `fbz test //suites:PKG.EXE` for a `suite:` entry. This is the
+#              path for an agent worktree, where `lake build` is refused: the
+#              actions run on the executor (`FBZ_REMOTE=exec`,
+#              `FBZ_ROLE=agent`; both are defaulted here, and `FBZ_REMOTE=off`
+#              is refused, never worked around). `MUT_ENGINE=bazel` selects
+#              the same engine for a caller that cannot add an argument.
+#
+# What each name means under `--bazel`:
+#
+#   MUT_LIBS     not named: the engine builds the PACKAGE (`//PKG/...`),
+#                which is a superset of `lake build MUT_LIBS`. Building more
+#                can refuse more mutants, never fewer; a `builds` entry is a
+#                mutant that compiles wherever it is compiled.
+#   DIR:LIBS     `//DIR/...` — the sixth argument's package.
+#   suite:EXE    `//suites:PKG.EXE`, fbgen's test for the suite
+#                (`Fbgen.Suites` names it `PKG.EXE`). A suite the generator
+#                refused is no target: the baseline says so, nothing is judged.
+#
+# WHAT "THE MUTATION REACHED THE SUITE" MEANS. Lake's evidence is a binary
+# written after the build started and different from the baseline's. Bazel's
+# is its own test-result cache: a suite whose executable (and every other
+# input) is byte-identical to the baseline's is `(cached) PASSED`, and the
+# driver reports VACUOUS — the same statement in the engine's own terms, with
+# no timestamp that can lie. A test that RAN and passed is a survivor.
+#
+# WHAT IT DOES NOT DO. There is no "is this file compiled by a target?" guard:
+# a tree whose modules the generator cannot generate is REFUSED by fbz (exit 1,
+# the refusals printed; `--allow-refusals` is the gate's flag, never passed
+# here), so such a tree fails at the baseline and nothing is judged; an entry
+# naming a file nothing compiles is a table defect and the run reports it in
+# its own word, SURVIVED. Probe mode is the Lake engine's alone: its
+# `_mut_module_built` reads Lake's `.lake/build`, and the scan that generates
+# probe tables is not part of this release (`probe_main` says so).
+#
+# TheoDD-comment-required: not provable — "a mutant was compiled by this
+#   engine and refused by that property" is the behaviour of Lake, Bazel, Lean
+#   and a process, which no Lean proposition here describes. The pure parts
+#   ARE checked in formality-core/test/CoreTest.lean, "the mutation driver:
+#   what refused a mutant": Lean's own `FILE:LINE:COL: error:` line is a
+#   fixture log there (without it every Bazel `breaks` reads VACUOUS), and a
+#   stale table is refused under `--bazel` too. The verdicts of real runs are
+#   shown by hand: a table run in an agent worktree, one mutation of each
+#   kind, killed or built as its entry declares.
+#
+# AN ENTRY'S IDENTITY IS ITS CONTENT; ITS LABEL NAMES EXACTLY ONE ENTRY
+# (2026-11-11; exact selection and the duplicate refusal 2026-11-21).
+# The first word of NAME ("G1", "R1") is the entry's LABEL: what notes and
+# reviews cite and what `ONLY=` selects by. `ONLY=R1` matches the label, not a
+# string prefix, so R10–R15 are not run with it; `ONLY='R1*'` asks for the
+# prefix on purpose. Two entries may not share a label: the preflight prints
+# DUPLICATE LABEL with both table lines and the commit that wrote each (`git
+# blame`), and exits 3 — "nothing was tested" — because `ONLY=<label>` would
+# otherwise name two entries. The workspace gate's `fl-mutations` refuses a
+# table on that exit, so a branch that adds a label already taken is corrected
+# by a RENAME before it merges.
+#
+# The entry's identity, though, is its CONTENT ID: `@` and the first 8 hex
+# digits of SHA-256 over FILE, OLD, NEW and the build target, NUL-separated —
+# the mutation itself, which two branches cannot pick by accident. It is
+# printed beside the label on every line, so `ONLY=@<id>` still selects one
+# entry and a rename changes nothing else. (On 2026-11-11 two branches each
+# added `R1` to one package's table; the behaviour chosen then was to report
+# the collision and run both. Exact-label selection makes that ambiguous —
+# `ONLY=R1` would mean two different mutants — so the refusal is back, now
+# with the content id as the stable identity and with the two lines named.)
+#
+# Still STALE (exit 2, not 3): the SAME mutation twice with CONTRADICTING
 # expectations (one says `breaks`, the other `builds`) — two claims about one
 # edit, of which one is false. The same mutation twice with the same
 # expectation is reported (SAME MUTATION) and run twice; harmless.
 #
-# TheoDD-comment-required: made unrepresentable — two entries cannot share an
-#   identity by accident, because the identity is the mutation's content, not
-#   a hand-picked label; a shared label no longer has a failure mode to rule
-#   out. The R1/R1 merge is reproduced, against a real git merge, by a test in
-#   the workspace's CI tooling.
+# TheoDD-comment-required: not provable — "ONLY selects exactly the entry it
+#   names" is how bash compares a string, and a table's labels are text, so no
+#   Lean proposition describes either. What IS proved is the gate's reading of
+#   the refusal: `Mutations.ofExit_three` and `ofExit_passes_iff` (exit 3 is
+#   `duplicateLabel`, never a pass).
+#   Seen to fail: `fltest`'s "mutation driver: exact labels and the R1/R1
+#   merge" does a real `git merge` of two branches that each add `R1`,
+#   requires exit 3 naming both lines, then renames one and requires exit 0;
+#   `formality-core/test/CoreTest.lean` runs `ONLY=R1` against a table holding
+#   R1 and R10 and requires one entry, and `ONLY='R1*'` requires two.
 #
-# EXIT STATUS — three outcomes, kept apart on purpose (CI reads them):
+# EXIT STATUS — four outcomes, kept apart on purpose (CI reads them):
 #   0  every mutation did what it is expected to (killed, or built where marked);
 #      VACUOUS entries are REPORTED but do not change the code, unless
 #      MUT_VACUOUS=fail (below)
@@ -114,6 +177,9 @@
 #      exactly once in its file, an entry is malformed, a named killer or suite
 #      no longer exists, or the unmutated tree (or a named suite) does not
 #      build or pass. NOTHING WAS TESTED.
+#   3  a DUPLICATE LABEL: two entries of the table answer the same `ONLY=`.
+#      A table defect, fixed by renaming one — not by re-targeting code.
+#      NOTHING WAS TESTED. (`fl-mutations` reports it as its own finding.)
 #
 # MUT_VACUOUS=report (the default) | fail. Report-only is a policy choice, not
 # a judgement that vacuous entries are fine: the tables carried them unseen
@@ -142,10 +208,20 @@
 #   still names the code a theorem pins" is a fact about two files' bytes, not
 #   a Lean proposition.
 
+# Sanctioned Lake caller: the mutation driver builds each mutant with Lake. Its lake runs are logged and run in the capped slice.
+export FORMALITY_LAKE_ALLOWED=${FORMALITY_LAKE_ALLOWED:-mutation-driver}
 set -u
 
 # This driver's own directory (its classifier sits beside it), before the cd.
 _mut_driver_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The tree root, from the driver's own place (`<root>/formality-core/tool`):
+# the Bazel workspace's root IS the checkout (formality-bazel/bin/fbz). Not
+# `git rev-parse`: a scratch tree (CoreTest's) has no git and no fbz, and the
+# engine then says so by name instead of guessing a root.
+_mut_root=$(cd "$_mut_driver_dir/../.." 2>/dev/null && pwd -P) || _mut_root=$_mut_driver_dir
+_mut_fbz="$_mut_root/formality-bazel/bin/fbz"
+# The build engine (header, ENGINES): `lake` unless asked otherwise.
+_mut_engine=${MUT_ENGINE:-lake}
 # The package directory is the parent of the calling script's directory, or
 # MUT_PACKAGE_DIR when the caller says so (a probe table generated outside the
 # package by a mutation scan; see PROBE MODE).
@@ -153,7 +229,7 @@ cd "${MUT_PACKAGE_DIR:-$(dirname "$0")/..}" || { echo "mutation-driver: cannot e
 MUT_SCRIPT="$(basename "$0")"
 
 _mut_mode=run
-_mut_stale=0 _mut_survived=0 _mut_ran=0 _mut_retired=0 _mut_entries=0 _mut_shared=0
+_mut_stale=0 _mut_survived=0 _mut_ran=0 _mut_retired=0 _mut_entries=0 _mut_dup=0
 _mut_vacuous=0 _mut_elsewhere=0
 _mut_equivalents=0 _mut_eq_stale=0
 _mut_suites=""    # newline-separated distinct DIR<TAB>EXE named by `suite:` entries
@@ -163,14 +239,28 @@ declare -A _mut_suite_hash=()   # DIR<TAB>EXE -> the baseline binary's SHA-256
 _mut_seen=""
 _mut_targets=""   # newline-separated distinct DIR:LIBS targets named by entries
 _mut_pending=""
+# Where a mutation's backup lives: OUTSIDE the checkout (2026-11-20). It used
+# to be `<file>.mutbak` beside the file, and under the Bazel engine that is a
+# file in the package: `fl-key sources` records every file of a package, so the
+# backup became an INPUT of the generator — it forced a regeneration each time
+# one appeared and vanished, and a generation that had recorded one crashed
+# when the driver removed it ("uncaught exception: no such file or directory",
+# seen twice after a killed run). A backup is not a source; it belongs where no
+# walk looks. A run that is killed now leaves the mutation in the tree and no
+# stray file beside it: `git status` names it, and `git checkout -- FILE` is
+# the restore.
+_mut_backup_dir=""
+_mut_backup_of() { printf '%s/%s' "$_mut_backup_dir" "$(printf '%s' "$1" | tr '/' '_')"; }
 _mut_restore() {
-  if [ -n "$_mut_pending" ] && [ -f "$_mut_pending.mutbak" ]; then
-    mv "$_mut_pending.mutbak" "$_mut_pending"
+  if [ -n "$_mut_pending" ] && [ -n "$_mut_backup_dir" ] &&
+     [ -f "$(_mut_backup_of "$_mut_pending")" ]; then
+    cp -p "$(_mut_backup_of "$_mut_pending")" "$_mut_pending"
   fi
   _mut_pending=""
 }
-trap '_mut_restore' EXIT
-trap '_mut_restore; exit 130' INT TERM
+_mut_cleanup() { _mut_restore; [ -z "$_mut_backup_dir" ] || rm -rf "$_mut_backup_dir"; }
+trap '_mut_cleanup' EXIT
+trap '_mut_cleanup; exit 130' INT TERM
 
 _mut_occurrences() {
   python3 -I -c '
@@ -178,12 +268,17 @@ import sys
 print(open(sys.argv[1], encoding="utf-8").read().count(sys.argv[2]))' "$1" "$2"
 }
 
-# `_mut_selected NAME [CONTENT-ID]`: by label prefix, or `ONLY=@<id prefix>`.
+# `_mut_selected NAME [CONTENT-ID]`: the label EXACTLY, `ONLY='<label>*'` for a
+# prefix (the `*` is what asks for one), or `ONLY=@<content id prefix>`. The
+# comparison is against the first word of NAME, so `ONLY=R1` cannot select
+# `R10`; before 2026-11-21 it was a prefix match on the whole name, and it did.
 _mut_selected() {
   [ -z "${ONLY:-}" ] && return 0
+  local label=${1%% *}
   case "$ONLY" in
     @*) [ -n "${2:-}" ] && [[ "$2" == "${ONLY#@}"* ]] ;;
-    *) [[ "$1" == "$ONLY"* ]] ;;
+    *'*') [[ "$label" == "${ONLY%'*'}"* ]] ;;
+    *) [[ "$label" == "$ONLY" ]] ;;
   esac
 }
 
@@ -216,9 +311,10 @@ _mut_where() {
   echo "tool/$MUT_SCRIPT:$line${c:+ ($c)}"
 }
 
-# Record one entry in the preflight; report a shared label or a repeated
+# Record one entry in the preflight; report a duplicate label or a repeated
 # mutation against every entry seen before it. A label is the name's first
-# word ("G1", "A14").
+# word ("G1", "A14"). A duplicate label is a table defect (exit 3): with
+# exact-label selection, ALSO a duplicate would run two different mutants.
 _mut_note() {   # _mut_note NAME CID-or-retired EXPECT LINE
   local label=${1%% *} cid=$2 expect=$3 line=$4 l c e n
   while IFS=$'\t' read -r l c e n; do
@@ -231,16 +327,27 @@ _mut_note() {   # _mut_note NAME CID-or-retired EXPECT LINE
         echo "SAME MUTATION @$cid — $(_mut_where "$line") ('$label') and $(_mut_where "$n") ('$l'): run twice, harmless; delete one"
       fi
     elif [ "$l" = "$label" ]; then
-      echo "SHARED LABEL $label — $(_mut_where "$n") and $(_mut_where "$line"): two entries, both run (@$c, @$cid); rename one when convenient"
-      _mut_shared=$((_mut_shared+1))
+      echo "DUPLICATE LABEL $label — $(_mut_where "$n") (@$c) and $(_mut_where "$line") (@$cid): ONLY=$label would run two entries; rename one (the content id need not change)"
+      _mut_dup=$((_mut_dup+1))
     fi
   done <<< "$_mut_seen"
   _mut_seen="$_mut_seen$label"$'\t'"$cid"$'\t'"$expect"$'\t'"$line"$'\n'
 }
 
+# ---------------------------------------------------------------------------
+# THE ENGINES. Two functions carry every engine difference — `_mut_build` (a
+# build, the log on stdout, the exit code) and `_mut_suite_outcome` (a suite
+# run, one `STATUS<TAB>DETAIL` line). Everything above and below them (the
+# table, the preflight, the classifier's verdict, the exit codes) is one
+# implementation for both.
+#
+# The Lake engine is the one every table was written for; the Bazel engine's
+# names and what they mean are the header's ENGINES section.
+
 # Build MUT_LIBS here, or a `DIR:LIB,LIB` target; any further arguments are
 # more targets to build in the same invocation (a suite's executable).
 _mut_build() {
+  if [ "$_mut_engine" = bazel ]; then _mut_build_bazel "$@"; return; fi
   local target=${1:-}; shift
   if [ -z "$target" ]; then lake build "${MUT_LIBS[@]}" "$@"; return; fi
   local dir=${target%%:*} libs=${target#*:}
@@ -251,6 +358,14 @@ _mut_build() {
 _mut_dir() { if [ -z "${1:-}" ]; then echo .; else echo "${1%%:*}"; fi; }
 
 _mut_classifier() { echo "$_mut_driver_dir/mutation-classify.py"; }
+
+# The directory a log's file paths start from (the classifier's
+# `package_roots`): the package being built, as Lake prints a module's path
+# relative to its own package; the TREE ROOT under Bazel, which prints paths
+# relative to the workspace (`PKG/Module.lean`).
+_mut_classify_dir() {
+  if [ "$_mut_engine" = bazel ]; then echo "$_mut_root"; else echo "$1"; fi
+}
 
 # `_mut_suite_bin DIR EXE`: the executable's path, as Lake reports it (it is
 # built already; `lake query` builds nothing new then).
@@ -276,6 +391,124 @@ _mut_suite_run() {
   return $rc
 }
 
+# `_mut_suite_outcome DIR EXE T0NS` — RUN the suite and say what happened, one
+# line, `STATUS<TAB>DETAIL`, STATUS one of
+#
+#   FAILED    the suite ran and failed: the mutant was killed by it
+#   PASSED    the suite ran (an unmutated run, or a survivor) and passed
+#   UNJUDGED  no verdict: the executable does not exist, is not this build's,
+#             the mutation does not reach it, or it did not finish
+#
+# The two engines answer "did the mutation reach it" differently, and each by
+# its own mark rather than by trust (header, ENGINES): Lake by the binary's
+# time and hash, Bazel by its test-result cache.
+_mut_suite_outcome() {
+  if [ "$_mut_engine" = bazel ]; then _mut_suite_outcome_bazel "$@"; return; fi
+  local dir=$1 exe=$2 t0=$3 bin
+  bin=$(_mut_suite_bin "$dir" "$exe")
+  if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+    printf 'UNJUDGED\tLake names no executable for %s\n' "$exe"; return
+  fi
+  if [ -n "$t0" ] && [ "$(stat -c %.9Y "$bin" | tr -d .)" -lt "$t0" ]; then
+    printf 'UNJUDGED\t%s\n' "$exe's binary predates this build: the mutation does not reach it"; return
+  fi
+  if [ -n "$t0" ] && [ "$(_mut_hash "$bin")" = "${_mut_suite_hash[$dir$'\t'$exe]:-}" ]; then
+    printf 'UNJUDGED\t%s\n' "$exe's binary is byte-identical to the baseline's: the mutation does not reach it"; return
+  fi
+  local src
+  _mut_suite_run "$dir" "$bin"; src=$?
+  case $src in
+    0) printf 'PASSED\texit 0\n' ;;
+    124|125|126|127|13[0-9]|14[0-9])
+      printf 'UNJUDGED\tsuite %s did not finish (exit %s: timeout, signal or not runnable) — not judged\n' "$exe" "$src" ;;
+    *) printf 'FAILED\texit %s, from this build%s binary\n' "$src" "'s" ;;
+  esac
+}
+
+# --- the Bazel engine (header, ENGINES) -----------------------------------
+
+# `_mut_bazel_pkg DIR`: DIR (relative to the package) as a Bazel package path
+# relative to the tree root. Fails when DIR is not below the root.
+_mut_bazel_pkg() {
+  local d
+  d=$( cd "$1" 2>/dev/null && pwd -P ) || return 1
+  case "$d" in
+    "$_mut_root"/*) printf '%s\n' "${d#"$_mut_root"/}" ;;
+    *) return 1 ;;
+  esac
+}
+
+# `_mut_bazel_build DIR`: build the package of DIR (its `//DIR/...`): every
+# target fbgen generated for it, which is the superset of `lake build
+# MUT_LIBS` and includes the package's suites' executables.
+_mut_build_bazel() {
+  local dir pkg
+  dir=$(_mut_dir "${1:-}")
+  if ! pkg=$(_mut_bazel_pkg "$dir"); then
+    echo "mutation-driver: $dir is not a package below the tree root — nothing built"
+    return 2
+  fi
+  ( cd "$_mut_root" && "$_mut_fbz" build "//$pkg/..." 2>&1 )
+}
+
+# `_mut_bazel_verdict LABEL` — Bazel's own output for LABEL on stdin, read to
+# one `STATUS<TAB>DETAIL` line: `FAILED`, `PASSED`, `CACHED` (the test-result
+# cache's `(cached) PASSED`) or `UNJUDGED`. A pure function of the text, so
+# CoreTest checks it on fixture output (`Fbgen.Suites` names the test
+# `PKG.EXE`); only `_mut_suite_outcome_bazel` runs fbz around it.
+_mut_bazel_verdict() {
+  local label=$1 out line="" l rest
+  out=$(cat)
+  # The summary line the label starts: `//suites:x  PASSED in 0.7s`,
+  # `(cached) PASSED`, `FAILED in 0.6s`, `TIMEOUT in 900.1s`. The last wins (a
+  # retry prints its own).
+  while IFS= read -r l; do
+    case "$l" in
+      "$label "[[:space:]]*) line=$l ;;
+    esac
+  done <<< "$out"
+  if [ -z "$line" ]; then
+    l=$( printf '%s\n' "$out" | grep -m1 '^ERROR: ' )
+    printf 'UNJUDGED\t%s did not run (%s)\n' "$label" "${l:-no test line and no ERROR: line}"
+    return
+  fi
+  rest=${line#"$label"}
+  rest=${rest#"${rest%%[![:space:]]*}"}
+  case "$rest" in
+    *"(cached)"*PASSED*)
+      printf 'CACHED\t%s: Bazel reports (cached) PASSED — the executable is byte-identical to the baseline, so the mutation does not reach it\n' "${label##*.}" ;;
+    *TIMEOUT*|*"NO STATUS"*|*"FAILED TO BUILD"*)
+      printf 'UNJUDGED\t%s did not finish (%s) — not judged\n' "$label" "${rest# }" ;;
+    *FAILED*) printf 'FAILED\t%s, from this build%s binary\n' "${rest# }" "'s" ;;
+    *PASSED*) printf 'PASSED\t%s\n' "${rest# }" ;;
+    *) printf 'UNJUDGED\t%s: %s\n' "$label" "${rest# }" ;;
+  esac
+}
+
+# `_mut_suite_outcome_bazel DIR EXE T0NS`: `fbz test //suites:PKG.EXE`, and
+# what Bazel said about it. `(cached)` is the mutation-did-not-reach-it mark:
+# Bazel caches a test by the content of everything it read (its executable
+# included), so a cached PASS is the baseline's PASS. T0NS is not used: Bazel
+# has no stale binary to date.
+_mut_suite_outcome_bazel() {
+  local dir=$1 exe=$2 pkg label out
+  if ! pkg=$(_mut_bazel_pkg "$dir"); then
+    printf 'UNJUDGED\t%s is not a package below the tree root\n' "$dir"; return
+  fi
+  label="//suites:$pkg.$exe"
+  out=$( cd "$_mut_root" && "$_mut_fbz" test "$label" 2>&1 )
+  printf '%s\n' "$out" | _mut_bazel_verdict "$label"
+}
+
+# There is no "is this file a source of a target?" guard, on purpose. It would
+# have to read the generated `BUILD.bazel`'s `srcs` spelling, and a change in
+# that spelling would turn every entry VACUOUS — the quiet direction — where a
+# missing module cannot happen silently: `fbz` REFUSES a tree whose modules it
+# cannot generate (exit 1, the refusals printed; `--allow-refusals` is the
+# gate's flag and the driver never passes it), so such a tree fails at the
+# baseline and nothing is judged. An entry naming a file nothing compiles is a
+# table defect, and the run says so in its own words: SURVIVED.
+
 # A target is well formed: `DIR:LIBS`, DIR a Lake package, LIBS non-empty.
 _mut_target_ok() {
   local dir=${1%%:*} libs=${1#*:}
@@ -289,11 +522,14 @@ _mut_target_ok() {
 # from OLD, their common prefix and suffix left out, since a pattern often
 # carries context to be unique: errors there are the mutant's own (the
 # classifier's REGION `site`).
-# Called in THIS shell, never in `$(…)`: the backup's name must reach the
-# trap, and a subshell's `_mut_pending` dies with it (the file then stays
-# mutated — seen once, in this refactor's first run).
+# The backup is OUTSIDE the checkout (`_mut_backup_dir`, above): a file beside
+# the source is a file of the package to every walk, and under the Bazel engine
+# it is a generation input. Called in THIS shell, never in `$(…)`: the
+# backup's name must reach the trap, and a subshell's `_mut_pending` dies with
+# it (the file then stays mutated — seen once, in this refactor's first run).
 _mut_apply() {
-  cp "$1" "$1.mutbak"; _mut_pending=$1
+  [ -n "$_mut_backup_dir" ] || _mut_backup_dir=$(mktemp -d) || { echo "mutation-driver: no temporary directory for a backup" >&2; exit 2; }
+  cp -p "$1" "$(_mut_backup_of "$1")"; _mut_pending=$1
   local span
   span=$(python3 -I -c 'import sys
 f, o, n = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -385,20 +621,18 @@ mutate() {
   local verdict="" detail=""
   if [ $rc -ne 0 ]; then
     IFS=$'\t' read -r verdict detail < <(printf '%s\n' "$log" |
-      python3 -I "$(_mut_classifier)" classify "$dir" "$f" "$first" "$last" "$mode" "$killer")
+      python3 -I "$(_mut_classifier)" classify "$(_mut_classify_dir "$dir")" "$f" "$first" "$last" "$mode" "$killer")
     [ -n "$verdict" ] || { verdict=VACUOUS; detail="the classifier gave no verdict"; }
   fi
-  # A suite's binary must come from THIS build and carry the mutation: built
-  # after the build started, and different from the baseline's binary. Else
-  # the suite would run code the mutation never reached (an old test binary
-  # once ran, and passed, after the library build had failed elsewhere).
-  local bin="" fresh=""
+  # A suite's verdict is the engine's (header, ENGINES): Lake's binary must come
+  # from THIS build and differ from the baseline's; Bazel's test-result cache
+  # says the same about its executable. Else the suite would run code the
+  # mutation never reached (an old test binary once ran, and passed, after the
+  # library build had failed elsewhere).
+  local status="" why=""
   if [ -n "$exe" ] && [ $rc -eq 0 ]; then
-    bin=$(_mut_suite_bin "$dir" "$exe")
-    if [ -z "$bin" ] || [ ! -x "$bin" ]; then fresh="Lake names no executable for $exe"
-    elif [ "$(stat -c %.9Y "$bin" | tr -d .)" -lt "$t0" ]; then fresh="$exe's binary predates this build: the mutation does not reach it"
-    elif [ "$(_mut_hash "$bin")" = "${_mut_suite_hash[$dir$'\t'$exe]:-}" ]; then fresh="$exe's binary is byte-identical to the baseline's: the mutation does not reach it"
-    fi
+    IFS=$'\t' read -r status why < <(_mut_suite_outcome "$dir" "$exe" "$t0")
+    [ -n "$status" ] || { status=UNJUDGED; why="the engine gave no verdict"; }
   fi
   _mut_restore
   _mut_ran=$((_mut_ran+1))
@@ -409,16 +643,11 @@ mutate() {
         VACUOUS) echo "VACUOUS $tag: the build failed before suite $exe could run — $detail"; _mut_vacuous=$((_mut_vacuous+1)) ;;
         *) echo "ok   $tag (killed at the build, before suite $exe — stronger than declared; make it \`breaks\`) — $detail" ;;
       esac
-    elif [ -n "$fresh" ]; then
-      echo "VACUOUS $tag: $fresh"; _mut_vacuous=$((_mut_vacuous+1))
     else
-      local src
-      _mut_suite_run "$dir" "$bin"; src=$?
-      case $src in
-        0) echo "FAIL $tag: expected suite $exe to fail, it passed (SURVIVED)"; _mut_survived=$((_mut_survived+1)) ;;
-        124|125|126|127|13[0-9]|14[0-9])
-           echo "VACUOUS $tag: suite $exe did not finish (exit $src: timeout, signal or not runnable) — not judged"; _mut_vacuous=$((_mut_vacuous+1)) ;;
-        *) echo "ok   $tag (killed by suite $exe, exit $src, from this build's binary)" ;;
+      case "$status" in
+        FAILED) echo "ok   $tag (killed by suite $exe, $why)" ;;
+        PASSED) echo "FAIL $tag: expected suite $exe to fail, it passed (SURVIVED)"; _mut_survived=$((_mut_survived+1)) ;;
+        *) echo "VACUOUS $tag: $why"; _mut_vacuous=$((_mut_vacuous+1)) ;;
       esac
     fi
     return 0
@@ -496,7 +725,70 @@ retire() {
   return 0
 }
 
+# `_mut_prereqs`: the tools the driver uses, checked before anything runs.
+# Without this, a missing tool surfaced as every suite "did not finish (exit
+# 127)" with stderr discarded — on a stock macOS (bash 3.2, no GNU `timeout`,
+# no `sha256sum`) the whole table came back unjudged with no reason given.
+# Exit 2 is "could not be judged; NOTHING WAS TESTED", as for a stale table.
+# What each engine needs beyond that is `_mut_engine_prereqs`', asked only
+# when something will be BUILT: `--check` builds nothing, so it asks nothing.
+_mut_prereqs() {
+  local missing=() t
+  if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then missing+=("bash >= 4 (this is bash $BASH_VERSION)"); fi
+  for t in timeout sha256sum mktemp python3; do
+    command -v "$t" >/dev/null 2>&1 || missing+=("$t")
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "mutation-driver: cannot run (engine $_mut_engine); missing: ${missing[*]}" >&2
+    echo "  It needs a Linux userland (GNU coreutils: timeout, sha256sum), bash >= 4 and python3." >&2
+    echo "  On macOS: brew install bash coreutils, and put coreutils' gnubin directory first on PATH." >&2
+    exit 2
+  fi
+}
+
+# `_mut_engine_prereqs`: the engine's own tool, and the executor it must use.
+_mut_engine_prereqs() {
+  local missing=()
+  case "$_mut_engine" in
+    bazel)
+      [ -x "$_mut_fbz" ] || missing+=("formality-bazel/bin/fbz (at $_mut_fbz)")
+      case "${FBZ_REMOTE:-exec}" in
+        off) echo "mutation-driver: FBZ_REMOTE=off — refusing a local \`//...\` build; a mutation run judges on the executor (FBZ_REMOTE=exec) or not at all." >&2
+             exit 2 ;;
+      esac
+      export FBZ_REMOTE="${FBZ_REMOTE:-exec}"
+      export FBZ_ROLE="${FBZ_ROLE:-agent}" ;;
+    lake)
+      command -v lake >/dev/null 2>&1 || missing+=("lake on PATH") ;;
+  esac
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "mutation-driver: the $_mut_engine engine cannot run; missing: ${missing[*]}" >&2
+    echo "  Without Lake's \`lake\`, use --bazel (formality-bazel/bin/fbz, on the executor)." >&2
+    exit 2
+  fi
+}
+
+# `_mut_engine_select WORD`: `lake` or `bazel` (the header, ENGINES).
+_mut_engine_select() {
+  case "$1" in
+    lake|bazel) _mut_engine=$1 ;;
+    *) echo "mutation-driver: MUT_ENGINE must be lake or bazel, not '$1'." >&2; exit 2 ;;
+  esac
+}
+
 mutation_main() {
+  _mut_engine_select "$_mut_engine"
+  # `--bazel` is the engine flag; `--check`/`--equivalents` keep their meaning
+  # (neither builds, so both are the same under either engine).
+  local args=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --bazel) _mut_engine=bazel; shift ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  set -- ${args[@]+"${args[@]}"}
+  _mut_prereqs
   case "${1:-}" in
     "") ;;
     --check) ;;
@@ -506,7 +798,7 @@ mutation_main() {
       _mut_mode=equivalents
       mutations
       exit 0 ;;
-    *) echo "usage: $MUT_SCRIPT [--check | --equivalents]   (ONLY=<label prefix> or ONLY=@<content id prefix> selects entries)" >&2; exit 2 ;;
+    *) echo "usage: $MUT_SCRIPT [--bazel] [--check | --equivalents]   (ONLY=<label>, exactly; ONLY='<prefix>*'; or ONLY=@<content id prefix>)" >&2; exit 2 ;;
   esac
   if ! declare -F mutations >/dev/null; then
     echo "$MUT_SCRIPT: defines no \`mutations\` table — nothing to check." >&2; exit 2
@@ -524,16 +816,30 @@ mutation_main() {
     echo "$MUT_SCRIPT: SCRIPT STALE — $_mut_stale entr$([ $_mut_stale = 1 ] && echo "y no longer applies" || echo "ies no longer apply"); nothing was tested. Re-target them at the code where the property now lives." >&2
     exit 2
   fi
-  echo "preflight: $_mut_entries entr$([ $_mut_entries = 1 ] && echo y || echo ies), every pattern occurs exactly once; $_mut_retired retired$([ $_mut_shared -gt 0 ] && echo "; $_mut_shared SHARED LABEL(S), reported above (not a failure)")$([ $_mut_equivalents -gt 0 ] && echo "; $_mut_equivalents equivalent(s)$([ $_mut_eq_stale -gt 0 ] && echo ", $_mut_eq_stale stale (informational)")")"
+  if [ $_mut_dup -gt 0 ]; then
+    echo "$MUT_SCRIPT: DUPLICATE LABEL — $_mut_dup colliding entr$([ $_mut_dup = 1 ] && echo y || echo ies); nothing was tested. Rename one entry of each pair (a label names exactly one entry; the content id is unchanged by the rename)." >&2
+    exit 3
+  fi
+  echo "preflight: $_mut_entries entr$([ $_mut_entries = 1 ] && echo y || echo ies), every pattern occurs exactly once and every label names one entry; $_mut_retired retired$([ $_mut_equivalents -gt 0 ] && echo "; $_mut_equivalents equivalent(s)$([ $_mut_eq_stale -gt 0 ] && echo ", $_mut_eq_stale stale (informational)")")"
   [ "${1:-}" = --check ] && exit 0
   if [ $_mut_entries -eq 0 ]; then
     echo "$MUT_SCRIPT: no \`mutate\` entry, only equivalents — nothing to build."; exit 0
   fi
+  # Something will be built now: the engine's own prereqs, never before.
+  _mut_engine_prereqs
   # 2. Baseline: the unmutated tree builds, so a `breaks` means the mutation broke it.
   local blog
-  if ! blog=$(lake build "${MUT_LIBS[@]}" 2>&1); then
-    echo "$MUT_SCRIPT: the UNMUTATED tree does not build — every 'breaks' would be vacuous; nothing was tested." >&2
-    printf '%s\n' "$blog" | grep -m3 '^error' >&2
+  if [ "$_mut_engine" = lake ]; then
+    if ! blog=$(lake build "${MUT_LIBS[@]}" 2>&1); then
+      echo "$MUT_SCRIPT: the UNMUTATED tree does not build — every 'breaks' would be vacuous; nothing was tested." >&2
+      printf '%s\n' "$blog" | grep -m3 -E '^(error|ERROR)' >&2
+      [ -x "$_mut_fbz" ] && echo "  (In an agent worktree \`lake build\` is refused: run this table with --bazel.)" >&2
+      exit 2
+    fi
+  elif ! blog=$(_mut_build "" 2>&1); then
+    # `--bazel`: the package (`//PKG/...`) is MUT_LIBS' superset (header).
+    echo "$MUT_SCRIPT: the UNMUTATED package does not build under Bazel — every 'breaks' would be vacuous; nothing was tested." >&2
+    printf '%s\n' "$blog" | grep -m3 -E '^(error|ERROR)' >&2
     exit 2
   fi
   local t
@@ -541,19 +847,29 @@ mutation_main() {
     [ -n "$t" ] || continue
     if ! blog=$(_mut_build "$t" 2>&1); then
       echo "$MUT_SCRIPT: the UNMUTATED target $t does not build — its entries' 'breaks' would be vacuous; nothing was tested." >&2
-      printf '%s\n' "$blog" | grep -m3 '^error' >&2
+      printf '%s\n' "$blog" | grep -m3 -E '^(error|ERROR)' >&2
       exit 2
     fi
   done <<< "$_mut_targets"
   # Each suite an entry names: built, and PASSING on the unmutated tree, or
-  # every suite kill would be vacuous. Its binary's hash is what a mutant's
-  # binary must differ from.
-  local d e bin src
+  # every suite kill would be vacuous. Under Lake its binary's hash is what a
+  # mutant's binary must differ from; under Bazel the pass itself is the
+  # baseline (its test-result cache is the engine's own mark, header ENGINES).
+  local d e bin src st wy
   while IFS=$'\t' read -r d e; do
     [ -n "$e" ] || continue
+    if [ "$_mut_engine" = bazel ]; then
+      IFS=$'\t' read -r st wy < <(_mut_suite_outcome "$d" "$e" "")
+      case "$st" in
+        PASSED|CACHED) ;;   # ran and passed, or the identical executable's pass
+        *) echo "$MUT_SCRIPT: suite $e on the UNMUTATED tree: $st $wy — every suite kill would be vacuous; nothing was tested." >&2
+           exit 2 ;;
+      esac
+      continue
+    fi
     if ! blog=$( (cd "$d" && lake build "$e") 2>&1); then
       echo "$MUT_SCRIPT: suite $e does not build on the UNMUTATED tree; nothing was tested." >&2
-      printf '%s\n' "$blog" | grep -m3 '^error' >&2
+      printf '%s\n' "$blog" | grep -m3 -E '^(error|ERROR)' >&2
       exit 2
     fi
     bin=$(_mut_suite_bin "$d" "$e")
@@ -748,6 +1064,10 @@ probe() {
 }
 
 probe_main() {
+  if [ "$_mut_engine" != lake ]; then
+    echo "$MUT_SCRIPT: probe mode is the Lake engine's (its \`_mut_module_built\` reads Lake's .lake/build, and the scan that generates probe tables is not part of this release). --bazel judges tables, not probes: nothing was judged." >&2
+    exit 2
+  fi
   if ! declare -F probes >/dev/null; then echo "$MUT_SCRIPT: defines no \`probes\` table" >&2; exit 2; fi
   if [ "${MUT_PROBE_BUILDS+set}" != set ] || [ ${#MUT_PROBE_BUILDS[@]} -eq 0 ]; then
     echo "$MUT_SCRIPT: MUT_PROBE_BUILDS names no package to build" >&2; exit 2

@@ -6,7 +6,7 @@
 # Each entry is a plausible wrong implementation; each must BREAK the build of
 # the `Rfc8259` library (roots `Rfc8259` and `Rfc8259.All`), where the theorems
 # that rule it out are stated. Run under a memory cap: a mutant can send
-# elaboration into unbounded memory use. The driver, its exit codes (0 / 1 survived / 2 stale) and `retire`
+# elaboration into unbounded memory use. The driver, its exit codes (0 / 1 survived / 2 stale / 3 duplicate label) and `retire`
 # are formality-core/tool/mutation-driver.sh's.
 #
 # Moved from formality-parse's table with the package (2026-11-14, when RFC
@@ -52,11 +52,20 @@ mutate "V7 printerSpec's implementation is the printer that does not escape stri
 # reaches (it writes no exponent): reading more than JSON-within must stop
 # Sound.lean, reading less must stop Complete.lean.
 mutate "P1 the exponent bound refuses 999, which the limited grammar admits" Rfc8259/Lexical.lean \
-  '        if e ≥ maxExponent then' \
-  '        if e ≥ maxExponent - 1 then' breaks
-mutate "P2 a five-digit exponent is read (the grammar's limit is four)" Rfc8259/Lexical.lean \
-  '      if ds.size > 4 then' \
-  '      if ds.size > 5 then' breaks
+  '      if e ≥ maxExponent then' \
+  '      if e ≥ maxExponent - 1 then' breaks
+# P2 until 2026-11-17 was "a five-digit exponent is read": the grammar limited
+# the digit count to four. That limit was the J1 defect (it
+# refused `1e00001`, which §6 allows) and is gone; the mutant that brings it
+# back must now stop Complete.lean (and KernelChecked's leading-zero vectors).
+mutate "P2 the exponent's spelling is judged again: more than four digits refused (J1)" Rfc8259/Lexical.lean \
+  '      if e ≥ maxExponent then' \
+  '      if ds.size > 4 ∨ e ≥ maxExponent then' breaks
+# The saturating fold must saturate AT the cap: one that stops early reads a
+# large exponent as a small one, which Sound.lean must stop.
+mutate "P3 the saturating exponent fold stops growing below the cap" Rfc8259/Lexical.lean \
+  '  ds.foldl (fun acc b => if cap ≤ acc then acc else acc * 10 + digitVal b) 0' \
+  '  ds.foldl (fun acc b => if cap ≤ acc * 10 then acc else acc * 10 + digitVal b) 0' breaks
 # The Lean.Json view is derived, not proved again: a change to its group alone
 # must stop the simulation that derives it (LeanBridge's sim_rest).
 mutate "L1 the Lean.Json group's name-separator is also read as \`=\`" Rfc8259/LeanJson.lean \

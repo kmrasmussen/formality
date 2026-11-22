@@ -1,7 +1,7 @@
 name = "formality-rfc3986"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.1.0"
+version = "0.3.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 3986 URIs as typed values: Appendix A's grammar as data, a parser proved to accept exactly it, resolution"

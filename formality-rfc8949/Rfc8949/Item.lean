@@ -16,6 +16,10 @@ Nothing else is recorded, so `encode` is a function of the item alone and the
 decoder (`Rfc8949.Decode`) inverts it exactly: the well-formed byte strings
 and the `shaped` items are in bijection (`Rfc8949.decode_iff`).
 
+`encode` is the *specification*, total over `Item`; the run-time encoders
+take a `ShapedItem` (below), so an item whose head §3 cannot
+write is not one of their inputs.
+
 The data model is a different type (`Rfc8949.Value`, §2), reached by
 `Item.value`, which forgets every choice above. Keeping the two apart is the
 design: "well-formed" (§1.2: "a data item that follows the syntactic structure
@@ -100,7 +104,14 @@ def encodeChunks (mt : Nat) : List (Width × List UInt8) → List UInt8
   | (w, b) :: cs => head mt w b.length ++ b ++ encodeChunks mt cs
 
 mutual
-/-- The bytes an item spells (§3).
+/-- The bytes an item spells (§3) — **the specification**, total over `Item`:
+what `WellFormed`, `decode_iff` and Appendix A are stated through. On an
+item that is not `shaped` it writes bytes that are not that item
+(`.uint .w1 300` ↦ `18 2c`, which is 44), so no entry point writes with it
+at run time: the run-time encoders take a `ShapedItem` (`ShapedItem.encode`,
+`encodeBytes`, `encodeValid`). It still runs as a comparison
+key — §4.2.1's key order and §5.6's key identity are defined on encodings
+(`keyBytes`, `keyIdentity`) — which is why it is not `noncomputable`.
 A procedure, reached through its theorems. -/
 def encode : Item → List UInt8
   | .uint w n => head 0 w n
@@ -162,6 +173,83 @@ def shapedPairs : List (Item × Item) → Bool
   | [] => true
   | (k, v) :: kvs => shaped k && shaped v && shapedPairs kvs
 end
+
+/-! ## Shaped items: what a run-time encoder takes
+
+`encode` does two jobs, and until 2026-11-17 one name did both. It is the
+**specification** — `WellFormed bs := ∃ x, shaped x ∧ encode x = bs`,
+`decode_iff`, every Appendix A vector and every client's statement of what
+bytes it wrote are stated through it — and it was the **run-time encoder**
+(`encodeBytes`, `encodeValid`). As a
+specification it must be total: `shaped` is a hypothesis of its theorems,
+and `decode_iff` is what says the decoder's outputs are exactly the shaped
+items. As a run-time function its totality is a defect: `.uint .w1 300`
+spells `18 2c`, which is 44, and `.simple .w1 24` spells `f8 18`, which §3.3
+says an encoder "MUST NOT issue".
+
+So the two jobs are two names. `encode` stays, the specification, every
+theorem intact. The run-time encoders take a `ShapedItem` — an item with the
+proof that it is shaped — and an unshaped item is not one of their inputs.
+`ShapedItem.encode` *is* `encode` on the item (its body, exposed), so it
+agrees with the specification by definition, and decoding its output gives
+the item back (`ShapedItem.decode_encode`). -/
+
+/-- **An item §3 can spell** — what every run-time encoder takes
+(`ShapedItem.encode`, `encodeBytes`, `encodeValid`). `Item`
+records a head's width and its argument separately, so it admits heads §3
+cannot write: an argument wider than its width (`.uint .w1 300`, whose bytes
+`18 2c` mean 44), a two-byte simple value below 32 (`.simple .w1 24`,
+`f8 18`, §3.3's "MUST NOT"), a length its width cannot hold. Over
+`ShapedItem` there is no such input: the defect has no inhabitant.
+
+A proof beside the item rather than a bounded `Item`, as `EncodableValue`
+is for `Value` and for the same reason: §3 bounds lengths too, and a
+`List`'s length is bounded by no type. A decoded item is shaped
+(`decode_shaped`, `Ctap2.decodePrefix_shaped`); `Item.toShaped?` decides it
+for an item built at run time. -/
+structure ShapedItem where
+  /-- The item. -/
+  item : Item
+  /-- …within §3's side conditions (`shaped`). -/
+  shaped : Rfc8949.shaped item = true
+
+/-- The item, if §3 can spell it: `none` exactly when it is not `shaped`
+(`Item.toShaped?_eq_none_iff`).
+`@[expose]`d: a public name — the identity behind `shaped`'s check; its
+body is its meaning. -/
+@[expose] def Item.toShaped? (x : Item) : Option ShapedItem :=
+  if h : shaped x = true then some ⟨x, h⟩ else none
+
+/-- **The run-time encoder of an item** (§3): the bytes a shaped item
+spells. It is the specification `encode` on the item — so every theorem
+about `encode` is a theorem about it — over a domain with no unshaped item
+in it. Its output is well-formed and decodes to the item
+(`ShapedItem.wellFormed_encode`, `ShapedItem.decode_encode`).
+`@[expose]`d: a public name — it IS `encode` restricted to shaped items, by
+type; the procedure stays hidden. -/
+@[expose] def ShapedItem.encode (x : ShapedItem) : List UInt8 := Rfc8949.encode x.item
+
+theorem ShapedItem.encode_eq (x : ShapedItem) : x.encode = Rfc8949.encode x.item := rfl
+
+theorem ShapedItem.ext {a b : ShapedItem} (h : a.item = b.item) : a = b := by
+  obtain ⟨_, _⟩ := a; obtain ⟨_, _⟩ := b; simp_all
+
+theorem Item.toShaped?_eq_some_iff {x : Item} {s : ShapedItem} :
+    x.toShaped? = some s ↔ s.item = x := by
+  unfold Item.toShaped?
+  split
+  · obtain ⟨y, hy⟩ := s
+    simp only [Option.some.injEq, ShapedItem.mk.injEq]
+    exact eq_comm
+  · rename_i h
+    simp only [reduceCtorEq, false_iff]
+    intro he; exact h (he ▸ s.shaped)
+
+theorem Item.toShaped?_eq_none_iff {x : Item} : x.toShaped? = none ↔ shaped x = false := by
+  unfold Item.toShaped?; split <;> simp_all
+
+theorem ShapedItem.toShaped?_item (s : ShapedItem) : s.item.toShaped? = some s :=
+  Item.toShaped?_eq_some_iff.mpr rfl
 
 mutual
 /-- Nesting depth: arrays, maps and tags count one level each; every other

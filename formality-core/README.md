@@ -32,7 +32,7 @@ What it provides:
 |---|---|
 | `Spec` | `Formality.Spec`: a property over implementations, bundled with the real implementation, a proof that it satisfies the property, a *plausible wrong* implementation, and a proof that the property rejects it. A theorem that has to show its teeth. |
 | `Spec.Yields` | `Formality.Yields P act`: every success of an `IO` action satisfies `P`, stated by how the action is built (`ok`, `error`, `map`, `mapOk`, `bind`, `bindOk`), for actions that cannot be run inside a proof. |
-| `Check` (+ `Check.Outcome`, `Check.Scratch`) | The test-suite harness: assertions that collect messages, a negative control (`selfCheck`) that confirms the harness notices failures, rejection checks that assert *why* an input was refused, and a suite result written as a typed value with a proved round trip. `Check.Scratch` is the per-run scratch directory a suite may write to. |
+| `Check` (+ `Check.Outcome`, `Check.Scratch`) | The test-suite harness: assertions that collect messages, a negative control (`selfCheck`) that confirms the harness notices failures, rejection checks that assert *why* an input was refused, and a suite result written as a typed value with a proved round trip. `Check.Scratch` is the per-run scratch directory a suite may write to. **Importing `Check` makes an executable a suite, and suites link Lean as the toolchain's shared library** (`suiteLink` in `lakefile.lean`; CI.md §21): the module `Check` is its own library for that reason, and the contract its runners read (`Check.Outcome`, `.Scratch`, `.Invocation`, `.Race`) is the library `CheckContract`, which links nothing extra. Production code must not import `Check`; the gate refuses a non-suite executable that needs `libleanshared`. |
 | `Check.Race` | A race's positive control under a *forced* schedule: `forced n act` makes `n` threads meet at a rendezvous, so a test can assert the exact count of the losing interleaving instead of hoping a `sleep` produces it. |
 | `Mints` | `#mints T`: every declaration in the environment whose kernel term applies `T`'s constructor; pinned under `#guard_msgs`, a type's set of constructors-of-values becomes a build fact. |
 | `ImportGuard` | `#forbid_imports R`: a layering rule ("nothing under `R` is in this file's import closure") as a build fact. `#forbid_runtime_imports from M : R`: the same over `M`'s run-time import closure only. |
@@ -47,7 +47,12 @@ The package also ships `tool/mutation-driver.sh` and
 hand-mutation tables: each entry is a plausible wrong edit to the source and
 the build failure (or test failure) that must refuse it, and the classifier
 decides whether a failed build was a genuine refusal or merely a name, parse
-or type error at the edit itself.
+or type error at the edit itself. The driver needs a Linux userland: bash ≥ 4,
+GNU coreutils (`timeout`, `sha256sum`), python3, and the tool of the engine it
+runs on — `lake` on PATH, or (in an agent worktree, where `lake build` is
+refused) the tree's `formality-bazel/bin/fbz` with `--bazel`. It checks for
+them first and stops with exit 2 if one is missing (on macOS:
+`brew install bash coreutils`, with coreutils' `gnubin` first on PATH).
 
 The driver also has a PROBE MODE, for a mutation discovery scan: given a
 candidate mutant that survived, it confirms it against the real `lake build`
@@ -230,21 +235,21 @@ External needs of `coretest`:
 
 ## Depending on it
 
-`formality-core` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.1.0`
+`formality-core` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-core"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.1.0"
+rev = "v0.3.0"
 subDir = "formality-core"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-core» from git "https://github.com/kmrasmussen/formality" @ "v0.1.0" / "formality-core"
+require «formality-core» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-core"
 ```
 
 It requires nothing but Lean core. Requiring several packages from the mirror, give every `require` the same

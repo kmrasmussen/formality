@@ -1247,7 +1247,10 @@ theorem refDefs_canonical {d : Nat} {s : Schema} (h : canonical d s = true) : s.
 /-- What the emitter writes for a canonical schema: its node, alone. -/
 private theorem toValue_canonical {d : Nat} {s : Schema} (h : canonical d s = true) :
     toValue s = toValueCore s := by
+  have hc : s.refsCoherent = true := refsCoherent_of_fold fun f hf => fold_canonical f hf d s h
   unfold toValue
+  simp only [hc, ↓reduceIte]
+  unfold toValueHoisted
   rw [refDefs_canonical h]
   simp only [dedupByKey, List.foldl_nil, List.isEmpty_nil, ite_true]
 
@@ -1507,12 +1510,12 @@ private def defsValue (s : Schema) : JsonValue :=
   .obj ((dedupByKey (Schema.refDefs s)).map fun (name, s') =>
     (name, toValueCore { s' with refName := none }))
 
-/-- `toValue`'s three shapes. -/
+/-- `toValueHoisted`'s three shapes. -/
 private theorem toValue_cases (s : Schema) :
-    toValue s = toValueCore s ∨
-    (∃ name, toValue s = .obj [(Keyword.defs.name, defsValue s), refMember name]) ∨
-    (∃ kvs, toValueCore s = .obj kvs ∧ toValue s = .obj ((Keyword.defs.name, defsValue s) :: kvs)) := by
-  unfold toValue
+    toValueHoisted s = toValueCore s ∨
+    (∃ name, toValueHoisted s = .obj [(Keyword.defs.name, defsValue s), refMember name]) ∨
+    (∃ kvs, toValueCore s = .obj kvs ∧ toValueHoisted s = .obj ((Keyword.defs.name, defsValue s) :: kvs)) := by
+  unfold toValueHoisted
   by_cases he : (dedupByKey s.refDefs).isEmpty = true
   · exact Or.inl (by simp only [he, ite_true])
   · simp only [he, Bool.false_eq_true, ite_false]
@@ -1535,8 +1538,8 @@ every schema position of the document — its root, every subschema, every
 `$defs` entry. The regression theorem for the emitter that wrote
 `{"anyOf":[]}` for `false`; since the 2020-12-shaped type, an empty one has
 no inhabitant to write. -/
-theorem toValue_schemaArrays_nonempty (s : Schema) {ms : List (String × JsonValue)}
-    (hr : DocReaches (toValue s) (.obj ms)) {k : Keyword} (hk : k ∈ listKeywords) {v : JsonValue}
+theorem toValueHoisted_schemaArrays_nonempty (s : Schema) {ms : List (String × JsonValue)}
+    (hr : DocReaches (toValueHoisted s) (.obj ms)) {k : Keyword} (hk : k ∈ listKeywords) {v : JsonValue}
     (hm : (k.name, v) ∈ ms) : ∃ x xs, v = .arr (x :: xs) := by
   obtain ⟨hkd, hkr⟩ := list_name hk
   have below : ∀ {s' : Schema}, Reaches (toValueCore s') (.obj ms) → ∃ x xs, v = .arr (x :: xs) :=
@@ -1593,5 +1596,14 @@ theorem toValue_schemaArrays_nonempty (s : Schema) {ms : List (String × JsonVal
       · simp only [Prod.mk.injEq] at he
         exact defn he.2 hd hr'
       · exact absurd he (toValueCore_no_defs hkvs hk')
+
+/-- **Every `prefixItems`, `allOf`, `anyOf` and `oneOf` the emitter writes is a
+non-empty array**, at every schema position of the document: `toValue` is
+`toValueHoisted` of the schema or of its erasure (`toValue_hoists_coherent`). -/
+theorem toValue_schemaArrays_nonempty (s : Schema) {ms : List (String × JsonValue)}
+    (hr : DocReaches (toValue s) (.obj ms)) {k : Keyword} (hk : k ∈ listKeywords) {v : JsonValue}
+    (hm : (k.name, v) ∈ ms) : ∃ x xs, v = .arr (x :: xs) := by
+  unfold toValue at hr
+  exact toValueHoisted_schemaArrays_nonempty _ hr hk hm
 
 end Json.Schema

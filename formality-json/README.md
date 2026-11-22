@@ -19,9 +19,16 @@ classes the package provides:
   ones. The third clause generates the round-trip *proof*, assembled from
   lemmas proved once in this package, so a derived type is lawful by
   construction rather than by testing;
+* **omitted-default members** (`@[json_omit_default]`): a field whose value
+  equals the default it declares (`retries : Nat := 3`) is written as **no
+  member**, and absence reads back as that default — so a data file written
+  before the field existed still reads, and the canonical text omits it
+  (`Json.memberOfDefault`, `Json.Reader.fieldDefault`);
 * **a text layer**: `Json.encodeText : α → Option String` and
   `Json.decodeText : String → Except Json.ReadError α`, joined to
-  formality-rfc8259's printer and parser and their round-trip theorem;
+  formality-rfc8259's printer and parser and their round-trip theorem, and
+  `Json.readCanonical`, which accepts only a value's one spelling
+  (`Json.readCanonical_written`, `Json.readCanonical_canonical`);
 * **located refusals**: a `Json.DecodeError` carries a path, rendered as an
   RFC 6901 JSON Pointer, and a reason from a closed set;
 * **a transitional bridge** to Lean's `Lean.ToJson` / `Lean.FromJson`
@@ -38,6 +45,38 @@ as an integer and a fraction is refused, which is what JSON Schema's `"integer"`
 admits (Lean's `FromJson Nat` refuses `1.0`; this difference is deliberate).
 Unknown members are ignored by a derived decoder, as Lean's are: closing the
 world is the schema's job (formality-json-schema).
+
+**Omitted-default members are opt-in, per field.** A field marked
+`@[json_omit_default]` is written as no member when its value equals the
+default its own `:=` declares, and absence reads as that default. The
+canonical form therefore **omits** the member, which is the point: adding a
+defaulted field to a type does not force rewriting the data files, because a
+file without the member decodes to the default and re-encodes without it. Two
+spellings exist (the member written out decodes too), but only one is
+canonical, and `Json.readCanonical` refuses the other
+(`Json.memberOfDefault_eq_nil_iff`). The comparison is `=` on the field's
+type, so an opted-in field's type needs `DecidableEq`, and the derived codec
+takes it for the type parameters the field's type mentions. Lean allows no
+attributes on structure fields, so the attribute goes on the field's
+projection, before the codec is derived:
+
+```lean
+structure Config where
+  name : String
+  retries : Nat := 3
+
+attribute [json_omit_default] Config.retries
+
+deriving instance Json.Encode, Json.Decode, Json.LawfulCodec for Config
+```
+
+A default that depends on another field (`m : Nat := n + 1`) is refused where
+the attribute is applied: absence could not be read as it without the other
+fields. The attribute takes no argument (the default is the field's own, not a
+second copy) and is global (a type's wire form is read by every importer's
+codec; `local`/`scoped` are refused). A function-typed field has no codec at
+all. A *recursive* field whose default is itself recursive needs `DecidableEq`
+of the recursive type, which Lean cannot derive (The honest wall).
 
 **One strengthening is declared.** RFC 8259 §4 says object member names
 "SHOULD be unique" and leaves a repeated name's meaning "unpredictable". This
@@ -98,6 +137,10 @@ All proofs are free of `sorry` and `native_decide`.
 | What `decodeText` decoded is at most `defaultMaxDepth` (512) deep, so the decoders' recursion on untrusted text is bounded by the parser's | `Json.decodeText_depth` | `Json/Text.lean` |
 | A tagged value is a string or a one-member object: never two candidate constructors | `Json.decodeTagged_ok_shape` | `Json/Tagged.lean` |
 | A `none` field is an absent member, never `"k": null` | `Json.memberOf_none` | `Json/Object.lean` |
+| **The canonical form omits a defaulted member**: an omitted-default member list is empty exactly at the default | `Json.memberOfDefault_eq_nil_iff`, `Json.member?_memberOfDefault` | `Json/Object.lean` |
+| An omitted-default member round-trips: absence reads the default, a present member its value | `Json.Agree.fieldDefault` | `Json/Object.lean` |
+| …and the recursive (bounded) codec does the same | `Json.Rec.LawfulF.omitDefault`, `Json.Rec.EncFieldBelow.omitDefault_coherent`, `Json.Rec.FieldBelow.omitDefault_coherent` | `Json/Recursive.lean` |
+| The canonical reader accepts what the writer writes, and every accepted text is the value's encoding | `Json.readCanonical_written`, `Json.readCanonical_canonical` | `Json/Text.lean` |
 | An integer type refuses a fraction (the round trip cannot see a decoder that truncates) | `Json.decode_nat_fraction`, `Json.decode_nat_negative`, `Json.decode_int64_overflow` | `Json/Instances.lean` |
 | A recursive type's object reader is the flat one when handed the flat codec, so recursive fields are written and refused exactly as flat ones | `Json.Rec.decodeObjectLe_coherent`, `Json.Rec.decodeTaggedLe_coherent` | `Json/Recursive.lean` |
 | A refusal's location reads back as its path (RFC 6901 §3) | `Json.DecodeError.pointer_parse` | `Json/Error.lean` |
@@ -129,11 +172,11 @@ lawful instance, and a derived type with such a field cannot derive
 **Trust surface.** The package declares no `axiom`, no `@[extern]` and no
 `partial` definition; recursion is structural or well-founded throughout
 (including `Json.LeanBridge.ofLean`, well-founded on `sizeOf` rather than
-`partial`). It has exactly one opaque constant: `Json.snakeCaseExt`, the
-environment extension that `@[json_snake_case]` registers. An `initialize`
-declaration is opaque by construction. It is used only at compile time, by
-the deriving handler (`Json.Derive` imports `Json.Attr` `meta`), and no
-theorem depends on it.
+`partial`). It has exactly two opaque constants: `Json.snakeCaseExt` and
+`Json.omitDefaultExt`, the environment extensions that `@[json_snake_case]`
+and `@[json_omit_default]` register. An `initialize` declaration is opaque by
+construction. Both are used only at compile time, by the deriving handler
+(`Json.Derive` imports `Json.Attr` `meta`), and no theorem depends on them.
 
 ## What is exposed, and why
 
@@ -208,6 +251,46 @@ What is not proved, what is only tested, and what is trusted.
 * **Constructors with unnamed fields are refused.** Lean writes them as
   `{"c": x}` / `{"c": [x, y]}`; supporting them needs a positional reader with
   its own rules.
+* **Omitted-default members: the default is the field's `:=`, reduced at
+  compile time; some defaults cannot be used.**
+  * A default that **depends on another field** (`m : Nat := n + 1`) is
+    refused where the attribute is applied: absence would decode to a value
+    that needs the other fields.
+  * A **function-typed field** has no `Encode` at all (no codec for function
+    types), so it cannot derive either; the field's type must have a codec and
+    a `DecidableEq`.
+  * A **recursive field whose default is recursive** (`kids : List Tree := []`)
+    needs `DecidableEq Tree`, and Lean's `deriving DecidableEq` refuses a
+    recursive structure, so such a type needs a hand-written instance. The
+    recursive path itself is proved (`LawfulF.omitDefault`); the *defaulted
+    recursive field* is what is not derivable here.
+  * The emitted default is the field's declaration value **reduced**
+    (`whnf`), not a reference to Lean's generated default-value auxiliary: in
+    Lean 4.35.0 that auxiliary does not compile
+    (`external-bug-reports/P1-lean4-default-value-aux-uncompilable`). A default
+    whose reduction is expensive at elaboration time costs it once per
+    deriving, not per value.
+
+    TheoDD-comment-required: not provable — whether Lean's default-value
+    auxiliary compiles is the compiler's behaviour, outside this tree's logic.
+    Covered by that report and by the compiled suite, which never references
+    the auxiliary.
+  * **The schema is not taught yet.** formality-json-schema's derived
+    required list and its conformance proof are about `Json.memberOf`, so a
+    type that derives both the codecs and the schema and marks a field is a
+    *compile error* — loud, not a schema that quietly requires an absent
+    member. Teaching it is a separate change in formality-json-schema.
+  * **A canonical file reader needs no change**: the shape is "parse, decode,
+    and accept only if the value equals the encoding", which is
+    `Json.readCanonical`'s rule. An application whose reader checks
+    `Json.encode d = v` already accepts a file that omits a defaulted member
+    and refuses one that spells it, so the old files keep reading; its
+    written/canonical theorems are generic over `encode` and `LawfulCodec`,
+    so they hold for a type that opts in.
+* **The canonical reader's "one spelling" is one JSON *value*, not one byte
+  sequence.** `readCanonical` compares the parsed value with `encode`, so a
+  text with other whitespace or layout is accepted; the compact printer's text
+  is what `encodeText` writes.
 * **Stack depth is measured, not proved.** The decoders set no depth limit of
   their own: untrusted input arrives as text, and the parser refuses nesting
   beyond 512 levels, which `Json.decodeText_depth` carries to the decoder.
@@ -227,9 +310,14 @@ What is not proved, what is only tested, and what is trusted.
   `-0.0` is not a `Decimal` distinct from `0.0`; an IEEE codec would have to
   say so.
 * **A `Decimal` with a huge exponent is costly to test for integrality**
-  (`10 ^ exponent` is computed). The parser bounds exponents in received
-  text; a value built in code is not bounded. Not an attack surface on
-  untrusted input today.
+  (`10 ^ exponent` is computed, before the divisibility test). From received
+  text the cost is proportional to the text's length, not amplified: the
+  parser bounds the written exponent below `maxExponent` (1000), and the fraction's
+  digits, which also count, are each a byte of input. A value built in code
+  is not bounded: `decodeInt (.num ⟨0, 10 ^ 9⟩)` computes `10 ^ (10 ^ 9)`.
+  Not an attack surface on untrusted input; a guarded `integral?` (refuse
+  `exponent > Nat.log2 |mantissa|` before the power, proved equal and
+  installed by `@[csimp]`) is the fix if one is wanted.
 * **The refinement theorems live in a plain (non-`module`) file**,
   `Json.Refinement`, because formality-rfc8259's grammar development
   (`Grammar`, `Accept`, `Complete`, `Sound`) is not yet a `module`, and a
@@ -312,21 +400,21 @@ the package once per mutant.
 
 ## Depending on it
 
-`formality-json` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.1.0`
+`formality-json` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-json"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.1.0"
+rev = "v0.3.0"
 subDir = "formality-json"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-json» from git "https://github.com/kmrasmussen/formality" @ "v0.1.0" / "formality-json"
+require «formality-json» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-json"
 ```
 
 It requires `formality-parse`, `formality-rfc8259`, `formality-rfc6901`, `formality-core`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

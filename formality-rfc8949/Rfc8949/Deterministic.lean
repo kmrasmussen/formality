@@ -300,9 +300,21 @@ theorem Value.toDet_simple (v : Nat) :
     (Value.simple v).toDet = .simple (if v < 24 then .imm else .w1) v := (rfl)
 theorem Value.toDet_float (x : Nat) : (Value.float x).toDet = detFloat x := (rfl)
 
-/-- The deterministic encoding of a data item, as bytes.
+/-- **The deterministic encoding of a data item, as bytes** (§4.2.1): `encode`
+of `toDet`, over the data items §3 can encode (`EncodableValue`). Its output
+is always well-formed CBOR that decodes to `v`'s deterministic item
+(`EncodableValue.decode_encodeDet`, `wellFormed_encodeDet`): there is no
+input on which it emits §3.3's forbidden `f8 18` or a truncated integer,
+because there is no such input.
 `@[expose]`d: a public name — it IS `encode` of `toDet`; the procedures stay hidden. -/
-@[expose] def Value.encodeDet (v : Value) : List UInt8 := encode v.toDet
+@[expose] def EncodableValue.encodeDet (v : EncodableValue) : List UInt8 := encode v.value.toDet
+
+/-- The deterministic encoding of any `Value`, refusing what §3 cannot encode:
+`none` exactly when `v` is not `Value.encodable` (`encodeDet?_eq_none_iff`).
+For a caller holding a bare `Value` it cannot prove bounded.
+`@[expose]`d: a public name — `EncodableValue.encodeDet` behind `toEncodable?`. -/
+@[expose] def Value.encodeDet? (v : Value) : Option (List UInt8) :=
+  v.toEncodable?.map EncodableValue.encodeDet
 
 mutual
 /-- No map, at any depth, has two keys with the same deterministic encoding:
@@ -595,19 +607,160 @@ theorem decodeDet_unique (d₁ d₂ : Nat) (bs₁ bs₂ : List UInt8) (x₁ x₂
   obtain ⟨s₂, t₂, _, rfl⟩ := (decodeDet_iff _ _ _).mp h₂
   rw [det_unique x₁ x₂ s₁ t₁ s₂ t₂ h]
 
-/-- What the deterministic decoder accepts is exactly the deterministic
-encoding of what it returns. -/
-theorem decodeDet_canonical (d : Nat) (bs : List UInt8) (x : Item) (h : decodeDet d bs = .ok x) :
-    bs = x.value.encodeDet := by
-  obtain ⟨s, t, _, rfl⟩ := (decodeDet_iff _ _ _).mp h
-  simp [Value.encodeDet, toDet_value x s t]
+/-! ## `encodable` is exactly what the deterministic encoder can spell
+
+`toDet_shaped` says every encodable value's deterministic item is shaped; the
+converse closes the loop, so `Value.encodable` is not a guess at §3's limits
+but *the* set of data items the encoder spells well-formed
+(`encodable_iff_toDet_shaped`) — and every deterministic item's value is in
+it (`Item.value_encodable`), which is how a decoded value becomes an
+`EncodableValue` without a check. -/
+
+theorem Width.lt_of_fits {w : Width} {n : Nat} (h : w.fits n = true) : n < 2 ^ 64 :=
+  Nat.lt_of_lt_of_le (Width.fits_iff.mp h) (Width.bound_le w)
+
+theorem lt_of_detFloat_shaped (x : Nat) (h : shaped (detFloat x) = true) : x < 2 ^ 64 := by
+  simp only [detFloat] at h
+  split at h
+  · rename_i _ e; rw [← (widen_narrow16 e).2]; exact widen16_lt _
+  · split at h
+    · rename_i _ e; rw [← (widen_narrow32 e).2]; exact widen32_lt _
+    · simp only [shaped, Precision.width] at h
+      exact Width.lt_of_fits h
+
+mutual
+theorem encodable_of_toDet_shaped : ∀ v : Value, shaped v.toDet = true → v.encodable = true
+  | .uint n, h | .nint n, h => by
+    simp only [Value.toDet, shaped] at h
+    simpa [Value.encodable] using Width.lt_of_fits h
+  | .bytes b, h | .text b, h => by
+    simp only [Value.toDet, shaped] at h
+    simpa [Value.encodable] using Width.lt_of_fits h
+  | .array xs, h => by
+    simp only [Value.toDet, shaped, Bool.and_eq_true] at h
+    rw [show (Value.toDetList xs).length = xs.length by simp [Value.toDetList_eq]] at h
+    simp only [Value.encodable, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨Width.lt_of_fits h.1, encodableList_of_toDetList_shaped xs h.2⟩
+  | .map kvs, h => by
+    simp only [Value.toDet, shaped, Bool.and_eq_true] at h
+    rw [show (sortPairs (Value.toDetPairs kvs)).length = kvs.length by
+      simp [sortPairs, Value.toDetPairs_eq]] at h
+    simp only [Value.encodable, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨Width.lt_of_fits h.1, encodablePairs_of_toDetPairs_shaped kvs ?_⟩
+    have hp := h.2
+    rw [shapedPairs_eq, List.all_eq_true] at hp ⊢
+    exact fun kv hkv => hp kv ((sortPairs_perm _).mem_iff.mpr hkv)
+  | .tag t x, h => by
+    simp only [Value.toDet, shaped, Bool.and_eq_true] at h
+    simp only [Value.encodable, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨Width.lt_of_fits h.1, encodable_of_toDet_shaped x h.2⟩
+  | .simple v, h => by
+    simp only [Value.toDet, shaped] at h
+    simp only [Value.encodable, decide_eq_true_eq]
+    split at h <;> simp [simpleShaped] at h <;> omega
+  | .float x, h => by
+    simpa [Value.encodable] using lt_of_detFloat_shaped x h
+theorem encodableList_of_toDetList_shaped : ∀ xs : List Value,
+    shapedList (Value.toDetList xs) = true → Value.encodableList xs = true
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [Value.toDetList, shapedList, Bool.and_eq_true] at h
+    simp [Value.encodableList, encodable_of_toDet_shaped x h.1,
+      encodableList_of_toDetList_shaped xs h.2]
+theorem encodablePairs_of_toDetPairs_shaped : ∀ kvs : List (Value × Value),
+    shapedPairs (Value.toDetPairs kvs) = true → Value.encodablePairs kvs = true
+  | [], _ => rfl
+  | (k, v) :: kvs, h => by
+    simp only [Value.toDetPairs, shapedPairs, Bool.and_eq_true] at h
+    simp [Value.encodablePairs, encodable_of_toDet_shaped k h.1.1,
+      encodable_of_toDet_shaped v h.1.2, encodablePairs_of_toDetPairs_shaped kvs h.2]
+end
+
+/-- **`encodable` is exactly well-formed spelling**: a data item is one §3
+can encode iff its deterministic item is shaped. -/
+theorem encodable_iff_toDet_shaped (v : Value) : v.encodable = true ↔ shaped v.toDet = true :=
+  ⟨toDet_shaped v, encodable_of_toDet_shaped v⟩
+
+/-- A deterministic item's value is a data item §3 can encode: it is the
+value whose deterministic item it is (`toDet_value`). -/
+theorem Item.value_encodable {x : Item} (hs : shaped x = true) (hd : x.deterministic = true) :
+    x.value.encodable = true :=
+  encodable_of_toDet_shaped _ (by rw [toDet_value x hs hd]; exact hs)
+
+/-! ## The encoder, over what it can encode -/
+
+/-- An encodable value's deterministic item, as the `ShapedItem` it is
+(`toDet_shaped`): the deterministic encoder is the run-time item encoder on
+it (`EncodableValue.encodeDet_eq`).
+`@[expose]`d: a public name — the deterministic item with its shape proof;
+its body is its meaning. -/
+@[expose] def EncodableValue.toShaped (v : EncodableValue) : ShapedItem :=
+  ⟨v.value.toDet, toDet_shaped _ v.encodable⟩
+
+theorem EncodableValue.toShaped_item (v : EncodableValue) : v.toShaped.item = v.value.toDet := rfl
+
+/-- The deterministic encoder is `ShapedItem.encode` on the value's
+deterministic item: every byte this package writes at run time is written
+by the encoder over shaped items. -/
+theorem EncodableValue.encodeDet_eq (v : EncodableValue) : v.encodeDet = v.toShaped.encode := rfl
+
+/-- **Regression theorem.** The encoder's output is the
+well-formed CBOR of its input, for every input the type admits: the generic
+decoder — given the nesting room the output's own length always is
+(`depth_le_length`) — returns exactly `v`'s deterministic item. The old total
+encoder fails it at `.uint (2 ^ 64)`, whose bytes decode to `.uint 0`; the
+suite's `encodeSpec` exhibits that counter. -/
+theorem EncodableValue.decode_encodeDet (v : EncodableValue) :
+    decode v.encodeDet.length v.encodeDet = .ok v.value.toDet :=
+  decode_encode _ _ (toDet_shaped _ v.encodable) (depth_le_length _)
+
+/-- Whatever the encoder emits is well-formed CBOR (§1.2) — never §3.3's
+forbidden two-byte simple value below 32, never a truncated head. -/
+theorem EncodableValue.wellFormed_encodeDet (v : EncodableValue) : WellFormed v.encodeDet :=
+  ⟨v.value.toDet, toDet_shaped _ v.encodable, rfl⟩
+
+/-- …and the item it decodes to means `v`: its deterministic item is `v`'s
+(the package's data-model equality, `toDet_perm`), given no duplicate keys —
+with them, §5.6 leaves the meaning to the application. -/
+theorem EncodableValue.toDet_value_toDet (v : EncodableValue) (hk : v.value.keysDistinct = true) :
+    v.value.toDet.value.toDet = v.value.toDet :=
+  toDet_value _ (toDet_shaped _ v.encodable) (toDet_deterministic _ hk)
 
 /-- The deterministic encoding of every encodable data item without duplicate
 keys is accepted by the deterministic decoder, given the nesting room. -/
-theorem decodeDet_encodeDet (d : Nat) (v : Value) (he : v.encodable = true)
-    (hk : v.keysDistinct = true) (hd : depth v.toDet ≤ d) :
-    decodeDet d v.encodeDet = .ok v.toDet :=
-  (decodeDet_iff _ _ _).mpr ⟨toDet_shaped v he, toDet_deterministic v hk, hd, rfl⟩
+theorem decodeDet_encodeDet (d : Nat) (v : EncodableValue)
+    (hk : v.value.keysDistinct = true) (hd : depth v.value.toDet ≤ d) :
+    decodeDet d v.encodeDet = .ok v.value.toDet :=
+  (decodeDet_iff _ _ _).mpr ⟨toDet_shaped _ v.encodable, toDet_deterministic _ hk, hd, rfl⟩
+
+/-- What the deterministic decoder accepts is exactly the deterministic
+encoding of what it returns — a value §3 can encode, so the checked encoder
+gives the bytes back. -/
+theorem decodeDet_canonical (d : Nat) (bs : List UInt8) (x : Item) (h : decodeDet d bs = .ok x) :
+    x.value.encodeDet? = some bs := by
+  obtain ⟨s, t, _, rfl⟩ := (decodeDet_iff _ _ _).mp h
+  simp [Value.encodeDet?, Value.toEncodable?, Item.value_encodable s t,
+    EncodableValue.encodeDet, toDet_value x s t]
+
+/-! ## The checked encoder, for a bare `Value` -/
+
+theorem Value.encodeDet?_eq_some_iff (v : Value) (bs : List UInt8) :
+    v.encodeDet? = some bs ↔ ∃ e : EncodableValue, e.value = v ∧ e.encodeDet = bs := by
+  simp [Value.encodeDet?, Option.map_eq_some_iff, Value.toEncodable?_eq_some_iff]
+
+theorem Value.encodeDet?_eq_none_iff (v : Value) :
+    v.encodeDet? = none ↔ v.encodable = false := by
+  simp [Value.encodeDet?, Value.toEncodable?_eq_none_iff]
+
+theorem EncodableValue.encodeDet?_value (e : EncodableValue) :
+    e.value.encodeDet? = some e.encodeDet := by
+  simp [Value.encodeDet?, e.toEncodable?_value]
+
+/-- Whatever the checked encoder emits is well-formed CBOR. -/
+theorem Value.wellFormed_of_encodeDet? {v : Value} {bs : List UInt8}
+    (h : v.encodeDet? = some bs) : WellFormed bs := by
+  obtain ⟨e, -, rfl⟩ := (Value.encodeDet?_eq_some_iff v bs).mp h
+  exact e.wellFormed_encodeDet
 
 /-! ## Scalars
 
@@ -649,10 +802,10 @@ theorem depth_toDet_scalar {v : Value} (h : v.scalar = true) : depth v.toDet = 0
 needs to know two map keys' encodings apart without evaluating the encoder
 (formality-cose's COSE_Key labels). Not true of every
 value — two orders of one map's entries are one encoding (`toDet_perm`). -/
-theorem encodeDet_inj_scalar {a b : Value} (ha : a.scalar = true) (hb : b.scalar = true)
-    (hea : a.encodable = true) (heb : b.encodable = true) (h : a.encodeDet = b.encodeDet) :
-    a = b := by
-  have e := encode_injective _ _ (toDet_shaped a hea) (toDet_shaped b heb) h
-  rw [← toDet_value_scalar a ha, ← toDet_value_scalar b hb, e]
+theorem encodeDet_inj_scalar {a b : EncodableValue} (ha : a.value.scalar = true)
+    (hb : b.value.scalar = true) (h : a.encodeDet = b.encodeDet) : a = b := by
+  have e := encode_injective _ _ (toDet_shaped _ a.encodable) (toDet_shaped _ b.encodable) h
+  apply EncodableValue.ext
+  rw [← toDet_value_scalar _ ha, ← toDet_value_scalar _ hb, e]
 
 end Rfc8949

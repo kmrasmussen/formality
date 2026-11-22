@@ -317,6 +317,18 @@ theorem depth_bound_exceeded : (parse "[[[[[]]]]]" 4).isOk = false := by decide 
 (`maxExponent`). -/
 theorem huge_exponent_rejected : (parse "[123123e100000]").isOk = false := by decide +kernel
 
+/-- The bound is on the exponent's value, not its spelling (J1,
+found by the differential farm): RFC 8259 §6 lets an exponent have leading
+zeros, so `1e00001` is the exponent 1 — the farm's minimised repros. -/
+theorem leading_zero_exponent :
+    (number.parseComplete "1e00001".toUTF8).toOption = some ⟨10, 0⟩ := by decide +kernel
+theorem leading_zero_exponent_negative :
+    (number.parseComplete "1E-00999".toUTF8).toOption = some ⟨1, 999⟩ := by decide +kernel
+theorem leading_zero_exponent_accepted : (parse "1E+00999").isOk = true := by decide +kernel
+/-- …and zeros do not smuggle a value past the bound. -/
+theorem leading_zero_exponent_bound : (parse "1e0000000000000000001000").isOk = false := by
+  decide +kernel
+
 /-! ## Extensions RFC 8259 §9 allows (MAY) and this parser declines
 
 Each is a commonly accepted non-JSON form; each is refused. The universal

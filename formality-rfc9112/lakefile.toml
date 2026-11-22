@@ -1,0 +1,43 @@
+name = "formality-rfc9112"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 9112 HTTP/1.1 framing on formality-parse: heads, one framing that refuses every ambiguity, chunked, trailers"
+# formality-rfc9112 — RFC 9112, HTTP/1.1: request and response heads (§2–§5),
+# message framing (§6) as one function that refuses every ambiguity instead of
+# resolving it (the request-smuggling class), chunked coding and trailers
+# (§7), obs-fold unfolding for responses (§5.2), request rendering, a
+# streaming `Feeder`, resource caps.
+#
+# Split out of formality-parse on 2026-11-14, where
+# it was `Parse.Rfc9112`. formality-core is required by the library
+# (`Formality.Spec`, `kernel_decide`): the standards packages may
+# import formality-core's proof vocabulary.
+defaultTargets = ["Rfc9112", "rfc9112test"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+[[require]]
+name = "formality-rfc9110"
+path = "../formality-rfc9110"
+
+# `Rfc9112.All` is the census root and the umbrella.
+[[lean_lib]]
+name = "Rfc9112"
+roots = ["Rfc9112", "Rfc9112.All"]
+
+[[lean_exe]]
+name = "rfc9112test"
+root = "Rfc9112Test"
+srcDir = "test"

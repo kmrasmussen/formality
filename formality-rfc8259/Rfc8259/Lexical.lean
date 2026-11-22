@@ -325,8 +325,71 @@ def intDigits : Parser true (Array UInt8) :=
 def digitsToNat (ds : Array UInt8) : Nat :=
   ds.foldl (fun acc b => acc * 10 + digitVal b) 0
 
-/-- The largest exponent magnitude accepted, in decimal digits of the exponent
-itself. RFC 8259 §6 explicitly permits an implementation to set limits on the
+/-- `digitsToNat`, **saturating at `cap`**: once the running value reaches
+`cap` it stops growing. So it does one step per digit, on numbers below
+`10 * cap + 10`, however many digits it is given — a 134-digit exponent costs
+134 small steps, not a 134-digit integer — and it agrees with `digitsToNat`
+exactly where it matters (`digitsToNatSat_lt_iff`, `digitsToNatSat_eq`): it is
+below `cap` iff the value is, and then it IS the value.
+
+It replaced a digit-count guard (`ds.size > 4` before the value) that judged
+the exponent's *spelling* instead of its value, refusing `1e00001` — an
+exponent of 1, which RFC 8259 §6 allows (`exp = e [ minus / plus ] 1*DIGIT`
+admits leading zeros). Found by the differential farm (J1). -/
+def digitsToNatSat (cap : Nat) (ds : Array UInt8) : Nat :=
+  ds.foldl (fun acc b => if cap ≤ acc then acc else acc * 10 + digitVal b) 0
+
+/-- Once saturated, the saturating fold stays put. -/
+theorem foldl_sat_of_le (cap : Nat) (l : List UInt8) (acc : Nat) (h : cap ≤ acc) :
+    l.foldl (fun acc b => if cap ≤ acc then acc else acc * 10 + digitVal b) acc = acc := by
+  induction l with
+  | nil => rfl
+  | cons b t ih => simp only [List.foldl_cons, h, ↓reduceIte]; exact ih
+
+/-- The unsaturated fold never decreases. -/
+theorem le_foldl_digits (l : List UInt8) (acc : Nat) :
+    acc ≤ l.foldl (fun acc b => acc * 10 + digitVal b) acc := by
+  induction l generalizing acc with
+  | nil => exact Nat.le_refl _
+  | cons b t ih => exact Nat.le_trans (by omega) (ih (acc * 10 + digitVal b))
+
+/-- Both folds, from any start: below `cap` together, and equal when below. -/
+theorem foldl_sat_agrees (cap : Nat) (l : List UInt8) (acc : Nat) :
+    (l.foldl (fun acc b => if cap ≤ acc then acc else acc * 10 + digitVal b) acc < cap ↔
+      l.foldl (fun acc b => acc * 10 + digitVal b) acc < cap) ∧
+    (l.foldl (fun acc b => acc * 10 + digitVal b) acc < cap →
+      l.foldl (fun acc b => if cap ≤ acc then acc else acc * 10 + digitVal b) acc =
+        l.foldl (fun acc b => acc * 10 + digitVal b) acc) := by
+  induction l generalizing acc with
+  | nil => exact ⟨Iff.rfl, fun _ => rfl⟩
+  | cons b t ih =>
+    by_cases h : cap ≤ acc
+    · rw [foldl_sat_of_le cap _ acc h]
+      have := le_foldl_digits (b :: t) acc
+      exact ⟨⟨fun h' => absurd h' (by omega), fun h' => absurd h' (by omega)⟩,
+        fun h' => absurd h' (by omega)⟩
+    · simp only [List.foldl_cons, h, ↓reduceIte]
+      exact ih _
+
+/-- **The saturated value is below `cap` exactly when the value is.** -/
+theorem digitsToNatSat_lt_iff (cap : Nat) (ds : Array UInt8) :
+    digitsToNatSat cap ds < cap ↔ digitsToNat ds < cap := by
+  unfold digitsToNatSat digitsToNat
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  exact (foldl_sat_agrees cap ds.toList 0).1
+
+/-- **Below `cap`, the saturated value is the value.** -/
+theorem digitsToNatSat_eq {cap : Nat} {ds : Array UInt8} (h : digitsToNat ds < cap) :
+    digitsToNatSat cap ds = digitsToNat ds := by
+  unfold digitsToNatSat
+  unfold digitsToNat at h ⊢
+  rw [← Array.foldl_toList] at h ⊢
+  rw [← Array.foldl_toList]
+  exact (foldl_sat_agrees cap ds.toList 0).2 h
+
+/-- The bound on an exponent's **value**: an exponent is accepted when its
+magnitude is below it, however it is spelt (`1e00001` is the exponent 1).
+RFC 8259 §9 explicitly permits an implementation to set limits on the
 range of a number, and this is that limit.
 
 **This bound is load-bearing, and it exists because of a real bug.** Without it,
@@ -376,17 +439,15 @@ def number : Parser true Decimal :=
     match ex with
     | none => Parser.pure (⟨m, scale⟩ : Decimal)
     | some (sign, ds) =>
-      -- Bound the exponent *before* computing anything with it. Checking the
-      -- digit count first means `digitsToNat` is never called on 134 digits.
-      -- Check the *digit count* first, so `digitsToNat` is never called on a
-      -- 134-digit exponent. Then the value, inclusively.
-      if ds.size > 4 then
-        Parser.fail s!"exponent of at most {maxExponent}"
+      -- Bound the exponent's VALUE before computing anything with it: the
+      -- saturating fold never builds a number past `maxExponent`, so a
+      -- 134-digit exponent is 134 small steps, and leading zeros (§6 allows
+      -- them) cost nothing. Not the digit count: that judged the spelling,
+      -- and refused `1e00001` (J1).
+      let e := digitsToNatSat maxExponent ds.data
+      if e ≥ maxExponent then
+        Parser.fail s!"exponent below {maxExponent}"
       else
-        let e := digitsToNat ds.data
-        if e ≥ maxExponent then
-          Parser.fail s!"exponent of at most {maxExponent}"
-        else
         let negExp := match sign with | some b => b == 0x2D | none => false
         if negExp then
           Parser.pure (⟨m, scale + e⟩ : Decimal)

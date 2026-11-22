@@ -1,7 +1,7 @@
 name = "formality-rfc4648"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.1.0"
+version = "0.3.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 4648 base16, base32 and base64: one encoder and one strict, canonical decoder, proved; imports only Lean core"
@@ -17,8 +17,15 @@ description = "RFC 4648 base16, base32 and base64: one encoder and one strict, c
 # this tree already does); no `Rfc4648` module imports it.
 defaultTargets = ["Rfc4648", "rfc4648test"]
 
+# Warnings are errors, so a build can never persist a lint entry. Lean records
+# every linter warning in the module's .olean (`Lean.Linter.lintLogExt`, the
+# entry carries `m.fileName`, the ABSOLUTE source path Lake passed on the
+# command line), so ONE warning makes the .olean — and every importer's cache
+# key — a function of the build directory. A warning-free package has no
+# such entry, so its outputs do not depend on where it was built.
 [leanOptions]
 autoImplicit = false
+warningAsError = true
 
 [[require]]
 name = "formality-core"

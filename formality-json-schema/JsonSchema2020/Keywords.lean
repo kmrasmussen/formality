@@ -381,6 +381,126 @@ mutual
   decreasing_by all_goals simp_wf; omega
 end
 
+/-! ## Erasing the serialisation hints
+
+`refName` is serialisation only: the validator does not read it. So erasing
+it at every node leaves what the validator means unchanged, and is what the
+emitter writes when the hints do not describe a coherent set of definitions
+(`Json.Schema.refsCoherent`, `JsonSchema2020.Emit`). -/
+
+mutual
+  /-- The schema with `refName` erased at every node. -/
+  def eraseRefs (s : Schema) : Schema :=
+    { s with
+      refName := none
+      properties := eraseRefsProps s.properties
+      items := eraseRefsOpt s.items
+      prefixItems := eraseRefsList s.prefixItems
+      additionalProperties := eraseRefsOpt s.additionalProperties
+      allOf := eraseRefsList s.allOf
+      anyOf := eraseRefsList s.anyOf
+      oneOf := eraseRefsList s.oneOf
+      not := eraseRefsOpt s.not
+      «if» := eraseRefsOpt s.«if»
+      «then» := eraseRefsOpt s.«then»
+      «else» := eraseRefsOpt s.«else» }
+  termination_by (sizeOf s, 1)
+  decreasing_by
+    all_goals simp_wf
+    all_goals first
+      | (have := sizeOf_properties_lt s; omega)
+      | (have := sizeOf_prefixItems_lt s; omega)
+      | (have := sizeOf_allOf_lt s; omega)
+      | (have := sizeOf_anyOf_lt s; omega)
+      | (have := sizeOf_oneOf_lt s; omega)
+      | (cases s; simp; omega)
+
+  /-- `eraseRefs` under an optional subschema. -/
+  def eraseRefsOpt (o : Option Schema) : Option Schema :=
+    match o with
+    | some i => some (eraseRefs i)
+    | none => none
+  termination_by (sizeOf o, 0)
+  decreasing_by all_goals simp_wf; omega
+
+  /-- `eraseRefs` over a `properties` list. -/
+  def eraseRefsProps (props : List (String × Schema)) : List (String × Schema) :=
+    match props with
+    | [] => []
+    | (n, i) :: rest => (n, eraseRefs i) :: eraseRefsProps rest
+  termination_by (sizeOf props, 0)
+  decreasing_by all_goals simp_wf; omega
+
+  /-- `eraseRefs` over a list of schemas. -/
+  def eraseRefsList (schemas : List Schema) : List Schema :=
+    match schemas with
+    | [] => []
+    | i :: rest => eraseRefs i :: eraseRefsList rest
+  termination_by (sizeOf schemas, 0)
+  decreasing_by all_goals simp_wf; omega
+end
+
+theorem eraseRefsList_eq (l : List Schema) : eraseRefsList l = l.map eraseRefs := by
+  induction l with
+  | nil => rw [eraseRefsList]; rfl
+  | cons x xs ih => rw [eraseRefsList, ih]; rfl
+
+theorem eraseRefsOpt_eq (o : Option Schema) : eraseRefsOpt o = o.map eraseRefs := by
+  cases o <;> rw [eraseRefsOpt] <;> rfl
+
+theorem eraseRefsProps_eq (ps : List (String × Schema)) :
+    eraseRefsProps ps = ps.map fun p => (p.1, eraseRefs p.2) := by
+  induction ps with
+  | nil => rw [eraseRefsProps]; rfl
+  | cons p ps ih => obtain ⟨n, x⟩ := p; rw [eraseRefsProps, ih]; rfl
+
+/-- A fold that is empty at every node without a `refName` is empty on an
+erased schema. -/
+theorem fold_eraseRefs {α : Type} (f : Schema → List α) (hf : ∀ n, n.refName = none → f n = []) :
+    ∀ s : Schema, fold f (eraseRefs s) = [] := by
+  suffices h : ∀ k (s : Schema), sizeOf s < k → fold f (eraseRefs s) = [] from
+    fun s => h _ s (Nat.lt_succ_self _)
+  intro k
+  induction k with
+  | zero => intro s hs; omega
+  | succ k ih =>
+    intro s hs
+    have L : ∀ l : List Schema, sizeOf l < sizeOf s → foldList f (l.map eraseRefs) = [] := by
+      intro l hl
+      induction l with
+      | nil => rw [List.map_nil, foldList]
+      | cons x xs ihl =>
+        have hx : sizeOf x < sizeOf (x :: xs) := sizeOf_mem_lt List.mem_cons_self
+        have hxs : sizeOf xs < sizeOf (x :: xs) := by simp; omega
+        rw [List.map_cons, foldList, ih x (by omega), ihl (by omega)]; rfl
+    have O : ∀ o : Option Schema, (∀ i, o = some i → sizeOf i < sizeOf s) →
+        foldOpt f (o.map eraseRefs) = [] := by
+      intro o ho
+      cases o with
+      | none => rw [Option.map_none, foldOpt]
+      | some i => rw [Option.map_some, foldOpt]; exact ih i (by have := ho i rfl; omega)
+    have P : ∀ ps : List (String × Schema), sizeOf ps < sizeOf s →
+        foldProps f (ps.map fun p => (p.1, eraseRefs p.2)) = [] := by
+      intro ps hps
+      induction ps with
+      | nil => rw [List.map_nil, foldProps]
+      | cons p ps ihp =>
+        obtain ⟨n, x⟩ := p
+        have hx : sizeOf x < sizeOf ((n, x) :: ps) := by simp; omega
+        have hps' : sizeOf ps < sizeOf ((n, x) :: ps) := by simp; omega
+        rw [List.map_cons, foldProps, ih x (by omega), ihp (by omega)]; rfl
+    have h0 : f (eraseRefs s) = [] := hf _ (by rw [eraseRefs])
+    rw [fold, h0]
+    rw [eraseRefs]
+    dsimp only
+    simp only [eraseRefsList_eq, eraseRefsOpt_eq, eraseRefsProps_eq]
+    rw [L _ (sizeOf_prefixItems_lt s), O _ (fun _ h => sizeOf_items_lt s h),
+      P _ (sizeOf_properties_lt s), O _ (fun _ h => sizeOf_additional_lt s h),
+      L _ (sizeOf_allOf_lt s), L _ (sizeOf_anyOf_lt s), L _ (sizeOf_oneOf_lt s),
+      O _ (fun _ h => sizeOf_not_lt s h), O _ (fun _ h => sizeOf_if_lt s h),
+      O _ (fun _ h => sizeOf_then_lt s h), O _ (fun _ h => sizeOf_else_lt s h)]
+    rfl
+
 /-- Every `(refName, definition)` in the tree: a node with both a `refName`
 and `anyOf` alternatives (a recursive type's union). -/
 def refDefs (schema : Schema) : List (String × Schema) :=

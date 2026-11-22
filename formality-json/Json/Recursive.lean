@@ -249,6 +249,33 @@ not recursive. -/
 @[inline] def FieldBelow.plain {P : Nat → Prop} {α : Type u} [DecodeField α] : FieldBelow P α :=
   fun w => decodeField (w.map Subtype.val)
 
+/-- A type's own decoder, bounded (`Json.decode`, on the value inside the
+bound). -/
+@[inline] def Below.ofDecode {P : Nat → Prop} {α : Type u} [Decode α] : Below P α :=
+  fun w => decode w.1
+
+/-! ## An omitted-default member (`@[json_omit_default]`), bounded
+
+The same rule as the flat one (`Json.memberOfDefault`, `Json.Reader.fieldDefault`):
+a value equal to its field's default writes no member, and absence reads the
+default. The encoder is the *value* encoder (`encode`, not `encodeField`), so a
+`none : Option α` defaulted to something other than `none` is still written —
+otherwise an absent member would decode to a value the encoding never produced.
+-/
+
+/-- **An omitted-default member's encoder**: the value equal to the default
+writes no member. -/
+def EncFieldBelow.omitDefault {α : Type u} {P : α → Prop} [DecidableEq α] (e : EncBelow P) (d : α) :
+    EncFieldBelow P :=
+  fun a h => if a = d then none else some (e a h)
+
+/-- **An omitted-default member's decoder**: absence is the default, presence is
+the shape's own bounded decoder. -/
+@[inline] def FieldBelow.omitDefault {P : Nat → Prop} {α : Type u} (d : Below P α) (dflt : α) :
+    FieldBelow P α
+  | none => .ok dflt
+  | some w => d w
+
 /-! ## Bounded tagged values -/
 
 /-- How one constructor is read, its payload bounded (`Json.Alt`, bounded). -/
@@ -476,6 +503,14 @@ theorem optionValue {Q : Nat → Prop} {α : Type u} {P : α → Prop} {e : EncB
     · rename_i heq; simp only [Subtype.mk.injEq] at heq; exact absurd heq hne
     · rw [hd]; rfl
 
+/-- A field that is not recursive, under the bound `True`: its type's own
+decoder inverts its own encoder (the flat `LawfulCodec`). -/
+theorem codec {Q : Nat → Prop} {α : Type u} [Encode α] [Decode α] [LawfulCodec α] :
+    Lawful (Q := Q) (P := fun _ : α => True) (fun a _ => encode a) (Below.ofDecode) :=
+  fun a _ w hw => by
+    show decode w.1 = .ok a
+    rw [hw, LawfulCodec.decode_encode]
+
 end Lawful
 
 namespace NonNull
@@ -523,6 +558,29 @@ theorem plain {Q : Nat → Prop} {α : Type u} [EncodeField α] [DecodeField α]
   intro a _ w hw
   simp only [FieldBelow.plain, EncFieldBelow.plain] at hw ⊢
   rw [hw]; exact LawfulField.decodeField_encodeField a
+
+/-- **An omitted-default member's law**: a bounded encoder and decoder round
+trip through the omission. Away from the default it is the underlying law; at
+the default the encoder writes nothing and the decoder returns it. -/
+theorem omitDefault {Q : Nat → Prop} {α : Type u} {P : α → Prop} [DecidableEq α]
+    {e : EncBelow P} {d : Below Q α} (hl : Lawful e d) (dflt : α) :
+    LawfulF (EncFieldBelow.omitDefault e dflt) (FieldBelow.omitDefault d dflt) := by
+  intro a h w hw
+  by_cases hda : a = dflt
+  · subst hda
+    have : EncFieldBelow.omitDefault e a a h = none := by simp [EncFieldBelow.omitDefault]
+    rw [this] at hw
+    cases w with
+    | none => rfl
+    | some w => simp at hw
+  · have : EncFieldBelow.omitDefault e dflt a h = some (e a h) := by
+      simp [EncFieldBelow.omitDefault, hda]
+    rw [this] at hw
+    cases w with
+    | none => simp at hw
+    | some w =>
+      simp only [Option.map_some, Option.some.injEq] at hw
+      exact hl a h w hw
 
 end LawfulF
 
@@ -619,10 +677,6 @@ theorem decodeTaggedLe_fields {P : Nat → Prop} [Down P] {α : Type u} {alts : 
   rfl
 
 /-! ## Coherence: bounded is unbounded, on the wire and in every refusal -/
-
-/-- A type's own decoder, bounded. -/
-@[inline] def Below.ofDecode {P : Nat → Prop} {α : Type u} [Decode α] : Below P α :=
-  fun w => decode w.1
 
 theorem Below.items_coherent {P : Nat → Prop} [Down P] {α : Type u} [Decode α] (i : Nat)
     (vs : List JsonValue) (h : P (sizeOf vs)) :
@@ -748,5 +802,23 @@ theorem EncBelow.option_coherent {α : Type u} [Encode α] (o : Option α)
 
 theorem EncBelow.required_coherent {α : Type u} [Encode α] (a : α) :
     EncBelow.required (P := fun _ => True) (fun c _ => encode c) a trivial = encodeField a := (rfl)
+
+/-- **A bounded omitted-default member writes what the flat one writes**: the
+same member list, whatever the bound the type is encoded under. -/
+theorem EncFieldBelow.omitDefault_coherent {α : Type u} [Encode α] [DecidableEq α] (k : String)
+    (d a : α) :
+    memberOfVal k
+        (EncFieldBelow.omitDefault (P := fun _ : α => True) (fun c _ => encode c) d a trivial) =
+      memberOfDefault k d a := by
+  unfold EncFieldBelow.omitDefault memberOfDefault memberOfVal
+  by_cases h : a = d <;> simp [h]
+
+/-- **A bounded omitted-default member reads what the flat one reads**, the
+location aside: the same default for absence, the same decoder for presence. -/
+theorem FieldBelow.omitDefault_coherent {P : Nat → Prop} {α : Type u} [Decode α] (d : α)
+    (w : Option (Sub P)) :
+    FieldBelow.omitDefault (P := P) (Below.ofDecode (α := α)) d w =
+      decodeFieldDefault d (w.map Subtype.val) := by
+  cases w <;> rfl
 
 end Json.Rec

@@ -187,6 +187,17 @@ theorem decode_eq_decodePrefix (bs : List UInt8) (x : Item) :
     decode bs = .ok x ↔ decodePrefix bs = .ok (x, []) := by
   rw [decode_iff, decodePrefix_iff, List.append_nil]
 
+/-- What CTAP2's decoder returns is shaped: the `ShapedItem` a run-time
+encoder takes. -/
+theorem decode_shaped {bs : List UInt8} {x : Item} (h : decode bs = .ok x) : shaped x = true :=
+  ((decode_iff bs x).mp h).1
+
+/-- What the prefix decoder returns is shaped: how a client that read an item
+and the bytes after it holds the item as a `ShapedItem`. -/
+theorem decodePrefix_shaped {bs r : List UInt8} {x : Item} (h : decodePrefix bs = .ok (x, r)) :
+    shaped x = true :=
+  ((decodePrefix_iff bs r x).mp h).1
+
 /-! ## Where CTAP2 and RFC 8949 part -/
 
 /-- CTAP2's order is not §4.2.3's length-first order: `1000` (`0x1903e8`, three

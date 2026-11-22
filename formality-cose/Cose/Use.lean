@@ -37,7 +37,10 @@ left for a caller to forget.
   restrict the overall set of curves that can be used." WebAuthn's ES256 is
   P-256.
 * `alg` absent, or ES256 (−7).
-* `key_ops` absent, or containing `verify` (2).
+* `key_ops` absent, or containing `verify` (2). **formality-jose states the
+  same rule for JWKs** since 2026-11-19 (`Jose.Rfc.Rfc7517`'s
+  `JwkRefusal.keyOpsWithoutVerify`, `Jose.Theory.keyOpsSpec`), under this
+  constructor's name: one concept, two key formats.
 
 What is not here: WebAuthn's stricter rule that a credential public key
 "MUST contain the "alg" parameter and MUST NOT contain any other OPTIONAL

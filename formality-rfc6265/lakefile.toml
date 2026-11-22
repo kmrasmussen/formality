@@ -1,0 +1,44 @@
+name = "formality-rfc6265"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 6265 cookies on formality-parse: the Cookie header parsed, Set-Cookie rendered only inside the grammar"
+# formality-rfc6265 — RFC 6265, HTTP State Management: the `Cookie` request
+# header (§4.2) parsed, `Set-Cookie` (§4.1) rendered so that every header a
+# server can emit is in §4.1.1's grammar and free of CR, LF and NUL, and
+# `Rfc6265.HttpToken`: the cookie token is RFC 9110's `tchar`, byte for byte
+# (§4.1.1 imports the rule by reference).
+#
+# Split out of formality-parse on 2026-11-14, where
+# it was `Parse.Rfc6265` and `Parse.CrossRfc`. formality-core is required by
+# the library (`Formality.Spec`): the standards packages may import
+# formality-core's proof vocabulary.
+defaultTargets = ["Rfc6265", "rfc6265test"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+[[require]]
+name = "formality-rfc9110"
+path = "../formality-rfc9110"
+
+# `Rfc6265` is the cookie module; `Rfc6265.All` the census root, which also
+# imports the plain proof file a module cannot, and `Rfc6265.HttpToken`.
+[[lean_lib]]
+name = "Rfc6265"
+roots = ["Rfc6265", "Rfc6265.All"]
+
+[[lean_exe]]
+name = "rfc6265test"
+root = "Rfc6265Test"
+srcDir = "test"

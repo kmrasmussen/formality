@@ -6,7 +6,7 @@
 # Each entry is a plausible wrong implementation; each must BREAK the build of
 # the `Rfc3986` library, where the theorem that rules it out is stated. Run
 # under a memory cap: a mutant can send elaboration into unbounded memory use.
-# The driver, its exit codes (0 / 1 survived / 2 stale) and
+# The driver, its exit codes (0 / 1 survived / 2 stale / 3 duplicate label) and
 # `retire`/`equivalent` are formality-core/tool/mutation-driver.sh's.
 #
 # Started 2026-11-15 from the survivors of a mechanical mutation scan of this
@@ -122,6 +122,21 @@ mutate 'S21 isHexDigitChar: ≤ -> < (mutation scan @f1aa7105)' Rfc3986/Classes.
 mutate 'S22 isUnreservedChar: ≤ -> < (mutation scan @8d56c618)' Rfc3986/Classes.lean '  ('"'"'a'"'"' ≤ c && c ≤ '"'"'z'"'"') || ('"'"'A'"'"' ≤ c && c ≤ '"'"'Z'"'"') || ('"'"'0'"'"' ≤ c && c ≤ '"'"'9'"'"') || "-._~".toList.contains c' '  ('"'"'a'"'"' ≤ c && c ≤ '"'"'z'"'"') || ('"'"'A'"'"' < c && c ≤ '"'"'Z'"'"') || ('"'"'0'"'"' ≤ c && c ≤ '"'"'9'"'"') || "-._~".toList.contains c' breaks:isUnreservedChar_iff
 mutate 'S23 fragment: u.toComponents.fragment -> default (mutation scan @a1d7b951)' Rfc3986/Reference.lean '@[expose] def fragment (u : UriReference) : Option String := u.toComponents.fragment' '@[expose] def fragment (u : UriReference) : Option String := default' breaks:components_accessors
 mutate 'S24 cutDouble: | '"'"':'"'"' :: '"'"':'"'"' :: rest => some ([], rest)   | c :: rest => (cutDoubl... (mutation scan @44c67567)' Rfc3986/Dereference.lean $'  | \':\' :: \':\' :: rest => some ([], rest)\n  | c :: rest => (cutDouble rest).map fun (l, r) => (c :: l, r)\n  | [] => none' '  := default' breaks:cutDouble_join
+# --- The `/.` guard (U2, 2026-11-17): a declared choice where
+# RFC 3986 is silent. Each mutant is a plausible way to lose it. G1 and G3 are
+# killed first by `dotGuardPath_cases`, the guard's characterization (fires
+# exactly without an authority on a //-initial path), and would next be killed
+# by the kernel vectors in Examples (`resolve_dot_guard_c`,
+# `resolve_authority_unguarded`); G2 by the normal form's statement.
+mutate "G1 the guard is dropped: an authority-less //-path is written as is (reads back with an authority)" Rfc3986/Resolve.lean \
+  "  if a.isNone && p.take 2 == ['/', '/'] then '/' :: '.' :: p else p" \
+  "  p" breaks:dotGuardPath_cases
+mutate "G2 normalization skips the guard (a:/..// has no normal form again)" Rfc3986/Normalize.lean \
+  '  (UriReference.ofComponents? u.toComponents.normalize.dotGuard).bind Uri.ofReference?' \
+  '  (UriReference.ofComponents? u.toComponents.normalize).bind Uri.ofReference?' breaks:normalize?_components
+mutate "G3 the guard also fires under an authority (s://h//c becomes s://h/.//c)" Rfc3986/Resolve.lean \
+  "  if a.isNone && p.take 2 == ['/', '/'] then '/' :: '.' :: p else p" \
+  "  if p.take 2 == ['/', '/'] then '/' :: '.' :: p else p" breaks:dotGuardPath_cases
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

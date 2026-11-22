@@ -5,6 +5,7 @@ module
 
 public import Check.Outcome
 public import Check.Scratch
+public import Check.Reads
 -- Run-time Lean-free: pinned by `CoreAll`'s `#forbid_runtime_imports` walk,
 -- not by `#lean_free_at_runtime` here. That guard's `meta import LeanFree`
 -- would put `Lean` in the closure of every legacy (non-`module`) importer,

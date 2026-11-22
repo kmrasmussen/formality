@@ -5,6 +5,7 @@ module
 
 public import Lean.EnvExtension
 import Lean.Attributes
+import Lean.Structure
 
 public section
 
@@ -81,5 +82,112 @@ def toSnakeCase (s : String) : String :=
 #guard toSnakeCase "toolCalls" == "tool_calls"
 #guard toSnakeCase "topP" == "top_p"
 #guard toSnakeCase "maxTokens2" == "max_tokens2"
+
+/-! ## `@[json_omit_default]` — a field whose default is left off the wire
+
+```lean
+structure Config where
+  name : String
+  retries : Nat := 3
+
+attribute [json_omit_default] Config.retries
+
+deriving instance Json.Encode, Json.Decode, Json.LawfulCodec for Config
+```
+
+Lean allows no attributes on structure *fields*, so the attribute goes on the
+field's **projection** (`Config.retries`), and it must come before the codec is
+derived (`deriving instance`, not a `deriving` clause in the `structure`
+command, whose handlers run before a command-level attribute is applied).
+
+**The default is the field's own**, the value its `:=` declares — not a second
+term written in the attribute, which could disagree with it. The attribute
+therefore takes no argument, is global (the wire form is a fact about the type,
+which every importer's codec derives from), and checks where it is applied that
+the field has a default and that the default does not depend on another field;
+the derive handler (`Json.Derive.structMembers`) reads the same declaration. -/
+
+/-- The structure field projections marked `@[json_omit_default]`. -/
+initialize omitDefaultExt : SimplePersistentEnvExtension Name NameSet ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun s n => s.insert n
+    addImportedFn := fun es =>
+      es.foldl (fun s arr => arr.foldl (fun s n => s.insert n) s) {}
+  }
+
+/-- Was this field's projection marked `@[json_omit_default]`? -/
+def isOmitDefault {m : Type → Type} [Monad m] [MonadEnv m] (proj : Name) : m Bool := do
+  return omitDefaultExt.getState (← getEnv) |>.contains proj
+
+/-- The first `n` binders of `e` — `forallE` or `lam` — bodies only (a
+dependence test, not a type). -/
+private def peelBinders (e : Expr) : Nat → Expr
+  | 0 => e
+  | n + 1 =>
+    match e with
+    | .forallE _ _ b _ => peelBinders b n
+    | .lam _ _ b _ => peelBinders b n
+    | _ => e
+
+/-- Does the default declaration `d` abstract over a field? Lean's structure
+elaborator builds the value behind an identity-function marker and wraps a
+lambda around it per *field the value depends on*, so after the `numParams`
+parameter lambdas a remaining lambda is such an abstraction — the default is a
+function of another field, not a value of the field's type. (The default's own
+value, if it is a function, sits *inside* the marker, not at the head.) -/
+private def dependsOnField (env : Environment) (d : Name) (numParams : Nat) : Bool :=
+  match env.find? d with
+  | some (.defnInfo v) => (peelBinders v.value numParams).isLambda
+  | _ => true
+
+/-- The structure and field a projection names, or why it cannot carry
+`@[json_omit_default]`. Checked where the attribute is applied, so a mistake is
+reported there and not deep inside a later `deriving`. -/
+def omitDefaultTarget? (env : Environment) (decl : Name) : Except String (Name × Name) := do
+  let info ←
+    match env.getProjectionFnInfo? decl with
+    | some i => pure i
+    | none =>
+      throw s!"`{decl}` is not a structure field's projection. Lean allows no attributes \
+on structure fields, so `@[json_omit_default]` is applied to the field's projection, after \
+the structure and before the codec is derived:\n  attribute [json_omit_default] Config.retries\n  \
+deriving instance Json.Encode for Config"
+  let induct ←
+    match env.find? info.ctorName with
+    | some (.ctorInfo c) => pure c.induct
+    | _ => throw s!"`{decl}`: its constructor `{info.ctorName}` is not in the environment"
+  let fields := getStructureFields env induct
+  let field ←
+    match fields[info.i]? with
+    | some f => pure f
+    | none => throw s!"`{decl}`: not field #{info.i + 1} of `{induct}`"
+  let some d := getEffectiveDefaultFnForField? env induct field
+    | throw s!"`{decl}`: field `{field}` of `{privateToUserName induct}` has no default \
+value. `@[json_omit_default]` omits the member when it equals the field's declared default, so \
+the field needs one (`{field} : … := …`)."
+  if dependsOnField env d info.numParams then
+    throw s!"`{decl}`: the default value of `{field}` depends on another field \
+(`{privateToUserName induct}.{field} := … {field} …`). An omitted-default member must be a value \
+of the field's type, so that absence can be read as it without the other fields; write the \
+default as a closed term."
+  return (induct, field)
+
+initialize registerBuiltinAttribute {
+  name := `json_omit_default
+  descr := "the derived JSON codec omits this field's member when its value equals the \
+field's declared default, and reads absence as that default"
+  add := fun decl stx kind => do
+    if kind != .global then
+      throwError "@[json_omit_default] is global: the field's wire form is a fact about the \
+type, which every importer's codec derives from. Remove `local`/`scoped`."
+    if let some args := stx.getArgs[1]? then
+      unless args.getArgs.isEmpty do
+        throwError "@[json_omit_default] takes no argument: the default is the field's own \
+(`x : Nat := 3`), so there is no second copy of it that could disagree."
+    let env ← getEnv
+    match omitDefaultTarget? env decl with
+    | .ok _ => modifyEnv fun env => omitDefaultExt.addEntry env decl
+    | .error msg => throwError "{msg}"
+}
 
 end Json

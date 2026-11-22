@@ -1,0 +1,55 @@
+name = "formality-jose"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "JWS, JWK Sets and JWTs (RFC 7515/7517/7518/7519/7638); a VerifiedJwt carries proof its signature checked; links no C"
+# formality-jose — JWS, JWK Sets and JWTs (RFC 7515 / 7517 / 7519), the pure half.
+#
+# Split out of the OAuth layer on 2026-10-15; split again on 2026-11-18
+# (Kasper: "definitely split first"). This package decides
+# *whether* and *against what* to verify — the algorithm the key is bound to,
+# never one the token chooses — and its `VerifiedJwt` certificate is minted by
+# `Jose.verifyBy`, over a signature evaluator it is handed (`SigCheck`). It
+# links NO C: it requires formality-crypto (the interface, `Crypto.Prim.Core`,
+# and the key types), not the OpenSSL host package. `Jose.verifyByPrim`
+# (`Jose.Rfc.Rfc7515.Prim`) is the evaluator over any crypto host — a Worker's
+# WebCrypto, or the native one.
+#
+# The native evaluator (`Jose.verify`, `opensslCheck`), the `jwk`-header
+# verification DPoP needs, the test suite and the `Jose` umbrella are
+# the native JOSE host package's, under the root `JoseOpenssl`: Lean resolves a module's
+# root component to ONE `LEAN_PATH` entry, so two packages cannot share a root.
+# This package keeps `Jose.*`; namespaces did not change with the split.
+defaultTargets = ["Jose"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-crypto"
+path = "../formality-crypto"
+
+# `Jose.Json.parse` is `Rfc8259.ListJson.parse` (JOSE rung T7): the proved
+# RFC 8259 parser, in its member-list view.
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+[[require]]
+name = "formality-rfc8259"
+path = "../formality-rfc8259"
+
+[[require]]
+name = "formality-rfc3986"
+path = "../formality-rfc3986"
+
+[[lean_lib]]
+name = "Jose"
+roots = ["Jose"]
+globs = ["Jose.+"]

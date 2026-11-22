@@ -32,7 +32,7 @@
    "inherited": false,
    "dir": "../formality-core",
    "copy": false,
-   "configFile": "lakefile.toml"}],
+   "configFile": "lakefile.lean"}],
  "name": "«formality-rfc6901»",
  "lakeDir": ".lake",
  "fixedToolchain": false}

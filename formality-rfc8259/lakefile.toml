@@ -1,7 +1,7 @@
 name = "formality-rfc8259"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.1.0"
+version = "0.3.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 8259 JSON on formality-parse: a total parser accepting exactly the grammar, its printers, proved round trips"

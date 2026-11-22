@@ -3,7 +3,15 @@
 version = 1
 
 [[annotations]]
-path = ["**/lake-manifest.json", "**/lean-toolchain", "**/README.md", "**/NOTICE", ".gitignore", "REUSE.toml"]
+path = ["**/README.md", "**/lake-manifest.json", "**/lean-toolchain", "**/NOTICE", ".gitignore", "REUSE.toml"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 The Formality Project authors"
+SPDX-License-Identifier = "Apache-2.0"
+# Admitted source files with no comment syntax (data, corpora): the allow-list
+# says they are released, and they cannot say their licence themselves.
+
+[[annotations]]
+path = ["formality-crypto/test/nist-cavp/PROVENANCE.md", "formality-crypto/test/nist-cavp/SHA256LongMsg.rsp", "formality-crypto/test/nist-cavp/SHA256Monte.rsp", "formality-crypto/test/nist-cavp/SHA256ShortMsg.rsp"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 The Formality Project authors"
 SPDX-License-Identifier = "Apache-2.0"

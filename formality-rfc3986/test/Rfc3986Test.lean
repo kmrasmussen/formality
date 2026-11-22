@@ -146,16 +146,25 @@ def parsing : CheckM Unit := do
 
 /-- §5.2's non-URI target, and normalization. -/
 def resolutionEdges : CheckM Unit := do
-  checkEq "s:/a/b + ..//c has no URI target" (resolveString? "s:/a/b" "..//c") none
+  checkEq "s:/a/b + ..//c is guarded with /. (U2)" (resolveString? "s:/a/b" "..//c") (some "s:/.//c")
+  checkEq "p: + .///, the farm's repro (U2)" (resolveString? "p:" ".///") (some "p:/.//")
   checkEq "a base must be absolute (no fragment)" (resolveString? "http://a/b#f" "g") none
   checkEq "normalize §6.2.2 example" (normalizeString? "eXAMPLE://a/./b/../b/%63/%7bfoo%7d")
     (some "example://a/b/c/%7Bfoo%7D")
   checkEq "normalize keeps reserved encodings" (normalizeString? "http://h/%2F%3a") (some "http://h/%2F%3A")
   checkEq "normalize lowers the host, decoding %41 first" (normalizeString? "HTTP://%41b.EXAMPLE/")
     (some "http://ab.example/")
-  checkEq "normalize has no URI for s:/.//c" (normalizeString? "s:/.//c") none
+  checkEq "s:/.//c is its own normal form (U2)" (normalizeString? "s:/.//c") (some "s:/.//c")
+  checkEq "a:/..//, the farm's repro (U2)" (normalizeString? "a:/..//") (some "a:/.//")
+  for s in ["a:/.//", "a:/..//", "s:/.//c", "s:/a/..//c/./d"] do
+    match normalizeString? s with
+    | none => check s!"{repr s} normalizes (U2)" false
+    | some n =>
+      checkEq s!"{repr s}'s normal form parses back as itself, authority-less"
+        ((Uri.parse? n).map fun u => (u.toString, u.authority.isNone)) (some (n, true))
   let twice (s : String) := (normalizeString? s).bind normalizeString?
-  for s in ["HTTP://www.EXAMPLE.com/a/./b/../%7e", "foo:%7a/../x", "http://u%41@H/%2e%2E/x?%61#%62"] do
+  for s in ["HTTP://www.EXAMPLE.com/a/./b/../%7e", "foo:%7a/../x", "http://u%41@H/%2e%2E/x?%61#%62",
+      "a:/..//", "s:/.//c"] do
     checkEq s!"normalization is idempotent on {repr s}" (twice s) (normalizeString? s)
 
 /-- Percent-encoding. -/

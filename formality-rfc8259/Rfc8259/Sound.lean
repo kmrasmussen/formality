@@ -522,7 +522,7 @@ theorem snd_number : Snd number (fun _ T => NumberWithin T) := by
   unfold number
   refine snd_cast _ (snd_mono (snd_bind snd_minus fun neg => snd_bind snd_intDigits fun ip =>
     snd_bind snd_frac fun fr => snd_bind (snd_optional snd_exp)
-      (L2 := fun ex _ T => T = [] ∧ (ex = none ∨ ∃ s ds, ex = some (s, ds) ∧ ds.size ≤ 4 ∧
+      (L2 := fun ex _ T => T = [] ∧ (ex = none ∨ ∃ s ds, ex = some (s, ds) ∧
         digitsToNat ds.data < maxExponent)) fun ex => ?_) ?_)
   · -- the assembly: `pure` exactly when the exponent is within the limit
     intro c v c' T hT hr
@@ -541,31 +541,25 @@ theorem snd_number : Snd number (fun _ T => NumberWithin T) := by
       simp only [] at hr
       split at hr
       · cases hr
-      · rename_i h4
-        split at hr
-        · cases hr
-        · rename_i hlt
-          have key : c'.input = c.input ∧ ∃ T1 T2, T = T1 ++ T2 ∧ Cursor.rest c' = enc T2 ∧ T1 = [] := by
-            repeat' split at hr
-            all_goals exact hpure hr
-          obtain ⟨hi, T1, T2, h1, h2, rfl⟩ := key
-          exact ⟨hi, [], T2, h1, h2, rfl, Or.inr ⟨s', ds, rfl, by omega, by omega⟩⟩
+      · rename_i hlt
+        have hlt' := (digitsToNatSat_lt_iff maxExponent ds.data).1 (by omega)
+        have key : c'.input = c.input ∧ ∃ T1 T2, T = T1 ++ T2 ∧ Cursor.rest c' = enc T2 ∧ T1 = [] := by
+          repeat' split at hr
+          all_goals exact hpure hr
+        obtain ⟨hi, T1, T2, h1, h2, rfl⟩ := key
+        exact ⟨hi, [], T2, h1, h2, rfl, Or.inr ⟨s', ds, rfl, hlt'⟩⟩
   · rintro _ T ⟨neg, M, R1, rfl, hM, ip, I, R2, rfl, hI, fr, F, R3, rfl, hF, ex, X, R4, rfl, hX, rfl, hlim⟩
     refine ⟨M, I, F, X, hM, hI, hF, ?_, by simp [List.append_assoc]⟩
     rcases hX with ⟨rfl, rfl⟩ | ⟨sd, rfl, e, sign, ds, hp, rfl, hds⟩
     · exact Or.inl rfl
     · right
-      rcases hlim with h | ⟨s', bs, heq, h4, hlt⟩
+      rcases hlim with h | ⟨s', bs, heq, hlt⟩
       · cases h
       · simp only [Option.some.injEq] at heq
         subst heq
         have hd := hp.2.2.2
-        refine ⟨e, sign, ds, hp, ?_, ?_, rfl⟩
-        · have := congrArg List.length hds
-          simp only [Array.length_toList, ByteArray.size_data] at this
-          rw [enc_digits_length hd] at this
-          omega
-        · rw [← digitsToNat_enc hd hds]; exact hlt
+        refine ⟨e, sign, ds, hp, ?_, rfl⟩
+        rw [← digitsToNat_enc hd hds]; exact hlt
 
 /-! ## Strings, read a byte at a time
 

@@ -32,17 +32,33 @@ The guarantees are theorems (`Rfc8949.WellFormed`, `Rfc8949.Deterministic`,
   about the definitions, so the suite checks the compiled code against the
   compiled reference on every vector, every truncation and every single-byte
   deletion of them, at four nesting limits, errors included;
-* three `Formality.Spec`s:
+* seven `Formality.Spec`s:
   - `detSpec` — "whatever the deterministic decoder accepts is the
     deterministic encoding of what it returns". Counter: the plain decoder,
     which accepts `0x1817` (23 in a one-byte argument) — the non-shortest
     re-encoding that lets one signed value have two spellings;
   - `floatSpec` — "a value binary16 can hold is encoded in binary16". Counter:
     an encoder that always writes binary64, as a naive one does;
+  - `encodeSpec` — "the encoder's output decodes to its input's deterministic
+    item, for every input its type admits". Counter: the
+    encoder total over `Value` that this package exported until 2026-11-17,
+    whose output for `.uint (2 ^ 64)` decodes to `.uint 0`;
+  - `encodeCheckedSpec` — "whatever the checked deterministic encoder emits is
+    well-formed". Counter: the unchecked `some ∘ encode ∘ toDet`,
+    which emits `f8 18` for simple value 24 — §3.3's "MUST NOT";
+  - `itemEncodeSpec` — "decoding what the run-time item encoder wrote gives
+    the item back, for every input its type admits". Counter:
+    the run-time item encoder of before 2026-11-17, `encode` over every
+    `Item`, whose bytes for `.uint .w1 300` (`18 2c`) decode to 44;
   - `fastSpec` — "a `ByteArray` decoder is the reference on the array's bytes".
     Counter: the index walk with the trailing-bytes check left out, the slip a
     position-returning loop invites (the item ends, the caller forgets to
-    compare its end with the array's).
+    compare its end with the array's);
+  - `forwardSpec` — "what the decoder read, the run-time encoder writes back"
+    (§5.3's forwarding, at the `ByteArray` entry point). Counter: the same
+    decoder with an encoder that re-spells every item in §4.2.1's deterministic
+    form, which turns `1817` (23 in a one-byte argument) into `17` — the
+    normalisation §5.3 forbids a layer that does not process the data.
 -/
 
 open Rfc8949 Check
@@ -53,7 +69,7 @@ set_option maxRecDepth 100000
 
 /-- §4.2.1, the decoder's side: what it accepts is canonical. -/
 def detSpec : Formality.Spec (List UInt8 → Except Error Item) where
-  prop dec := ∀ bs x, dec bs = .ok x → bs = x.value.encodeDet
+  prop dec := ∀ bs x, dec bs = .ok x → x.value.encodeDet? = some bs
   impl := decodeDet 64
   satisfies := fun bs x h => decodeDet_canonical 64 bs x h
   counter := decode 64
@@ -74,6 +90,72 @@ def floatSpec : Formality.Spec (Nat → Item) where
     obtain ⟨b, hb⟩ := h 0x3e00 (by decide)
     cases hb
 
+/-- An encoder as a client meets it: the type it accepts, what each input
+means in the data model, and the bytes. -/
+structure EncoderApi where
+  Dom : Type
+  meaning : Dom → Value
+  enc : Dom → List UInt8
+
+/-- **§2/§3, the encoder's side: the output is the well-formed
+CBOR of the input, for every input the encoder's type admits.** The impl is
+the public encoder over `EncodableValue`; the counter is the total encoder
+over `Value` exported until 2026-11-17, which maps `.uint (2 ^ 64)` to
+`1b 00…00` — a well-formed encoding of `0`, silent corruption. The two have
+the same body; the property separates them by their *domain*, which is the
+point: the defect was the type. -/
+def encodeSpec : Formality.Spec EncoderApi where
+  prop E := ∀ d, decode (E.enc d).length (E.enc d) = .ok (E.meaning d).toDet
+  impl := ⟨EncodableValue, EncodableValue.value, EncodableValue.encodeDet⟩
+  satisfies := EncodableValue.decode_encodeDet
+  counter := ⟨Value, id, fun v => encode v.toDet⟩
+  rejects := by
+    intro h
+    have := congrArg (fun r : Except Error Item => r.toOption.map Item.value) (h (.uint (2 ^ 64)))
+    revert this
+    decide +kernel
+
+/-- §3.3, the encoder's side: an encoder "MUST NOT issue two-byte sequences
+that start with 0xf8 … and continue with a byte less than 0x20" — and, more
+generally, whatever the checked encoder emits is well-formed. -/
+def encodeCheckedSpec : Formality.Spec (Value → Option (List UInt8)) where
+  prop enc := ∀ v bs, enc v = some bs → WellFormed bs
+  impl := Value.encodeDet?
+  satisfies := fun _ _ h => Value.wellFormed_of_encodeDet? h
+  counter := fun v => some (encode v.toDet)
+  rejects := by
+    intro h
+    obtain ⟨x, hx⟩ := (wellFormed_iff _).mp (h (.simple 24) [0xf8, 0x18] (by decide +kernel))
+    have := congrArg Except.isOk hx
+    simp only [Except.isOk, Except.toBool] at this
+    revert this
+    decide +kernel
+
+/-- An item encoder as a client meets it: the type it accepts, the item each
+input is, and the bytes. -/
+structure ItemEncoderApi where
+  Dom : Type
+  item : Dom → Item
+  enc : Dom → ByteArray
+
+/-- **§3, the run-time item encoder: decoding its output gives
+the item back, for every input its type admits.** The impl is `encodeBytes`
+over `ShapedItem`; the counter is the run-time encoder of before
+2026-11-17 — the same bytes, `encode` through the conversion, over every
+`Item` — which writes `.uint .w1 300` as `18 2c`, the integer 44. As with
+`encodeSpec`, the two share a body and are separated by their domain: the
+defect was the type. -/
+def itemEncodeSpec : Formality.Spec ItemEncoderApi where
+  prop E := ∀ d, decodeBytes (E.enc d).size (E.enc d) = .ok (E.item d)
+  impl := ⟨ShapedItem, ShapedItem.item, encodeBytes⟩
+  satisfies := decodeBytes_encodeBytes
+  counter := ⟨Item, id, fun x => ⟨(encode x).toArray⟩⟩
+  rejects := by
+    intro h
+    have := congrArg (fun r : Except Error Item => r.toOption.map Item.value) (h (.uint .w1 300))
+    revert this
+    decide +kernel
+
 /-- The fast decoder's entry point, with the end-of-input comparison
 forgotten. -/
 def forgetsTrailing (d : Nat) (b : ByteArray) : Except Error Item :=
@@ -91,6 +173,34 @@ def fastSpec : Formality.Spec (Nat → ByteArray → Except Error Item) where
     intro h
     -- `0x00 0x00`: one item and a trailing byte
     have := congrArg Except.isOk (h 1 ⟨#[0, 0]⟩)
+    revert this
+    decide +kernel
+
+/-- A decoder and an item encoder as a forwarding layer pairs them: what comes
+out of the decoder, and what it writes back. -/
+structure ForwardApi where
+  dec : Nat → ByteArray → Except Error Item
+  enc : (x : Item) → shaped x = true → ByteArray
+
+/-- The plausible slip §5.3 names: an encoder that re-spells every item in
+§4.2.1's deterministic form instead of forwarding it as-is. `1817` (23 in a
+one-byte argument) comes back as `17`. -/
+def normalising (x : ShapedItem) : ByteArray := ⟨(encode x.item.value.toDet).toArray⟩
+
+/-- **§5.3, forwarding at the `ByteArray` entry point: what the decoder read,
+the run-time encoder writes.** The impl is `decodeBytes` with `encodeBytes`;
+the counter is the same decoder with an encoder that normalises to §4.2.1's
+form, which turns `1817` into `17` — what §5.3 says a forwarding layer MUST
+NOT do. -/
+def forwardSpec : Formality.Spec ForwardApi where
+  prop F := ∀ d b x hs, F.dec d b = .ok x → F.enc x hs = b
+  impl := ⟨decodeBytes, fun x hs => encodeBytes ⟨x, hs⟩⟩
+  satisfies := fun d b x hs h => encodeBytes_decodeBytes hs h
+  counter := ⟨decodeBytes, fun x hs => normalising ⟨x, hs⟩⟩
+  rejects := by
+    intro h
+    -- `0x18 0x17`: 23 in a one-byte argument, which the normaliser re-spells `17`
+    have := congrArg ByteArray.toList (h 64 ⟨#[0x18, 0x17]⟩ (.uint .w1 23) rfl (by rfl))
     revert this
     decide +kernel
 
@@ -122,7 +232,8 @@ def compiledVectors : CheckM Unit := do
     let bs := hex h
     match decode 64 bs with
     | .ok x =>
-      check s!"{h}: re-encodes byte for byte" (encode x == bs)
+      check s!"{h}: re-encodes byte for byte (the run-time encoder)"
+        (x.toShaped?.map ShapedItem.encode == some bs)
       check s!"{h}: deterministic = {det}" (x.deterministic == det)
     | .error e => failWith s!"{h}: decodes" (reprStr e)
 
@@ -196,17 +307,42 @@ def encoder : CheckM Unit := do
   let v : Value := .map [(.text [0x62], .uint 2), (.uint 10, .uint 0), (.text [0x61], .uint 1),
     (.nint 0, .null), (.uint 100, .false_)]
   -- §4.2.1's example order: 10 (0x0a), 100 (0x1864), -1 (0x20), "a", "b"
-  check "encodeDet sorts keys bytewise, as §4.2.1's example" (v.encodeDet == hex "a50a001864f420f6616101616202")
-  match decodeDet 64 v.encodeDet with
-  | .ok x => check "encodeDet output is accepted by decodeDet" (x.value.encodeDet == v.encodeDet)
+  check "encodeDet sorts keys bytewise, as §4.2.1's example" (v.encodeDet? == some (hex "a50a001864f420f6616101616202"))
+  -- `[]` stands for a refusal below: no CBOR data item is zero bytes, so a
+  -- refused value fails every decoding check.
+  let det (v : Value) : List UInt8 := v.encodeDet?.getD []
+  match decodeDet 64 (det v) with
+  | .ok x => check "encodeDet output is accepted by decodeDet" (x.value.encodeDet? == some (det v))
   | .error e => failWith "encodeDet output is accepted by decodeDet" (reprStr e)
   check "…and by Ctap2.decode: scalar keys, so bytewise order is CTAP2's (decode_encodeDet)"
-    (Ctap2.decode v.encodeDet).isOk
+    (Ctap2.decode (det v)).isOk
   check "an array key breaks the agreement: [0, 0] vs [1000] sort differently (ctap2_vs_bytewise_arrays)"
-    (!(Ctap2.decode (Value.map [(.array [.uint 0, .uint 0], .uint 0), (.array [.uint 1000], .uint 1)]).encodeDet).isOk)
-  check "1.5 → f93e00" ((Value.float 0x3ff8000000000000).encodeDet == hex "f93e00")
-  check "1000000.5 → fa49742408" ((Value.float 0x412e848100000000).encodeDet == hex "fa49742408")
-  check "1.1 stays binary64" ((Value.float 0x3ff199999999999a).encodeDet == hex "fb3ff199999999999a")
+    (!(Ctap2.decode (det (Value.map [(.array [.uint 0, .uint 0], .uint 0), (.array [.uint 1000], .uint 1)]))).isOk)
+  check "1.5 → f93e00" ((Value.float 0x3ff8000000000000).encodeDet? == some (hex "f93e00"))
+  check "1000000.5 → fa49742408" ((Value.float 0x412e848100000000).encodeDet? == some (hex "fa49742408"))
+  check "1.1 stays binary64" ((Value.float 0x3ff199999999999a).encodeDet? == some (hex "fb3ff199999999999a"))
+  check "encodeDet? refuses simple value 24 (§3.3: f8 18 MUST NOT be issued)"
+    ((Value.simple 24).encodeDet? == none)
+  check "encodeDet? refuses 2^64, which the old total encoder truncated to 0"
+    ((Value.uint (2 ^ 64)).encodeDet? == none)
+  check "…as it did: encode ∘ toDet on 2^64 is 1b 00…00, the encoding of 0 (encodeSpec's counter)"
+    (encode (Value.uint (2 ^ 64)).toDet == hex "1b0000000000000000")
+  check "no EncodableValue holds 2^64, simple 24, simple 300 or float bits 2^64"
+    ([Value.uint (2 ^ 64), .nint (2 ^ 64), .simple 24, .simple 31, .simple 300, .float (2 ^ 64),
+      .tag (2 ^ 64) (.uint 0), .array [.uint (2 ^ 64)]].all (·.toEncodable?.isNone))
+  -- The run-time item encoder takes only shaped items.
+  check "no ShapedItem holds .uint .w1 300, .simple .w1 24, .simple .imm 24, a w1-headed 256-byte string"
+    ([Item.uint .w1 300, .simple .w1 24, .simple .w1 31, .simple .imm 24, .nint .imm 24,
+      .bytes .w1 (List.replicate 256 0), .tag .w1 256 (.uint .imm 0), .array .imm [.uint .w1 300],
+      .float .half (2 ^ 16)].all (·.toShaped?.isNone))
+  check "…which the old run-time encoder spelled 18 2c (44) and f8 18 (§3.3's MUST NOT) (itemEncodeSpec's counter)"
+    (encode (.uint .w1 300) == hex "182c" && encode (.simple .w1 24) == hex "f818")
+  check "a shaped .uint .w2 300 encodes as 19 012c through encodeBytes"
+    ((Item.uint .w2 300).toShaped?.map (fun s => (encodeBytes s).data.toList) == some (hex "19012c"))
+  check "encodeDet? on 2^64 - 1 and -2^64 is the nine-byte head"
+    ((Value.uint (2 ^ 64 - 1)).encodeDet? == some (hex "1bffffffffffffffff") &&
+      (Value.nint (2 ^ 64 - 1)).encodeDet? == some (hex "3bffffffffffffffff"))
+  check "encodeDet? on simple 32 is f820" ((Value.simple 32).encodeDet? == some (hex "f820"))
   check "duplicate keys are refused by decodeDet"
     (failsWith (decodeDet 64 (hex "a201000100")) .notDeterministic)
   check "duplicate keys are invalid" (failsWith (decodeValid 64 (hex "a201000100")) .invalid)
@@ -247,10 +383,14 @@ def bytesPath : CheckM Unit := do
         unless sameResult (decodeBytes d b) (decode d v) do bad := bad.push s!"decode {d} {v}"
         unless sameResult (decodeDetBytes d b) (decodeDet d v) do bad := bad.push s!"decodeDet {d} {v}"
         if let .ok x := decode d v then
-          unless (encodeBytes x).data.toList == encode x do bad := bad.push s!"encodeBytes {v}"
+          match x.toShaped? with
+          | some s =>
+            unless (encodeBytes s).data.toList == encode x do bad := bad.push s!"encodeBytes {v}"
+          | none => bad := bad.push s!"decoded but not shaped {v}"
   check s!"fast = reference, compiled, on {n} inputs × 2 decoders (values, errors, re-encodings)"
     bad.isEmpty (", ".intercalate (bad.toList.take 5))
-  let enc (v : Value) : Bool := v.encodeDetBytes.data.toList == v.encodeDet
+  let enc (v : Value) : Bool :=
+    (v.encodeDetBytes?.map (·.data.toList)) == v.encodeDet? && v.encodeDet?.isSome
   check "encodeDetBytes = encodeDet on a map with unordered keys"
     (enc (.map [(.text [0x62], .uint 2), (.uint 10, .uint 0), (.text [0x61], .uint 1),
       (.nint 0, .null), (.uint 100, .false_)]))
@@ -272,7 +412,9 @@ def bytesPath : CheckM Unit := do
     | .ok (.arrayIndef xs) => xs.length == 1000000 | _ => false)
   -- the fast encoder's list loops are tail calls
   check "a 1,000,000-element array encodes through encodeBytes"
-    ((encodeBytes (.array .w4 (List.replicate 1000000 (.uint .imm 0)))).size == 1000005)
+    (match (Item.array .w4 (List.replicate 1000000 (.uint .imm 0))).toShaped? with
+     | some s => (encodeBytes s).size == 1000005
+     | none => false)
 
 end Rfc8949Test
 

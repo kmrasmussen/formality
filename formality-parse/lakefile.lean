@@ -12,12 +12,14 @@ package with an `extern_lib` needs. A release adds the package's `version`,
 package «formality-parse» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.1.0"
+  version := v!"0.3.0"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "Total, proof-carrying parser combinators: the parser type indexed by consumption, its theory, round-trip laws"
   keywords := #["parser", "combinators", "verification"]
-  leanOptions := #[⟨`autoImplicit, false⟩]
+  -- Warnings are errors: a lint entry would embed the absolute build path in
+  -- the .olean, making its outputs depend on where it was built.
+  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`warningAsError, true⟩]
 
 
 -- `Check`, the shared test harness: this package's suites report their counts

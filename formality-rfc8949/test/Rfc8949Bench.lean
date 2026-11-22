@@ -18,9 +18,9 @@ encoded size of about 1 KiB, 64 KiB and 1 MiB:
 
 For each: the deterministic encoding of a `Value` to a `ByteArray`, and the
 deterministic decoding of that `ByteArray` back, both through the List
-reference (`Value.encodeDet`, `decodeDet` over `b.data.toList`, written out
+reference (`EncodableValue.encodeDet`, `decodeDet` over `b.data.toList`, written out
 here so no `@[csimp]` replaces them) and through the ByteArray entry points
-(`Value.encodeDetBytes`, `decodeDetBytes`). Median of 7 trials, each trial
+(`EncodableValue.encodeDetBytes`, `decodeDetBytes`). Median of 7 trials, each trial
 enough repetitions to reach milliseconds.
 -/
 
@@ -37,7 +37,7 @@ def records (n : Nat) : Value :=
 
 /-- The reference encoder, as a client's CBOR encoding was written before the
 ByteArray path existed. -/
-def refEncode (v : Value) : ByteArray := ⟨v.encodeDet.toArray⟩
+def refEncode (v : EncodableValue) : ByteArray := ⟨v.encodeDet.toArray⟩
 
 /-- The reference decoder, likewise. -/
 def refDecode (b : ByteArray) : Bool := (decodeDet 64 b.data.toList).isOk
@@ -46,7 +46,8 @@ def median (xs : Array Nat) : Nat := (xs.qsort (· < ·))[xs.size / 2]!
 
 /-- `v`, unless `i` is a number no loop reaches: an input the compiler cannot
 float out of a timing loop as a closed term. -/
-@[noinline] def pick (i : Nat) (v : Value) : Value := if i == 1000000007 then .uint 0 else v
+@[noinline] def pick (i : Nat) (v : EncodableValue) : EncodableValue :=
+  if i == 1000000007 then ⟨.uint 0, by decide⟩ else v
 
 /-- Likewise for bytes. -/
 @[noinline] def pickB (i : Nat) (b : ByteArray) : ByteArray := if i == 1000000007 then .empty else b
@@ -68,11 +69,12 @@ def fmt (ns : Nat) : String :=
   else s!"{ns} ns"
 
 def row (name : String) (v : Value) (reps : Nat) : IO Unit := do
+  let some v := v.toEncodable? | throw <| IO.userError s!"{name}: not encodable"
   let enc := refEncode v
-  let fast := Value.encodeDetBytes v
+  let fast := EncodableValue.encodeDetBytes v
   unless enc.data == fast.data do throw <| IO.userError s!"{name}: the two encoders disagree"
   let (re, ok1) ← timeNs reps fun i => (refEncode (pick i v)).size > 0
-  let (fe, ok2) ← timeNs reps fun i => (Value.encodeDetBytes (pick i v)).size > 0
+  let (fe, ok2) ← timeNs reps fun i => (EncodableValue.encodeDetBytes (pick i v)).size > 0
   let (rd, ok3) ← timeNs reps fun i => refDecode (pickB i enc)
   let (fd, ok4) ← timeNs reps fun i => (decodeDetBytes 64 (pickB i enc)).isOk
   unless ok1 && ok2 && ok3 && ok4 do throw <| IO.userError s!"{name}: a run failed"
@@ -82,14 +84,20 @@ def row (name : String) (v : Value) (reps : Nat) : IO Unit := do
 reference: a `ByteArray` body into a `Value`, encoded, decoded, and back to a
 `ByteArray` — the path measured at 141–191 ms for 1 MiB. -/
 def codecRef (b : ByteArray) : Option Nat :=
-  match decodeDet 64 (refEncode (.bytes b.data.toList)).data.toList with
-  | .ok x => match x.value with | .bytes l => some l.toArray.size | _ => none
-  | .error _ => none
+  match (Value.bytes b.data.toList).toEncodable? with
+  | none => none
+  | some v =>
+    match decodeDet 64 (refEncode v).data.toList with
+    | .ok x => match x.value with | .bytes l => some l.toArray.size | _ => none
+    | .error _ => none
 
 def codecFast (b : ByteArray) : Option Nat :=
-  match decodeDetBytes 64 (Value.encodeDetBytes (.bytes b.data.toList)) with
-  | .ok x => match x.value with | .bytes l => some l.toArray.size | _ => none
-  | .error _ => none
+  match (Value.bytes b.data.toList).encodeDetBytes? with
+  | none => none
+  | some e =>
+    match decodeDetBytes 64 e with
+    | .ok x => match x.value with | .bytes l => some l.toArray.size | _ => none
+    | .error _ => none
 
 def codecRow (size reps : Nat) : IO Unit := do
   let body := ByteArray.mk (Array.replicate size 0xab)

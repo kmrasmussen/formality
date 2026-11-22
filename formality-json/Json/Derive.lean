@@ -223,6 +223,151 @@ def membersTerm (wires : Array String) (vals : Array Term) : TermElabM Term := d
     acc ← `($acc ++ Json.memberOf $k $(vals[i]!))
   return acc
 
+/-! ## Omitted-default members (`@[json_omit_default]`)
+
+A field marked on its projection is written by `Json.memberOfDefault` and read
+by `Json.Reader.fieldDefault`: the member is absent when the value equals the
+field's declared default, and absence reads as it (`Json.Object`, "Omitted-default
+members"). The default is the one the field declares, found through Lean's own
+`getEffectiveDefaultFnForField?`; the member's proof is `Json.Agree.fieldDefault`.
+
+Nothing is emitted differently for a type with no marked field: the term
+builders below take `none` for `default?` and write the same `Json.memberOf` /
+`Json.Reader.field` / `Json.Agree.field` as before, and the `[DecidableEq]`
+binders (`bindersWith`) are empty. -/
+
+/-- A structure's member, as the derived codec writes it. -/
+structure StructMember where
+  /-- The field (its user name). -/
+  field : Name
+  /-- Its member name on the wire (`fieldWireName`). -/
+  wire : String
+  /-- The default term, when `@[json_omit_default]` omits the member at it. -/
+  default? : Option Term
+
+/-- The projection a structure's *flattened* field is read and written through:
+its own, or a subobject parent's. A structure that extends another has no
+projection of its own for an inherited field; the parent's projection is the
+one the field notation uses, so the attribute is marked there and applies to
+every structure that inherits the field. A parent chain deeper than 256 (Lean
+refuses cycles, so this is unreachable in practice) is an error, not a silent
+"not marked": silence here would write the member the attribute asked to
+omit. -/
+def projectionOf? (env : Environment) (struct field : Name) : MetaM (Option Name) :=
+  let rec go (fuel : Nat) (s : Name) : MetaM (Option Name) :=
+    match fuel with
+    | 0 =>
+      throwError "Json.Derive: `{field}` of `{struct}`: its `extends` chain is deeper than \
+256; the search for the field's projection (and so for `@[json_omit_default]`) stopped. \
+Write the codec by hand."
+    | n + 1 =>
+      match getProjFnForField? env s field with
+      | some p => pure (some p)
+      | none =>
+        match getStructureInfo? env s with
+        | none => pure none
+        | some info =>
+          info.parentInfo.findSomeM? fun par =>
+            if par.subobject then go n par.structName else pure none
+  go 256 struct
+
+/-- The default term of `field`, when its projection is marked
+`@[json_omit_default]`, and the parameters (by index) its type mentions. `none`
+when the field does not opt in.
+
+The term is the default's **value**, reduced at compile time, not a reference
+to Lean's `<proj>_default` auxiliary: in this Lean release that declaration
+does not compile (`external-bug-reports/`), and the wire rule needs the value
+anyway. The reduction happens in the default declaration's parameter telescope;
+its parameters are renamed to this handler's binders (`mkInductArgNames`) so
+the term the generated code receives names them. -/
+def fieldDefault? (cls : Name) (indVal : InductiveVal) (field : Name) :
+    TermElabM (Option Term × Array Nat) := do
+  let env ← getEnv
+  let omitted ← match ← projectionOf? env indVal.name field with
+    | some p => isOmitDefault p
+    | none => pure false
+  unless omitted do return (none, #[])
+  let some d := getEffectiveDefaultFnForField? env indVal.name field
+    | throwError "deriving {cls}: field `{field}` of `{privateToUserName indVal.name}` is \
+marked `@[json_omit_default]` but has no declared default value. Give it one \
+(`{field} : … := …`), or remove the attribute."
+  let argNames ← mkInductArgNames indVal
+  let dty ← inferType (← mkConstWithFreshMVarLevels d)
+  forallBoundedTelescope dty indVal.numParams fun xs body => do
+    let mut mentions : Array Nat := #[]
+    for h : j in [:xs.size] do
+      if body.hasAnyFVar (fun id => id == xs[j].fvarId!) then mentions := mentions.push j
+    let reduced ← whnf (mkAppN (← mkConstWithFreshMVarLevels d) xs)
+    let mut lctx ← getLCtx
+    for h : j in [:xs.size] do
+      if h2 : j < argNames.size then
+        lctx := lctx.setUserName xs[j].fvarId! argNames[j]!
+    let term ← withLCtx lctx (← getLocalInstances) do PrettyPrinter.delab reduced
+    return (some term, mentions)
+
+/-- The structure's members, in field order, and the parameters (by index) that
+an omitted-default field's type mentions — the `[DecidableEq]` binders the
+comparison with the default needs. Empty when no field opts in. -/
+def structMembers (cls : Name) (indVal : InductiveVal) :
+    TermElabM (Array StructMember × Array Nat) := do
+  let env ← getEnv
+  let fields := getStructureFieldsFlattened env indVal.name (includeSubobjectFields := false)
+  discard <| ctorFields cls indVal indVal.ctors[0]!  -- unnamed, dependent fields refused
+  let wires ← wiresOf cls indVal.name indVal.name fields
+  let mut ms : Array StructMember := #[]
+  let mut decEq : Array Nat := #[]
+  for i in [:fields.size] do
+    let f := fields[i]!
+    let (default?, mentions) ← fieldDefault? cls indVal f
+    for j in mentions do
+      unless decEq.contains j do decEq := decEq.push j
+    ms := ms.push { field := f, wire := wires[i]!, default? }
+  return (ms, decEq)
+
+/-- The `[DecidableEq]` parameters a derived codec needs: those an
+omitted-default structure field's type mentions. An inductive type's
+constructor fields have no defaults, so it needs none. -/
+def decEqOf (cls : Name) (indVal : InductiveVal) : TermElabM (Array Nat) := do
+  if isStructure (← getEnv) indVal.name then
+    return (← structMembers cls indVal).2
+  else
+    return #[]
+
+/-- `(([] ++ Json.memberOf "a" a) ++ Json.memberOfDefault "b" d b)` over the
+given value terms: the member each field writes, by its wire name. -/
+def membersTermOf (members : Array (String × Option Term)) (vals : Array Term) : TermElabM Term := do
+  let mut acc ← `(([] : Json.Members))
+  for i in [:members.size] do
+    let (w, d?) := members[i]!
+    let k := Syntax.mkStrLit w
+    acc ← match d? with
+      | some d => `($acc ++ Json.memberOfDefault $k $d $(vals[i]!))
+      | none => `($acc ++ Json.memberOf $k $(vals[i]!))
+  return acc
+
+/-- `((Json.Reader.pure f).ap (Json.Reader.field "a")).ap
+(Json.Reader.fieldDefault "b" d)`. -/
+def readerTermOf (members : Array (String × Option Term)) (f : Term) : TermElabM Term := do
+  let mut acc ← `(Json.Reader.pure $f)
+  for (w, d?) in members do
+    let k := Syntax.mkStrLit w
+    acc ← match d? with
+      | some d => `(Json.Reader.ap $acc (Json.Reader.fieldDefault $k $d))
+      | none => `(Json.Reader.ap $acc (Json.Reader.field $k))
+  return acc
+
+/-- The `Agree` proof term for members and the reader over `fields`. -/
+def agreeTermOf (members : Array (String × Option Term)) (vals : Array Term) : TermElabM Term := do
+  let mut acc ← `(Json.Agree.nil _)
+  for i in [:members.size] do
+    let (w, d?) := members[i]!
+    let k := Syntax.mkStrLit w
+    acc ← match d? with
+      | some d => `(Json.Agree.seq $acc (Json.Agree.fieldDefault $k $d $(vals[i]!)) (by decide))
+      | none => `(Json.Agree.seq $acc (Json.Agree.field $k $(vals[i]!)) (by decide))
+  return acc
+
 /-- `((Json.Reader.pure f).ap (Json.Reader.field "a")).ap (Json.Reader.field "b")`. -/
 def readerTerm (wires : Array String) (f : Term) : TermElabM Term := do
   let mut acc ← `(Json.Reader.pure $f)
@@ -256,6 +401,26 @@ def binders (indVal : InductiveVal) (argNames : Array Name) (classes : List Name
     bs := bs ++ (← mkInstImplicitBinders c indVal argNames).map (⟨·⟩)
   return bs
 
+/-- `[DecidableEq p]` for each parameter index `ids` — what comparing an
+opted-in field with its default needs. A binder is emitted only where the
+class applies (a type parameter), and none is emitted for a type with no
+opted-in field. -/
+def decEqBinders (indVal : InductiveVal) (argNames : Array Name) (ids : Array Nat) :
+    TermElabM (Array (TSyntax ``Lean.Parser.Term.bracketedBinder)) := do
+  forallBoundedTelescope indVal.type indVal.numParams fun xs _ => do
+    let mut bs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
+    for h : i in [:xs.size] do
+      if ids.contains i && (← whnf (← inferType xs[i])).isSort then
+        let a := mkIdent argNames[i]!
+        bs := bs.push (⟨(← `(Lean.Parser.Term.bracketedBinderF| [DecidableEq $a])).raw⟩)
+    return bs
+
+/-- `binders` for a class, then the `[DecidableEq]` binders an omitted-default
+field needs. -/
+def bindersWith (indVal : InductiveVal) (argNames : Array Name) (classes : List Name)
+    (decEq : Array Nat) : TermElabM (Array (TSyntax ``Lean.Parser.Term.bracketedBinder)) := do
+  return (← binders indVal argNames classes) ++ (← decEqBinders indVal argNames decEq)
+
 /-- The type parameters (by index) that some constructor field holds directly
 under `Option` — `label : Option α`. The member codec of `Option α` is lawful
 only when `α`'s encoder never writes `null` (`Json.NeverNull`: otherwise `none`
@@ -284,23 +449,24 @@ def optionParams (indVal : InductiveVal) : MetaM (Array Nat) := do
 `structure Box (α) where label : Option α` with Lean's "failed to synthesize
 `Json.LawfulField (Option α)`" — found by formality-json-schema, fixed
 here. -/
-def lawfulBinders (indVal : InductiveVal) (argNames : Array Name) :
+def lawfulBinders (indVal : InductiveVal) (argNames : Array Name) (decEq : Array Nat := #[]) :
     TermElabM (Array (TSyntax ``Lean.Parser.Term.bracketedBinder)) := do
   let bs ← binders indVal argNames [``Json.Encode, ``Json.Decode, ``Json.LawfulCodec]
   let nn ← (← optionParams indVal).mapM fun i =>
     `(Lean.Parser.Term.bracketedBinderF| [Json.NeverNull $(mkIdent argNames[i]!)])
-  return bs ++ nn.map (⟨·.raw⟩)
+  return bs ++ nn.map (⟨·.raw⟩) ++ (← decEqBinders indVal argNames decEq)
 
 /-! ## Structures -/
 
 def encodeStructure (indVal : InductiveVal) : TermElabM (Array Command) := do
   let declName := indVal.name
-  let (fields, wires) ← structWires ``Json.Encode indVal
+  let (ms, decEq) ← structMembers ``Json.Encode indVal
   let argNames ← mkInductArgNames indVal
   let ty ← mkInductiveApp indVal argNames
-  let bs ← binders indVal argNames [``Json.Encode]
+  let bs ← bindersWith indVal argNames [``Json.Encode] decEq
   let x := mkIdent `x
-  let members ← membersTerm wires (fields.map fun f => (Unhygienic.run `($x.$(mkIdent f):ident)))
+  let members ← membersTermOf (ms.map fun m => (m.wire, m.default?))
+    (ms.map fun m => (Unhygienic.run `($x.$(mkIdent m.field):ident)))
   let membersFn := auxDeclId declName `jsonMembers
   let membersRef := auxRefId declName `jsonMembers
   let vis ← visibility declName
@@ -312,14 +478,14 @@ def encodeStructure (indVal : InductiveVal) : TermElabM (Array Command) := do
 
 def decodeStructure (indVal : InductiveVal) : TermElabM (Array Command) := do
   let declName := indVal.name
-  let (fields, wires) ← structWires ``Json.Decode indVal
+  let (ms, decEq) ← structMembers ``Json.Decode indVal
   let argNames ← mkInductArgNames indVal
   let ty ← mkInductiveApp indVal argNames
-  let bs ← binders indVal argNames [``Json.Decode]
-  let vars ← fields.mapM fun f => return mkIdent (← mkFreshUserName f)
-  let fieldIds := fields.map mkIdent
+  let bs ← bindersWith indVal argNames [``Json.Decode] decEq
+  let vars ← ms.mapM fun m => return mkIdent (← mkFreshUserName m.field)
+  let fieldIds := ms.map fun m => mkIdent m.field
   let mk ← `(fun $vars:ident* => ({ $[$fieldIds:ident := $vars],* } : $ty))
-  let reader ← readerTerm wires mk
+  let reader ← readerTermOf (ms.map fun m => (m.wire, m.default?)) mk
   let readerFn := auxDeclId declName `jsonReader
   let readerRef := auxRefId declName `jsonReader
   let vis ← visibility declName
@@ -329,14 +495,14 @@ def decodeStructure (indVal : InductiveVal) : TermElabM (Array Command) := do
 
 def lawfulStructure (indVal : InductiveVal) : TermElabM (Array Command) := do
   let declName := indVal.name
-  let (fields, wires) ← structWires ``Json.LawfulCodec indVal
+  let (ms, decEq) ← structMembers ``Json.LawfulCodec indVal
   let argNames ← mkInductArgNames indVal
   let ty ← mkInductiveApp indVal argNames
-  let bs ← lawfulBinders indVal argNames
+  let bs ← lawfulBinders indVal argNames decEq
   let x := mkIdent `x
-  let vals := fields.map fun f => (Unhygienic.run `($x.$(mkIdent f):ident))
-  let agree ← agreeTerm wires vals
-  let keys ← keysTerm wires
+  let vals := ms.map fun m => (Unhygienic.run `($x.$(mkIdent m.field):ident))
+  let agree ← agreeTermOf (ms.map fun m => (m.wire, m.default?)) vals
+  let keys ← keysTerm (ms.map (·.wire))
   let agreeFn := auxDeclId declName `jsonAgree
   let agreeRef := auxRefId declName `jsonAgree
   let membersFn := auxRefId declName `jsonMembers
@@ -480,11 +646,16 @@ structure RecCtor where
   /-- The fields' member names (`fieldWireName`). -/
   wires : Array String
   shapes : Array Shape
+  /-- The default term of each field marked `@[json_omit_default]`
+  (`Json.Object`, "Omitted-default members"), or `none`. -/
+  defaults : Array (Option Term)
+  /-- The parameters an opted-in field's type mentions (`[DecidableEq]`). -/
+  decEq : Array Nat
   deriving Inhabited
 
 /-- The constructors of `indVal` with the shapes of their fields relative to
 the block `group`, refusing what has no total codec. -/
-def recCtors (cls : Name) (group : Array Name) (indVal : InductiveVal) : MetaM (Array RecCtor) := do
+def recCtors (cls : Name) (group : Array Name) (indVal : InductiveVal) : TermElabM (Array RecCtor) := do
   let name := privateToUserName indVal.name
   if isStructure (← getEnv) indVal.name then
     let flat := getStructureFieldsFlattened (← getEnv) indVal.name (includeSubobjectFields := false)
@@ -505,6 +676,8 @@ def recCtors (cls : Name) (group : Array Name) (indVal : InductiveVal) : MetaM (
         | none => none
       let fs := xs[indVal.numParams:].toArray
       let mut shapes := #[]
+      let mut defaults : Array (Option Term) := #[]
+      let mut decEq : Array Nat := #[]
       for h : i in [:fs.size] do
         let ty ← instantiateMVars (← inferType fs[i])
         match shapeOf mentions selfIdx ty with
@@ -519,7 +692,11 @@ def recCtors (cls : Name) (group : Array Name) (indVal : InductiveVal) : MetaM (
               `Option` directly under `Option`, which has no lawful codec (`none` and `some none` \
               are both `null`):{indentExpr ty}"
           shapes := shapes.push s
-      return { ctor, fields := cf.fields, wires := cf.wires, shapes }
+        let (default?, ds) ← fieldDefault? cls indVal cf.fields[i]!
+        for j in ds do
+          unless decEq.contains j do decEq := decEq.push j
+        defaults := defaults.push default?
+      return { ctor, fields := cf.fields, wires := cf.wires, shapes, defaults, decEq }
 
 /-- `Json.Rec.EncBelow` of a nested shape; `n` is the bound of the value being encoded. -/
 def encTerm (encs : Array Ident) (n : Term) : Shape → TermElabM Term
@@ -557,6 +734,24 @@ def decFieldTerm (recs : Array Ident) : Shape → TermElabM Term
   | .option s => do `(Json.Rec.Below.option $(← decTerm recs s))
   | s => do `(Json.Rec.Below.required $(← decTerm recs s))
 
+/-- The encoder of a field whose member is omitted at its default: the
+*shape's value* encoder (`encTerm`, `Option` as `null` not absence), so that
+the value decoded from an absent member is the one the encoder would elide. -/
+def encFieldTermOmit (encs : Array Ident) (n d : Term) : Shape → TermElabM Term
+  | .plain =>
+    -- `P := fun _ => True`: a non-recursive field needs no bound.
+    `(Json.Rec.EncFieldBelow.omitDefault (P := fun _ => True) (fun c _ => Json.encode c) $d)
+  | .option s => do
+    `(Json.Rec.EncFieldBelow.omitDefault (Json.Rec.EncBelow.optionValue $(← encTerm encs n s)) $d)
+  | s => do `(Json.Rec.EncFieldBelow.omitDefault $(← encTerm encs n s) $d)
+
+/-- The decoder of a field whose member is omitted at its default: absence is
+the default, presence is the shape's value decoder. -/
+def decFieldTermOmit (recs : Array Ident) (d : Term) : Shape → TermElabM Term
+  | .plain => `(Json.Rec.FieldBelow.omitDefault (Json.Rec.Below.ofDecode) $d)
+  | .option s => do `(Json.Rec.FieldBelow.omitDefault (Json.Rec.Below.optionValue $(← decTerm recs s)) $d)
+  | s => do `(Json.Rec.FieldBelow.omitDefault $(← decTerm recs s) $d)
+
 /-- `Json.Rec.NonNull` of a nested shape's encoder. -/
 def nonNullTerm (nes : Array Ident) : Shape → TermElabM Term
   | .self i => `(Json.Rec.NonNull.self $(nes[i]!))
@@ -578,6 +773,13 @@ def lawFieldTerm (ihs nes : Array Ident) : Shape → TermElabM Term
   | .option s => do `(Json.Rec.LawfulF.option $(← lawTerm ihs nes s) $(← nonNullTerm nes s))
   | s => do `(Json.Rec.LawfulF.required $(← lawTerm ihs nes s))
 
+/-- `Json.Rec.LawfulF` of a field whose member is omitted at its default: the
+shape's bounded law under `LawfulF.omitDefault`. A plain field is its type's own
+`LawfulCodec` (`Lawful.codec`). -/
+def lawFieldTermOmit (ihs nes : Array Ident) (d : Term) : Shape → TermElabM Term
+  | .plain => `(Json.Rec.LawfulF.omitDefault (Json.Rec.Lawful.codec) $d)
+  | s => do `(Json.Rec.LawfulF.omitDefault $(← lawTerm ihs nes s) $d)
+
 /-- The block a recursive type belongs to: its types' `InductiveVal`s, in
 declaration order. -/
 def groupOf (indVal : InductiveVal) : MetaM (Array InductiveVal) :=
@@ -595,19 +797,26 @@ def recEncoders (cls : Name) (group : Array InductiveVal) : TermElabM (Array Com
   for indVal in group do
     let argNames ← mkInductArgNames indVal
     let ty ← mkInductiveApp indVal argNames
-    let bs ← binders indVal argNames [``Json.Encode]
+    let ctors ← recCtors cls names indVal
+    let mut decEq : Array Nat := #[]
+    for rc in ctors do
+      for j in rc.decEq do
+        unless decEq.contains j do decEq := decEq.push j
+    let bs ← bindersWith indVal argNames [``Json.Encode] decEq
     let isStruct := isStructure (← getEnv) indVal.name
     let x := mkIdent `x
     let h := mkIdent (← mkFreshUserName `h)
     let n ← `(sizeOf $x)
     let mut alts : Array (TSyntax ``Lean.Parser.Term.matchAlt) := #[]
-    for rc in ← recCtors cls names indVal do
+    for rc in ctors do
       let vars ← rc.fields.mapM fun f => return mkIdent (← mkFreshUserName f)
       let pat ← ctorPattern indVal rc.ctor vars
       let spec := mkCIdent (rc.ctor ++ `sizeOf_spec)
       let mut ms ← `(([] : Json.Members))
       for i in [:rc.fields.size] do
-        let fe ← encFieldTerm encs n rc.shapes[i]!
+        let fe ← match rc.defaults[i]! with
+          | some d => encFieldTermOmit encs n d rc.shapes[i]!
+          | none => encFieldTerm encs n rc.shapes[i]!
         let w ← withinTerm n rc.shapes[i]!
         let k := Syntax.mkStrLit rc.wires[i]!
         ms ← `($ms ++ Json.Rec.memberOfVal $k
@@ -625,21 +834,21 @@ def recEncoders (cls : Name) (group : Array InductiveVal) : TermElabM (Array Com
       decreasing_by all_goals (subst_vars; assumption)))
   return defs
 
-def recNeverNull (group : Array InductiveVal) : TermElabM (Array Command) :=
+def recNeverNull (cls : Name) (group : Array InductiveVal) : TermElabM (Array Command) :=
   group.mapM fun indVal => do
     let argNames ← mkInductArgNames indVal
     let ty ← mkInductiveApp indVal argNames
-    let bs ← binders indVal argNames [``Json.Encode]
+    let bs ← bindersWith indVal argNames [``Json.Encode] (← decEqOf cls indVal)
     let enc := auxRefId indVal.name `jsonEncode
     let vis ← visibility indVal.name
     `(command| $[$vis:visibility]? theorem $(auxDeclId indVal.name `jsonEncode_ne_null) $bs:bracketedBinder*
         (x : $ty) : $enc x ≠ .null := by
       cases x <;> (rw [$enc:ident]; first | exact Json.encodeTag_ne_null _ _ | exact Json.obj_ne_null _))
 
-def recEncodeInstances (indVal : InductiveVal) : TermElabM (Array Command) := do
+def recEncodeInstances (cls : Name) (indVal : InductiveVal) : TermElabM (Array Command) := do
   let argNames ← mkInductArgNames indVal
   let ty ← mkInductiveApp indVal argNames
-  let bs ← binders indVal argNames [``Json.Encode]
+  let bs ← bindersWith indVal argNames [``Json.Encode] (← decEqOf cls indVal)
   return #[
     ← `(command| instance $bs:bracketedBinder* : Json.Encode $ty := ⟨$(auxRefId indVal.name `jsonEncode)⟩),
     ← `(command| instance $bs:bracketedBinder* : Json.NeverNull $ty :=
@@ -652,7 +861,7 @@ def recDecoders (cls : Name) (group : Array InductiveVal) : TermElabM (Array Com
   for indVal in group do
     let argNames ← mkInductArgNames indVal
     let ty ← mkInductiveApp indVal argNames
-    let bs ← binders indVal argNames [``Json.Decode]
+    let bs ← bindersWith indVal argNames [``Json.Decode] (← decEqOf cls indVal)
     let params := argNames.map mkIdent
     let isStruct := isStructure (← getEnv) indVal.name
     let b := mkIdent `P
@@ -667,7 +876,10 @@ def recDecoders (cls : Name) (group : Array InductiveVal) : TermElabM (Array Com
       let mut acc ← `(Json.Rec.RReader.pure (@$(mkCIdent rc.ctor):ident $params:ident*))
       for i in [:rc.fields.size] do
         let k := Syntax.mkStrLit rc.wires[i]!
-        acc ← `(Json.Rec.RReader.ap $acc (Json.Rec.RReader.field $k $(← decFieldTerm recs rc.shapes[i]!)))
+        let df ← match rc.defaults[i]! with
+          | some d => decFieldTermOmit recs d rc.shapes[i]!
+          | none => decFieldTerm recs rc.shapes[i]!
+        acc ← `(Json.Rec.RReader.ap $acc (Json.Rec.RReader.field $k $df))
       return acc
     let vis ← visibility indVal.name
     let readerFn := auxDeclId indVal.name `jsonReaderRec
@@ -696,10 +908,10 @@ def recDecoders (cls : Name) (group : Array InductiveVal) : TermElabM (Array Com
       decreasing_by all_goals exact (‹Json.Rec.Sub _›).2))
   return readers.push (← mutualCmd decs)
 
-def recDecodeInstance (indVal : InductiveVal) : TermElabM (Array Command) := do
+def recDecodeInstance (cls : Name) (indVal : InductiveVal) : TermElabM (Array Command) := do
   let argNames ← mkInductArgNames indVal
   let ty ← mkInductiveApp indVal argNames
-  let bs ← binders indVal argNames [``Json.Decode]
+  let bs ← bindersWith indVal argNames [``Json.Decode] (← decEqOf cls indVal)
   return #[← `(command| instance $bs:bracketedBinder* : Json.Decode $ty :=
     ⟨$(auxRefId indVal.name `jsonDecode)⟩)]
 
@@ -708,8 +920,11 @@ def agreeLeTerm (ihs nes : Array Ident) (rc : RecCtor) (vars : Array Ident) : Te
   let mut acc ← `(Json.Rec.AgreeLe.nil _)
   for i in [:rc.fields.size] do
     let k := Syntax.mkStrLit rc.wires[i]!
+    let law ← match rc.defaults[i]! with
+      | some d => lawFieldTermOmit ihs nes d rc.shapes[i]!
+      | none => lawFieldTerm ihs nes rc.shapes[i]!
     acc ← `(Json.Rec.AgreeLe.seq $acc
-      (Json.Rec.AgreeLe.field $k $(← lawFieldTerm ihs nes rc.shapes[i]!) $(vars[i]!) _) (by decide))
+      (Json.Rec.AgreeLe.field $k $law $(vars[i]!) _) (by decide))
   return acc
 
 def recLawful (cls : Name) (group : Array InductiveVal) : TermElabM (Array Command) := do
@@ -719,7 +934,7 @@ def recLawful (cls : Name) (group : Array InductiveVal) : TermElabM (Array Comma
   for indVal in group do
     let argNames ← mkInductArgNames indVal
     let ty ← mkInductiveApp indVal argNames
-    let bs ← lawfulBinders indVal argNames
+    let bs ← lawfulBinders indVal argNames (← decEqOf cls indVal)
     let isStruct := isStructure (← getEnv) indVal.name
     let x := mkIdent `x
     let ihs ← names.mapM fun _ => return mkIdent (← mkFreshUserName `ih)
@@ -760,10 +975,10 @@ def recLawful (cls : Name) (group : Array InductiveVal) : TermElabM (Array Comma
       decreasing_by all_goals assumption))
   return #[← mutualCmd thms]
 
-def recLawfulInstance (indVal : InductiveVal) : TermElabM (Array Command) := do
+def recLawfulInstance (cls : Name) (indVal : InductiveVal) : TermElabM (Array Command) := do
   let argNames ← mkInductArgNames indVal
   let ty ← mkInductiveApp indVal argNames
-  let bs ← lawfulBinders indVal argNames
+  let bs ← lawfulBinders indVal argNames (← decEqOf cls indVal)
   return #[← `(command| instance $bs:bracketedBinder* : Json.LawfulCodec $ty :=
     ⟨$(auxRefId indVal.name `jsonDecodeEncode)⟩)]
 
@@ -811,18 +1026,18 @@ def encodeRec : RecGen where
   marker := `jsonEncode
   block group := do
     let es ← recEncoders ``Json.Encode group
-    return #[← mutualCmd es] ++ (← recNeverNull group)
-  inst := recEncodeInstances
+    return #[← mutualCmd es] ++ (← recNeverNull ``Json.Encode group)
+  inst := recEncodeInstances ``Json.Encode
 
 def decodeRec : RecGen where
   marker := `jsonDecode
   block group := recDecoders ``Json.Decode group
-  inst := recDecodeInstance
+  inst := recDecodeInstance ``Json.Decode
 
 def lawfulRec : RecGen where
   marker := `jsonDecodeEncode
   block group := recLawful ``Json.LawfulCodec group
-  inst := recLawfulInstance
+  inst := recLawfulInstance ``Json.LawfulCodec
 
 /-- `deriving LawfulCodec` proves the derived codec, so it needs it. -/
 def requireDerivedFor (cls n : Name) (aux : Name) (what why : String) : CommandElabM Unit := do
@@ -895,7 +1110,9 @@ def depthStructure (indVal : InductiveVal) : TermElabM (Array Command) := do
   let (fields, wires) ← structWires ``Json.EncodeDepth indVal
   let argNames ← mkInductArgNames indVal
   let ty ← mkInductiveApp indVal argNames
-  let bs ← depthBinders indVal argNames
+  -- `jsonMembers` takes `[DecidableEq]` for an omitted-default field's type
+  -- parameters, so this instance takes them too.
+  let bs := (← depthBinders indVal argNames) ++ (← decEqBinders indVal argNames (← decEqOf ``Json.EncodeDepth indVal))
   let x := mkIdent `x
   let bounds ← fields.mapM fun f => `(Json.fieldDepthOf (fun ($x : $ty) => $x.$(mkIdent f):ident))
   let vals := fields.map fun f => (Unhygienic.run `($x.$(mkIdent f):ident))

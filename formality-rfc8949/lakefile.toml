@@ -1,7 +1,7 @@
 name = "formality-rfc8949"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.1.0"
+version = "0.3.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 8949 CBOR: a total decoder for exactly the well-formed encodings, its encoder, deterministic and CTAP2 forms"

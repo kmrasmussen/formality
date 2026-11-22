@@ -16,7 +16,12 @@
 #       entry's named killer still exists), 1 otherwise.
 #
 # THE RULE (2026-11-11). Every `error: FILE:LINE:COL: MSG` line in
-# the build log is located and sorted on two axes.
+# the build log is located and sorted on two axes. Two spellings of the same
+# line are read (2026-11-20): Lake's `error: FILE:LINE:COL: MSG`
+# and Lean's own `FILE:LINE:COL: error: MSG`, which is what the compile action
+# leaves in a Bazel log (`build`'s stderr, verbatim). One regex per engine
+# would mean the classifier's whole verdict exists twice; the line is one
+# fact about a refusal, whoever printed it.
 #
 #   REGION  site       on the lines the edit changed (NEW less the prefix and
 #                      suffix it shares with OLD — context a pattern carries to be
@@ -93,6 +98,10 @@ import re
 import sys
 
 ERR_RE = re.compile(r'^error: (.+?\.lean):(\d+):(\d+): (.*)$')
+# Lean's own diagnostic line (`FILE:LINE:COL: error: MSG`), as a Bazel compile
+# action prints it. `warning:` and `info:` lines are not read: the driver
+# counts refusals, and a refusal is an error.
+ERR_LEAN_RE = re.compile(r'^(.+?\.lean):(\d+):(\d+): error: (.*)$')
 
 PARSE_RE = re.compile(r'^(unexpected |expected |unterminated |missing end of)|; expected ', re.I)
 NAME_RE = re.compile(
@@ -280,10 +289,14 @@ def classify(build_dir, mutated, first, last, mode, killer):
     errors = []
     unlocated = None
     for raw in log.split('\n'):
-        m = ERR_RE.match(raw)
+        m = ERR_RE.match(raw) or ERR_LEAN_RE.match(raw)
         if not m:
-            if raw.startswith('error:') and unlocated is None and \
-                    not raw.startswith('error: build failed'):
+            # What a build says that names no `FILE:LINE:COL` at all: Lake's
+            # `error: …`, Bazel's `ERROR: … Lean X failed: …` (the failing
+            # action, never the refusal — the refusal is a Lean line if there
+            # is one). Kept for the DETAIL of a VACUOUS verdict.
+            if unlocated is None and (raw.startswith('error:') or raw.startswith('ERROR:')) \
+                    and not raw.startswith('error: build failed'):
                 unlocated = raw
             continue
         rel, ln, msg = m.group(1), int(m.group(2)), m.group(4)

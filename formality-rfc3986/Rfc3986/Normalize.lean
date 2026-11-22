@@ -36,10 +36,12 @@ example and the §6.2.2.1 example are kernel-checked
 (`Examples.normalize_6_2_2_a`, `Examples.normalize_6_2_2_b`,
 `Examples.normalize_6_2_2_1`).
 
-`Uri.normalize?` is `none` exactly when the normalized components are not a URI
-— which, as for resolution, can only be an authority-less path that
-remove_dot_segments turns `//`-initial (`s:/.//c`); the parser's validity
-check decides it. That nothing else makes it `none` is not proved here.
+`Uri.normalize?` is `none` exactly when the normalized components are not a
+URI. An authority-less path that remove_dot_segments turns `//`-initial
+(`a:/..//`) used to be that case; since 2026-11-17 it gets the `/.` guard
+(`Rfc3986.Resolve`, a declared choice: U2) and normalizes to `a:/.//`. That
+nothing else makes it `none` — percent-normalization keeping every
+component in its grammar — is not proved here.
 
 For a reader that must agree with one that does not normalise (a server
 behind a proxy matching raw bytes), the path-level predicates:
@@ -1138,13 +1140,33 @@ theorem Components.normalize_idem {r : Components} (h : r.Valid) : r.normalize.n
     | some f => simp [normString_idem false (hf f e)]
 
 /-- §6.2.2 syntax-based normalization of a URI: case, percent-encoding,
-dot-segments. `none` when the result is not a URI (an authority-less path
-that removing dot-segments makes `//`-initial). -/
+dot-segments — then the `/.` guard (`Rfc3986.Resolve`, "The `/.` guard";
+U2): an authority-less path that removing dot-segments makes `//`-initial
+(`a:/.//`, `a:/..//`) is written `/.//…` rather than refused, since `a://`
+would read back with an (empty) authority. `none` only if a normalized
+component leaves its grammar, which no input is known to do (README, "The
+honest wall": that is not proved). -/
 def Uri.normalize? (u : Uri) : Option Uri :=
-  (UriReference.ofComponents? u.toComponents.normalize).bind Uri.ofReference?
+  (UriReference.ofComponents? u.toComponents.normalize.dotGuard).bind Uri.ofReference?
+
+/-- remove_dot_segments takes the guard's `/.` away, so `normPath` does too. -/
+theorem normPath_dotGuardPath (a : Option Authority) (p : List Char) :
+    normPath (dotGuardPath a p) = normPath p := by
+  rcases dotGuardPath_cases a p with ⟨-, ⟨t, rfl⟩, e⟩ | ⟨-, e⟩
+  · rw [e]
+    have hs : ∀ r, pctNorm false ('/' :: r) = '/' :: pctNorm false r := fun r =>
+      pctNorm_plain false r (by decide)
+    have hd : ∀ r, pctNorm false ('.' :: r) = '.' :: pctNorm false r := fun r =>
+      pctNorm_plain false r (by decide)
+    simp only [normPath, hs, hd]
+    have key := removeDotSegments_dotGuardPath none ('/' :: '/' :: pctNorm false t)
+    rcases dotGuardPath_cases none ('/' :: '/' :: pctNorm false t) with ⟨-, -, e'⟩ | ⟨h, -⟩
+    · rw [e'] at key; exact key
+    · exact absurd ⟨rfl, _, rfl⟩ h
+  · rw [e]
 
 theorem Uri.normalize?_components {u v : Uri} (h : u.normalize? = some v) :
-    v.toComponents = u.toComponents.normalize := by
+    v.toComponents = u.toComponents.normalize.dotGuard := by
   unfold Uri.normalize? UriReference.ofComponents? Uri.ofReference? at h
   split at h
   · simp only [Option.bind_some] at h
@@ -1156,8 +1178,20 @@ theorem Uri.normalize?_components {u v : Uri} (h : u.normalize? = some v) :
 /-- **Normalization is idempotent**: a normal form normalizes to itself. -/
 theorem Uri.normalize?_idem {u v : Uri} (h : u.normalize? = some v) : v.normalize? = some v := by
   have hc := Uri.normalize?_components h
-  have hn : v.toComponents.normalize = v.toComponents := by
-    rw [hc, Components.normalize_idem u.valid]
+  have hn : v.toComponents.normalize.dotGuard = v.toComponents := by
+    rw [hc]
+    -- normalizing the guarded form undoes the guard (`normPath_dotGuardPath`),
+    -- normalization is idempotent, and the guard is re-applied
+    have hN := Components.normalize_idem u.valid
+    generalize u.toComponents.normalize = N at hN ⊢
+    obtain ⟨s, a, p, q, f⟩ := N
+    simp only [Components.normalize, Components.dotGuard, Components.mk.injEq] at hN ⊢
+    obtain ⟨hs, ha, hp, hq, hf⟩ := hN
+    refine ⟨hs, ha, ?_, hq, hf⟩
+    simp only [String.toList_ofList, normPath_dotGuardPath, ha]
+    have hp' := congrArg String.toList hp
+    simp only [String.toList_ofList] at hp'
+    rw [hp']
   unfold Uri.normalize?
   rw [hn]
   have h1 : UriReference.ofComponents? v.toComponents = some v.toUriReference := by

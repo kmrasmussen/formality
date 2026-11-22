@@ -210,7 +210,10 @@ inductive Assert where
   | after (c : Cls)
   /-- `^` (without `re.M`): the start of the input. -/
   | start
-  /-- `$` (without `re.M`): the end of the input. -/
+  /-- `$` (without `re.M`): the end of the input, or just before a newline
+  that ends it — Python's `$` ("matches at the end of the string or just
+  before the newline at the end of the string"). Until 2026-11-17 only the
+  end, which is Python's `\Z`. -/
   | finish
   deriving Repr, DecidableEq, Inhabited
 
@@ -224,7 +227,15 @@ of how one is matched. -/
   | .notAfter c => !((charBefore s i).map c.test).getD false
   | .after c => ((charBefore s i).map c.test).getD false
   | .start => i == 0
-  | .finish => i == s.size
+  | .finish => i == s.size || (i + 1 == s.size && s[i]? == some '\n')
+
+/-- **Regression theorem: `$` is Python's** — it holds at the
+end and just before a final newline, and not before a newline that does not
+end the input. -/
+theorem finish_python :
+    Assert.holds #['a', '\n'] 2 .finish = true ∧ Assert.holds #['a', '\n'] 1 .finish = true ∧
+      Assert.holds #['a', '\n', 'b'] 1 .finish = false ∧ Assert.holds #['a'] 0 .finish = false := by
+  decide
 
 /-! ## Patterns -/
 

@@ -24,7 +24,7 @@ one encoder serves both:
   string valid UTF-8 (§5.3.1);
 * `toDet_form`, `toDet_valid` — the deterministic encoding of such an item is
   in CTAP2's form and valid;
-* `decode_encodeDet` — so the CTAP2 decoder accepts `Value.encodeDet v`
+* `decode_encodeDet` — so the CTAP2 decoder accepts `EncodableValue.encodeDet v`
   (given the four levels of nesting CTAP2 allows) and returns `v.toDet`.
 
 The order step is `Ctap2Order.sortedCtap2_eq_sortedKeys`: on scalar keys
@@ -208,7 +208,7 @@ theorem toDet_valid : ∀ v : Value, v.keysDistinct = true → v.ctap2Ok = true 
         rw [Value.ctap2OkPairs_eq, List.all_eq_true] at hc
         have hca := hc _ hab
         simp only [Bool.and_eq_true] at hca
-        simp [keyIdentity, keyBytes, toDet_value_scalar a hca.1.1, Value.encodeDet]
+        simp [keyIdentity, keyBytes, toDet_value_scalar a hca.1.1]
       rw [hid]
       exact ((sortPairs_perm _).map keyBytes).nodup_iff.mpr hk.1
     · rw [Item.validPairs_eq, List.all_eq_true] at hp ⊢
@@ -233,10 +233,10 @@ end
 /-- **One encoder for both profiles.** The deterministic encoding of a
 CTAP2-safe data item, nested at most four levels, is accepted by CTAP2's
 decoder (WebAuthn L3 §2.4) and decodes to the deterministic item. -/
-theorem Ctap2.decode_encodeDet (v : Value) (he : v.encodable = true) (hk : v.keysDistinct = true)
-    (hc : v.ctap2Ok = true) (hd : depth v.toDet ≤ 4) :
-    Ctap2.decode v.encodeDet = .ok v.toDet :=
-  (Ctap2.decode_iff _ _).mpr ⟨toDet_shaped v he,
-    by simp [Ctap2.canonical, toDet_form v he hk hc, hd], toDet_valid v hk hc, rfl⟩
+theorem Ctap2.decode_encodeDet (v : EncodableValue) (hk : v.value.keysDistinct = true)
+    (hc : v.value.ctap2Ok = true) (hd : depth v.value.toDet ≤ 4) :
+    Ctap2.decode v.encodeDet = .ok v.value.toDet :=
+  (Ctap2.decode_iff _ _).mpr ⟨toDet_shaped _ v.encodable,
+    by simp [Ctap2.canonical, toDet_form _ v.encodable hk hc, hd], toDet_valid _ hk hc, rfl⟩
 
 end Rfc8949

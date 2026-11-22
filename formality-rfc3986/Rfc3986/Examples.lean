@@ -197,6 +197,26 @@ theorem normalize_6_2_2_b :
 theorem normalize_6_2_2_1 :
     normalizeString? "HTTP://www.EXAMPLE.com/" = some "http://www.example.com/" := by decide +kernel
 
+/-! ## The `/.` guard (U2): the farm's minimised repros
+
+An authority-less path that §5.2 or §6.2.2 makes `//`-initial is written
+with a `/.` prefix (`Rfc3986.Resolve`, "The `/.` guard"); until 2026-11-17
+each of these was `none`. -/
+
+/-- `a:/.//` is already its normal form: removing its `.` would give `a://`,
+an empty authority. -/
+theorem normalize_dot_guard : normalizeString? "a:/.//" = some "a:/.//" := by decide +kernel
+/-- `a:/..//`: `..` at the root is removed, the guard restores `/.` (uriparser
+answers `a://`, a different URI — the farm's R12). -/
+theorem normalize_dotdot_guard : normalizeString? "a:/..//" = some "a:/.//" := by decide +kernel
+/-- Base `p:`, reference `.///`. -/
+theorem resolve_dot_guard : resolveString? "p:" ".///" = some "p:/.//" := by decide +kernel
+/-- The RFC-silent case of the module header: `s:/a/b` + `..//c`. -/
+theorem resolve_dot_guard_c : resolveString? "s:/a/b" "..//c" = some "s:/.//c" := by decide +kernel
+/-- With an authority the guard never fires: `//` stays a path. -/
+theorem resolve_authority_unguarded : resolveString? "s://h/a/b" "..//c" = some "s://h//c" := by
+  decide +kernel
+
 /-- The default port of `"http"`, as RFC 9110 §4.2.1 gives it — for §6.2.3's example
 only; this package names no scheme. -/
 def httpDefault (scheme : String) : Option Nat := if scheme = "http" then some 80 else none

@@ -190,6 +190,109 @@ theorem delta_wire : encode (Delta.chunk "x" 0) =
 theorem labelled_wire : encode ({ item := 1, label := none } : Labelled Nat) =
     .obj [("item", .num ⟨1, 0⟩)] := (rfl)
 
+/-! ## Omitted-default members (`@[json_omit_default]`)
+
+A field marked on its projection is left off the wire when its value equals the
+default its own `:=` declares, and absence reads back as that default
+(`Json.Object`, "Omitted-default members"). The canonical form therefore omits
+the member — `config_wire` is `rfl` — which is what lets a data file written
+before the field existed still read (`compiled`, "an older Config"). -/
+
+/-- Defaults on three of its four fields, each declared once: the codec and
+the structure's own default argument read the same value. -/
+structure Config where
+  name : String
+  retries : Nat := 3
+  verbose : Bool := false
+  tags : List String := []
+  deriving Repr, DecidableEq
+
+attribute [json_omit_default] Config.retries Config.verbose Config.tags
+deriving instance Encode, Decode, LawfulCodec for Config
+
+/-- A recursive structure with an omitted-default field whose own type is not
+recursive (`weight : Nat := 0`): the default is a closed value, so the omission
+travels through the bounded codec. (A *defaulted recursive* field would need
+`DecidableEq` of the recursive type, which Lean cannot derive — README, "The
+honest wall".) -/
+structure Node where
+  label : String
+  weight : Nat := 0
+  kids : List Node
+  deriving Repr
+
+attribute [json_omit_default] Node.weight
+deriving instance Encode, Decode, LawfulCodec for Node
+
+/-- A parameter used by an omitted-default field's type (`List α`): the codec
+takes `[DecidableEq α]`, which is where the comparison with the default lives. -/
+structure Tagged (α : Type) where
+  value : α
+  extra : List α := []
+  deriving Repr
+
+attribute [json_omit_default] Tagged.extra
+deriving instance Encode, Decode, LawfulCodec for Tagged
+
+/-- A default of `none` for an `Option` field of a parameter type: the default
+term is the *value* `none`, not a reference to an auxiliary, and the
+comparison needs `[DecidableEq α]` while the member codec needs `[NeverNull α]`
+(the existing `Option` rule). -/
+structure Opt (α : Type) where
+  item : Option α := none
+  deriving Repr
+
+attribute [json_omit_default] Opt.item
+deriving instance Encode, Decode, LawfulCodec for Opt
+
+/-- The attribute on a *parent's* projection applies to a child's inherited
+field: `structure Child extends Parent` has no child-side projection for `x`,
+so `Parent.x` is the projection the codec reads through
+(`Json.Derive.projectionOf?`). -/
+structure Parent where
+  x : Nat := 7
+  deriving Repr, DecidableEq
+
+attribute [json_omit_default] Parent.x
+
+structure Child extends Parent where
+  y : Nat := 0
+  deriving Repr, DecidableEq
+
+attribute [json_omit_default] Child.y
+deriving instance Encode, Decode, LawfulCodec for Child
+
+def config : Config := { name := "build", retries := 3, verbose := false, tags := [] }
+
+def configSet : Config := { name := "build", retries := 5, verbose := true, tags := ["x"] }
+
+/-- **The canonical form omits every defaulted member**: kernel-checked, so a
+change to the derived encoder that starts writing them breaks the build. -/
+theorem config_wire : encode config = .obj [("name", .str "build")] := (rfl)
+
+/-- A defaulted member that differs is written, in field order. -/
+theorem configSet_wire : encode configSet =
+    .obj [("name", .str "build"), ("retries", .num ⟨5, 0⟩), ("verbose", .bool true),
+      ("tags", .arr [.str "x"])] := (rfl)
+
+/-- The same omission through the recursive encoder. -/
+theorem node_wire : encode ({ label := "root", weight := 0, kids := [] } : Node) =
+    .obj [("label", .str "root"), ("kids", .arr [])] := by
+  simp [encode, Node.jsonEncode, Rec.EncFieldBelow.omitDefault, Rec.EncBelow.required,
+    Rec.EncBelow.list, Rec.EncFieldBelow.plain, Rec.memberOfVal, encodeField]
+
+/-- …and the parameter's `[DecidableEq]` binder: `Tagged Nat`'s encoder. -/
+theorem tagged_wire : encode ({ value := 1, extra := [] } : Tagged Nat) =
+    .obj [("value", .num ⟨1, 0⟩)] := (rfl)
+
+/-- An inherited omitted default: the attribute on `Parent.x` is read for
+`Child`, whose codec writes no member at all at the defaults. -/
+theorem child_wire : encode (Child.mk ⟨7⟩ 0) = .obj [] := (rfl)
+
+/-- A `none` default, in a parameter: omitted as no member (the member codec
+would omit a `none` anyway, and the default rule agrees). -/
+theorem opt_wire : encode ({ item := none } : Opt Nat) = .obj [] := (rfl)
+
 /-! A recursive type's encoder is well-founded, so irreducible: its wire form
 is pinned by unfolding it (`simp`), not by `rfl`. Still kernel-checked. -/
 
@@ -353,6 +456,69 @@ error: deriving Json.Encode: fields `fooBar` and `foo_bar` of `JsonTest.Refused.
 #guard_msgs in
 deriving instance Encode for Clash
 
+/-! ### `@[json_omit_default]`, refused where it is applied -/
+
+/-- A field with no default. -/
+structure NoDefault where
+  x : Nat
+
+/--
+has no default value
+-/
+#guard_msgs (substring := true) in
+attribute [json_omit_default] NoDefault.x
+
+/-- A default that depends on an earlier field: absence could not be read as
+it without that field. -/
+structure DependentDefault where
+  n : Nat
+  m : Nat := n + 1
+
+/--
+depends on another field
+-/
+#guard_msgs (substring := true) in
+attribute [json_omit_default] DependentDefault.m
+
+/-- The attribute on a declaration that is not a structure field's projection. -/
+def notAField : Nat := 1
+
+/--
+is not a structure field's projection
+-/
+#guard_msgs (substring := true) in
+attribute [json_omit_default] notAField
+
+-- The attribute carries no default of its own: a payload would be a second
+-- copy that could disagree with the field's `:=`.
+/--
+takes no argument
+-/
+#guard_msgs (substring := true) in
+attribute [json_omit_default 3] NoDefault.x
+
+-- A global fact cannot be scoped to one file.
+/--
+is global
+-/
+#guard_msgs (substring := true) in
+attribute [local json_omit_default] DependentDefault.n
+
+/-- A function-typed field: its default is a value of its type (so the
+attribute is accepted), but no codec exists for a function type at all, so the
+derivation refuses it, naming the field's type. -/
+structure FnField where
+  f : Nat → Nat := fun _ => 0
+
+attribute [json_omit_default] FnField.f
+
+/--
+failed to synthesize instance of type class
+  Encode (Nat → Nat)
+-/
+#guard_msgs (substring := true) in
+deriving instance Encode for FnField
+
 end Refused
 
 /-! ## Values -/
@@ -453,6 +619,42 @@ def compiled : CheckM Unit := do
   check "Raw keeps a repeated name"
     ((decodeText "{\"a\":1,\"a\":2}" : Except ReadError Raw).toOption.map (·.value) ==
       some (.obj [("a", .num ⟨1, 0⟩), ("a", .num ⟨2, 0⟩)]))
+  -- `@[json_omit_default]`: the member is absent at its default, the canonical
+  -- text omits it, and a text written before the field existed still reads.
+  roundTrips "Config (defaulted members at their defaults)" config
+  roundTrips "Config (defaulted members differing)" configSet
+  checkEq "Config writes only the fields that differ from their defaults"
+    (encodeText config) (some "{\"name\":\"build\"}")
+  check "the pre-default text of a Config reads, every default filled"
+    (match (decodeText "{\"name\":\"build\"}" : Except ReadError Config) with
+      | .ok c => c.name == "build" && c.retries == 3 && c.verbose == false && c.tags == []
+      | .error _ => false)
+  check "the canonical reader accepts the pre-default text"
+    (match (readCanonical "{\"name\":\"build\"}" : Except CanonicalError Config) with
+      | .ok c => c.name == "build" && c.retries == 3 && c.verbose == false && c.tags == []
+      | .error _ => false)
+  checkEq "…and refuses the same value spelt with a default member"
+    (match (readCanonical "{\"name\":\"build\",\"retries\":3}" : Except CanonicalError Config) with
+      | .error .notCanonical => "notCanonical"
+      | .error (.read _) => "read error"
+      | .ok _ => "accepted")
+    "notCanonical"
+  check "the plain decoder reads a default member written out (tolerant, not canonical)"
+    (match (decodeText "{\"name\":\"build\",\"retries\":3}" : Except ReadError Config) with
+      | .ok c => c.retries == 3
+      | .error _ => false)
+  checkEq "a non-default value keeps its member, in field order"
+    (encodeText configSet) (some "{\"name\":\"build\",\"retries\":5,\"verbose\":true,\"tags\":[\"x\"]}")
+  roundTrips "Node (a recursive type, a plain field omitted at its default)"
+    ({ label := "a", weight := 0, kids := [{ label := "b", weight := 7, kids := [] }] } : Node)
+  roundTrips "Tagged Nat (a parameter under an omitted default)" ({ value := 1, extra := [] } : Tagged Nat)
+  roundTrips "Child (an inherited omitted default)" (Child.mk ⟨7⟩ 0)
+  checkEq "an inherited omitted default is omitted, and the object is empty"
+    (encodeText (Child.mk ⟨7⟩ 0)) (some "{}")
+  roundTrips "Opt Nat (a none default on a parameter)" ({ item := none } : Opt Nat)
+  check "a non-default Option value is written, and the default is absent"
+    (encodeText ({ item := some 4 } : Opt Nat) == some "{\"item\":4}" &&
+      encodeText ({ item := none } : Opt Nat) == some "{}")
 
 def refusals : CheckM Unit := do
   checkEq "a repeated name at the root"

@@ -1,0 +1,50 @@
+name = "formality-url"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "URL input a web server must not misread: a decode-once query codec, origin-keeping references, LocalPath, loopback"
+# formality-url — the URL questions a server asks of untrusted input, on top of
+# formality-rfc3986: the query-string codec (decode once; a lookup never
+# re-encodes its key), whether a URI reference keeps the base's origin as a
+# browser resolves it (RFC 3986 §5.2.2 and the WHATWG URL parser's rewrites),
+# `LocalPath` (the RFC 9700 §4.11 open-redirect guard as a type), and loopback
+# hosts classified by value (RFC 3986 §7.4).
+#
+# Split out of formality-parse on 2026-11-14, where
+# it was `Parse.Rfc3986` — a namespace that shadowed formality-rfc3986's
+# inside `namespace Parse` — and `Parse.LoopbackHost`.
+#
+# formality-core is required by the LIBRARY: `LocalPath` states its guard as a
+# `Formality.Spec`, `Loopback` decides its examples with `kernel_decide` — the
+# standards packages may import formality-core's proof vocabulary.
+defaultTargets = ["Url", "urltest"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+[[require]]
+name = "formality-rfc3986"
+path = "../formality-rfc3986"
+
+# `Url` is the umbrella; `Url.All` the census root, which also imports the
+# plain kernel-vector files a module cannot.
+[[lean_lib]]
+name = "Url"
+roots = ["Url", "Url.All"]
+
+# Root named after the package, not `Test`: on a shared LEAN_PATH one
+# package's `Test` shadows another's.
+[[lean_exe]]
+name = "urltest"
+root = "UrlTest"
+srcDir = "test"

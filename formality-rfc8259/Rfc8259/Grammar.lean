@@ -50,8 +50,11 @@ sub-language our parser accepts under the limits §9 permits ("An
 implementation may set limits on the range and precision of numbers … on the
 length and character contents of strings"):
 
-* `ExpWithin` — an exponent is written in at most four digits and is below
-  `maxExponent` (1000). `1E400` is in; `1e1000` and `1e00001` are not.
+* `ExpWithin` — an exponent's value is below `maxExponent` (1000), however
+  many leading zeros spell it. `1E400` and `1e00001` are in; `1e1000` is not.
+  (Until 2026-11-17 it also bounded the digit count to four, which refused
+  `1e00001` — the limit judged the spelling, not the range §9 lets a parser
+  limit. Found by the differential farm: J1.)
   (`maxExponent`'s docstring has the denial of service it closes.)
 * `ScalarChar` — a `\uXXXX` escape denotes a Unicode scalar value: a
   surrogate escape is accepted only as a high surrogate immediately followed
@@ -157,10 +160,11 @@ def Number : Text → Prop := NumberWith Exp
 /-- The decimal value of a digit string. -/
 def digitsValue (ds : Text) : Nat := ds.foldl (fun n c => 10 * n + (c.toNat - 0x30)) 0
 
-/-- **Limit** (§9: "limits on the range … of numbers"): an exponent written in
-at most four digits whose value is below `maxExponent`. -/
+/-- **Limit** (§9: "limits on the range … of numbers"): an exponent whose
+value is below `maxExponent`. A limit on the *range*, so on the value alone —
+never on how many digits (leading zeros included) write it. -/
 def ExpWithin (t : Text) : Prop :=
-  ∃ e sign ds, ExpParts e sign ds ∧ ds.length ≤ 4 ∧ digitsValue ds < maxExponent ∧
+  ∃ e sign ds, ExpParts e sign ds ∧ digitsValue ds < maxExponent ∧
     t = e :: (sign ++ ds)
 
 /-- `number`, under the exponent limit. -/
@@ -308,8 +312,35 @@ theorem jStringWithin_jString {t : Text} (h : JStringWithin t) : JString t := by
   exact ⟨cs, scalarChar_star_strChar hcs, rfl⟩
 
 theorem expWithin_exp {t : Text} (h : ExpWithin t) : Exp t := by
-  obtain ⟨e, s, ds, hp, _, _, rfl⟩ := h
+  obtain ⟨e, s, ds, hp, _, rfl⟩ := h
   exact ⟨e, s, ds, hp, rfl⟩
+
+/-- Leading zeros add nothing to a digit string's value. -/
+theorem digitsValue_zeros_append (z : Nat) (ds : Text) :
+    digitsValue (List.replicate z '0' ++ ds) = digitsValue ds := by
+  unfold digitsValue
+  rw [List.foldl_append]
+  congr 1
+  induction z with
+  | zero => rfl
+  | succ k ih => rw [List.replicate_succ', List.foldl_append, ih]; rfl
+
+/-- **Regression theorem (J1): the exponent limit is on the
+value, never the spelling.** Prefix any exponent within the limit with any
+number of zeros and it stays within the limit — so `JsonValue.parse_complete`
+accepts `1e00001` and `1E+00999`, as RFC 8259 §6 requires (`exp = e [ minus /
+plus ] 1*DIGIT` has no leading-zero rule, unlike `int`). False for the old
+`ExpWithin`, which also demanded at most four digits: `z = 5` refutes it. -/
+theorem expWithin_leading_zeros {e : Char} {sign ds : Text} (hp : ExpParts e sign ds)
+    (hv : digitsValue ds < maxExponent) (z : Nat) :
+    ExpWithin (e :: (sign ++ (List.replicate z '0' ++ ds))) := by
+  obtain ⟨he, hs, hne, hds⟩ := hp
+  refine ⟨e, sign, List.replicate z '0' ++ ds, ⟨he, hs, by simp [hne], ?_⟩, ?_, rfl⟩
+  · intro c hc
+    rcases List.mem_append.1 hc with hc | hc
+    · rw [List.eq_of_mem_replicate hc]; unfold Digit Range; decide
+    · exact hds c hc
+  · rw [digitsValue_zeros_append]; exact hv
 
 theorem numberWithin_number {t : Text} (h : NumberWithin t) : Number t := by
   obtain ⟨m, i, f, x, hm, hi, hf, hx, rfl⟩ := h

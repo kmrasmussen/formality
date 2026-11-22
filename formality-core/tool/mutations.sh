@@ -10,7 +10,7 @@
 # `ImportGuard` (globbed: `ImportGuard.SelfTest` and its fixtures pin
 # `#forbid_runtime_imports` failing and passing). Run it under a memory cap:
 # a mutant can make elaboration unbounded.
-# The driver, its exit codes (0 / 1 survived / 2 stale) and `retire` are
+# The driver, its exit codes (0 / 1 survived / 2 stale / 3 duplicate label) and `retire` are
 # tool/mutation-driver.sh's (this package's own); the workspace's CI runs
 # `--check` on every table.
 #

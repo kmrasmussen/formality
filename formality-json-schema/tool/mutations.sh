@@ -256,6 +256,30 @@ mutate "N4 numbers compared as written (1.0 is not 1), not by value (Core §4.2.
 mutate "N5 an object enum compared member by member in order (Core §4.2.2: unordered)" JsonSchema2020/Validate.lean \
   '    | .obj ms, .obj ns => ms.length == ns.length && membersIn ms ns' \
   '    | .obj ms, .obj ns => ms.length == ns.length && membersIn ms ns && (ms.map (·.1)) == (ns.map (·.1))' suite:jsonschematest
+# --- Refusal (S1, 2026-11-17): a repeated name is refused, and no
+# negation turns the refusal into acceptance (JsonSchema2020/Refusal.lean).
+mutate "D1 the verdict skips the refusal: two-valued again, so not(type object) accepts {a:1,a:2}" JsonSchema2020/Refusal.lean \
+  '  match refusal? s v with
+  | some k => .refused k' \
+  '  match (none : Option String) with
+  | some k => .refused k' breaks:verdict_refused_iff
+mutate "D2 a refusal under not is not looked for (the operand of not is skipped)" JsonSchema2020/Refusal.lean \
+  '  (match _hn : s.not with | some n => refusal? n v | none => none).or <|' \
+  '  (none : Option String).or <|' breaks:refusal?_isSome_iff
+mutate "D3 the not rule is dropped from the specification too (then the Spec must stop it)" JsonSchema2020/Refusal.lean \
+  '  | not {s : Schema} {v : JsonValue} {n : Schema} : s.not = some n → Refused n v → Refused s v' \
+  '  | not {s : Schema} {v : JsonValue} {n : Schema} : s.not = some n → Refused n v → s.not = none → Refused s v' breaks:Refused.negation
+mutate "D4 enum/const do not refuse (the 2026-11-16 constrainsObjects alone): not(const {a:1}) accepts {a:1,a:1}" JsonSchema2020/Refusal.lean \
+  '  (if s.enum.isSome || s.const.isSome then repeatedName? v else none).or <|' \
+  '  (none : Option String).or <|' breaks:refusal?_isSome_iff
+# --- Opening a published schema (`Json.Schema.opened`, JsonSchema2020/Opened.lean)
+# Moved from the web framework with the operation (2026-11-19), where it was
+# P4 of the framework's table: the property is now a theorem
+# (`opened_open`: no closed node anywhere); over `Lean.Json` it was fuel and
+# only the framework's API test caught this.
+mutate "OP1 opened leaves additionalProperties as it was (the framework's P4)" JsonSchema2020/Opened.lean \
+  "    additionalProperties := s.additionalProperties.map fun _ => {}" \
+  "    additionalProperties := s.additionalProperties" breaks:opened_open
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

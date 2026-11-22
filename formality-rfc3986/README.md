@@ -65,7 +65,7 @@ a scheme's default port is always the caller's argument.
 | Percent-decoding undoes percent-encoding, whatever characters are kept | `Rfc3986.Percent.decode_encode` | `Rfc3986/Percent.lean` |
 | Text encoded by `encodeText` is in the language of every component admitting `*( unreserved / pct-encoded )` | `Rfc3986.Percent.encode_unreserved_lang` | `Rfc3986/Percent.lean` |
 | A component whose decoding contains octet 0 has no text (§7.3) | `Rfc3986.Percent.decodeText_nul` | `Rfc3986/Percent.lean` |
-| §5.2's target is a valid URI exactly when it is not an authority-less path beginning with `//`; the typed resolution succeeds exactly then | `Rfc3986.Components.resolve_valid_iff`, `Rfc3986.AbsoluteUri.resolve?_isSome_iff` | `Rfc3986/Resolve.lean` |
+| §5.2's target is a valid URI exactly when it is not an authority-less path beginning with `//`; the typed resolution is total — that one case is written with a `/.` prefix (a declared choice, U2), whose path means §5.2's after remove_dot_segments, and the target parses back as itself | `Rfc3986.Components.resolve_valid_iff`, `Rfc3986.AbsoluteUri.resolve`, `Rfc3986.AbsoluteUri.resolve_eq_rfc`, `Rfc3986.AbsoluteUri.resolve_path`, `Rfc3986.AbsoluteUri.parse_resolve` | `Rfc3986/Resolve.lean` |
 | Strict resolution keeps a reference's scheme and authority, and rejects the non-strict resolver the RFC permits (which turns `http:g` into `http://a/b/c/g`) | `Rfc3986Test.strictSpec` | `test/Rfc3986Test.lean` |
 | remove_dot_segments is idempotent | `Rfc3986.removeDotSegments_idem` | `Rfc3986/Resolve.lean` |
 | Syntax-based normalization is idempotent: a normal form normalizes to itself; likewise scheme-based normalization | `Rfc3986.Uri.normalize?_idem`, `Rfc3986.Uri.normalizeScheme?_idem` | `Rfc3986/Normalize.lean` |
@@ -104,18 +104,25 @@ theorems (first measurement, 2026-10-23).
   The test suite runs the §5.4 examples, the accept and refuse lists, the
   normalization cases and the dereference checks through the compiled entry
   points.
-* **When normalization fails is only half proved.** `Uri.normalize?` returns
-  `none` exactly when the normalized components are not a URI, and the only
-  way known to cause that is an authority-less path that remove_dot_segments
-  turns `//`-initial (`s:/.//c`). That nothing else makes it `none` is **not
-  proved**. (For resolution the corresponding statement is proved:
-  `Rfc3986.Components.resolve_valid_iff`.)
-* **§5.2's target is not always a URI, and the RFC is silent on it.** Base
-  `s:/a/b` with reference `..//c` gives the path `//c` with no authority, whose
-  recomposition `s://c` reads back with authority `"c"`. This library returns
-  `none` for it rather than produce a different URI. The WHATWG URL Standard
-  instead serializes such a path with a `/.` prefix; neither choice is
-  declared as a strengthening yet.
+* **That normalization never fails is not proved.** `Uri.normalize?` returns
+  `none` exactly when the normalized components are not a URI. The one known
+  cause — an authority-less path that remove_dot_segments turns `//`-initial
+  (`a:/..//`) — is gone since 2026-11-17 (the `/.` guard, below). What remains
+  unproved is that percent-normalization and case-folding keep every component
+  in its grammar; until it is, `normalize?` stays an `Option` (resolution is
+  total: `Rfc3986.AbsoluteUri.resolve`).
+* **§5.2's target is not always a URI, and the RFC is silent on it — a
+  declared choice.** Base `s:/a/b` with reference `..//c` gives the path `//c`
+  with no authority, whose recomposition `s://c` would read back with
+  authority `"c"`. Since 2026-11-17 (Kasper's decision; finding U2,
+  from the differential farm) such a path is written with a `/.`
+  prefix, `s:/.//c`, as the WHATWG URL Standard and uriparser write it, in
+  both resolution and normalization; before, both returned `none`. The prefix
+  is a dot-segment remove_dot_segments takes away again
+  (`removeDotSegments_dotGuardPath`), so it is the one place a normal form
+  keeps a dot-segment, against §6.2.2.3's "should remove" — removing it gives
+  a different URI. A server that refuses request paths holding a dot-segment
+  (`Normalize.hasDotSegment`) refuses such a normal form too.
 * **Host values: the shape is proved, the reading by example.**
   `Authority.hostValue` computes IPv4 and IPv6 hosts as numbers so that a
   filter cannot compare spellings (§7.4). Proved for every string of the
@@ -213,21 +220,21 @@ long URL. It needs nothing beyond the toolchain.
 
 ## Depending on it
 
-`formality-rfc3986` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.1.0`
+`formality-rfc3986` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-rfc3986"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.1.0"
+rev = "v0.3.0"
 subDir = "formality-rfc3986"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-rfc3986» from git "https://github.com/kmrasmussen/formality" @ "v0.1.0" / "formality-rfc3986"
+require «formality-rfc3986» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-rfc3986"
 ```
 
 It requires `formality-core`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

@@ -7,7 +7,7 @@
 # the `Json` library (roots `Json`, `Json.All`) or of `jsontest`, whose module
 # holds the derived types, their kernel-checked wire forms, the handler's
 # pinned refusals and `uniqueNamesSpec`. Run under a memory cap (a
-# Lean build here can take many gigabytes). The driver, its exit codes (0 / 1 survived / 2 stale)
+# Lean build here can take many gigabytes). The driver, its exit codes (0 / 1 survived / 2 stale / 3 duplicate label)
 # and `retire` are formality-core/tool/mutation-driver.sh's.
 #
 # Started 2026-11-11 with the package. Several entries are
@@ -124,6 +124,31 @@ mutate "D3 the handler states a structure's bound as +2 while proving +1" Json/D
 mutate "D2 a list's bound forgets the array's own level" Json/Depth.lean \
   'instance {α : Type u} [Encode α] {d : Nat} [EncodeDepth α d] : EncodeDepth (List α) (d + 1) :=' \
   'instance {α : Type u} [Encode α] {d : Nat} [EncodeDepth α d] : EncodeDepth (List α) d :=' unrepresentable
+# `@[json_omit_default]` (2026-11-22). A field equal to its
+# declared default is written by no member and read from absence; the tests
+# that matter are the canonical form (`memberOfDefault_eq_nil_iff`, the wire
+# `rfl`s) and the round trip, which cannot see the wire rule by itself.
+mutate "O1 an omitted-default member is written even at its default" Json/Object.lean \
+  '  if a = d then [] else [(k, encode a)]' \
+  '  [(k, encode a)]' breaks:memberOfDefault_eq_nil_iff
+mutate "O2 an absent omitted-default member is refused instead of read as its default" Json/Object.lean \
+  '  | none => .ok d' \
+  '  | none => .error (.here .missing)' breaks:Agree.fieldDefault
+mutate "O3 a present omitted-default member is read as the default, whatever it holds" Json/Object.lean \
+  '  | some v => decode v' \
+  '  | some _ => .ok d' breaks:Agree.fieldDefault
+mutate "O4 the canonical reader accepts a text that is not the value's encoding" Json/Text.lean \
+  '    | .ok a => if encode a = v then .ok a else .error .notCanonical' \
+  '    | .ok a => .ok a' breaks:readCanonical_canonical
+mutate "O5 a recursive omitted-default member is written even at its default" Json/Recursive.lean \
+  '  fun a h => if a = d then none else some (e a h)' \
+  '  fun a h => some (e a h)' breaks:LawfulF.omitDefault
+mutate "O6 a recursive omitted-default member refuses absence instead of its default" Json/Recursive.lean \
+  '  | none => .ok dflt' \
+  '  | none => .error (.here .missing)' breaks:LawfulF.omitDefault
+mutate "O7 the handler ignores @[json_omit_default] (the attribute is applied but not read)" Json/Derive.lean \
+  '    | some p => isOmitDefault p' \
+  '    | some _ => pure false' breaks:config_wire
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

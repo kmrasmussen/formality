@@ -7,7 +7,7 @@
 # the `Rfc8949` library, where the theorem that rules it out is stated. Run
 # under a memory cap: a mutated proof can make elaboration use far more
 # memory than the original does.
-# The driver, its exit codes (0 / 1 survived / 2 stale) and `retire` are
+# The driver, its exit codes (0 / 1 survived / 2 stale / 3 duplicate label) and `retire` are
 # formality-core/tool/mutation-driver.sh's.
 #
 # Started 2026-11-11 with the ByteArray path: `Rfc8949.Bytes`' fast encoder
@@ -57,6 +57,33 @@ mutate "B9 pushBe shifts one byte too far" Rfc8949/Bytes.lean \
 mutate "B10 encInto writes a map's value before its key" Rfc8949/Bytes.lean \
   '  | (k, v) :: kvs => pairsInto (encInto (encInto acc k) v) kvs' \
   '  | (k, v) :: kvs => pairsInto (encInto (encInto acc v) k) kvs' breaks
+# The encoder's domain (2026-11-17): what `EncodableValue` admits
+# is exactly what the deterministic encoder spells well-formed.
+mutate "E1 encodable admits the reserved simple values 24–31 (f8 18 is emitted)" Rfc8949/Value.lean \
+  '  | .simple v => decide (v < 24 ∨ (32 ≤ v ∧ v < 256))' \
+  '  | .simple v => decide (v < 256)' breaks:toDet_shaped
+mutate "E2 encodable admits 2^64 (1b 00…00, the encoding of 0, is emitted)" Rfc8949/Value.lean \
+  '  | .uint n => decide (n < 2 ^ 64)' \
+  '  | .uint n => decide (n ≤ 2 ^ 64)' breaks:toDet_shaped
+# E3: the encoder of before 2026-11-17, reached the only way left — a
+# conversion that lets every `Value` through. It has no proof to give.
+mutate "E3 toEncodable? lets every Value through (the total encoder of before 2026-11-17)" Rfc8949/Value.lean \
+  '  if h : v.encodable = true then some ⟨v, h⟩ else none' \
+  '  some ⟨v, rfl⟩' unrepresentable
+# The run-time item encoder's domain (2026-11-17): every run-time
+# encoder takes a `ShapedItem`, and what `shaped` admits is exactly what the
+# decoder gives back.
+mutate "S1 shaped admits an argument wider than its width (.uint .w1 300, 18 2c = 44, is written)" Rfc8949/Item.lean \
+  '  | .uint w n => w.fits n' \
+  '  | .uint w n => true' breaks:encode_cons
+mutate "S2 simpleShaped admits the two-byte simple values below 32 (f8 18 is written)" Rfc8949/Item.lean \
+  '  | .w1 => decide (32 ≤ v ∧ v < 256)' \
+  '  | .w1 => decide (v < 256)' breaks:leaf_complete
+# S3: the run-time item encoder of before 2026-11-17, reached the only way
+# left — a conversion that lets every `Item` through. It has no proof to give.
+mutate "S3 toShaped? lets every Item through (the run-time encoder of before 2026-11-17)" Rfc8949/Item.lean \
+  '  if h : shaped x = true then some ⟨x, h⟩ else none' \
+  '  some ⟨x, rfl⟩' unrepresentable
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

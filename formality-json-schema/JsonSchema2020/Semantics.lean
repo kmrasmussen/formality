@@ -587,9 +587,4 @@ decreasing_by
     | (have := Schema.sizeOf_then_lt s ‹_›; omega)
     | (have := Schema.sizeOf_else_lt s ‹_›; omega)
 
-/-- **`validate` is `Valid`**: the public entry point decides the
-specification. -/
-theorem validate_ok_iff (s : Schema) (v : JsonValue) : validate s v = .ok () ↔ Valid s v :=
-  validateJson_ok_iff s v
-
 end Json.Schema

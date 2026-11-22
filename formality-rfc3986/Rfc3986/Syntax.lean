@@ -165,6 +165,11 @@ theorem host_excludes : ∀ c ∈ ['@', '/', '?', '#'], Grammar.host.mayContain 
 theorem port_excludes : ∀ c ∈ ['@', ':', '/', '?', '#', '['], Grammar.port.mayContain c = false := by decide
 theorem pathRule_excludes : ∀ s a, ∀ c ∈ ['?', '#'], (pathRule s a).mayContain c = false := by decide
 theorem query_excludes : Grammar.query.mayContain '#' = false := by decide
+/-- **RFC 3986 §4.3's `absolute-URI` can contain no `#`**: the fragment
+delimiter has no place in the grammar, so every string of it — every
+`AbsoluteUri`'s (`AbsoluteUri.lang_toString`) — is without one. What makes "no
+fragment" a fact about an absolute URI rather than a check on a string. -/
+theorem absoluteURI_excludes : Grammar.absoluteURI.mayContain '#' = false := by decide
 theorem ipInner_excludes : (IPv6address ⫽ IPvFuture).mayContain ']' = false := by decide
 theorem ipv4_regName_excludes : ∀ c ∈ [':', '['], (IPv4address ⫽ regName).mayContain c = false := by decide
 theorem segmentNzNc_colon : segmentNzNc.mayContain ':' = false := by decide

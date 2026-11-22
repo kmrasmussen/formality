@@ -211,6 +211,58 @@ theorem Value.encodablePairs_eq (kvs : List (Value × Value)) :
   | nil => rfl
   | cons kv kvs ih => obtain ⟨k, v⟩ := kv; simp [Value.encodablePairs, ih, Bool.and_assoc]
 
+/-- **A data item §3 can encode** — what every public encoder takes
+`Value` admits more than CBOR can spell: `.uint (2 ^ 64)` is
+not one of §2's "integers in the range -2^(64)..2^(64)-1", and `.simple 24`
+is a reserved simple value (§3.3). An encoder total over `Value` must emit
+*something* for them, and what it emitted until 2026-11-17 was a well-formed
+encoding of a different value (`1b 00…00`, the integer 0) or bytes §3.3 says
+an encoder "MUST NOT issue" (`f8 18`). Over `EncodableValue` there is no such
+input: the defect has no inhabitant.
+
+Why a proof beside the value rather than a `Value` with bounded fields
+(`uint : UInt64 → Value`, …): §3 bounds *lengths* too — a byte string, an
+array or a map of 2^64 entries has no head — and a `List`'s length is bounded
+by no type, so a bounded-field `Value` would still need this proof for its
+lengths, while changing `Item.value`, the decoder's denotation, for every
+client.
+`Value.toEncodable?` decides it; a deterministic item's value has it
+(`Item.value_encodable`). -/
+structure EncodableValue where
+  /-- The data item. -/
+  value : Value
+  /-- …within §3's bounds (`Value.encodable`). -/
+  encodable : value.encodable = true
+  deriving DecidableEq
+
+/-- The data item, if §3 can encode it: `none` exactly when it cannot
+(`toEncodable?_eq_none_iff`).
+`@[expose]`d: a public name — the identity behind `encodable`'s check; its
+body is its meaning. -/
+@[expose] def Value.toEncodable? (v : Value) : Option EncodableValue :=
+  if h : v.encodable = true then some ⟨v, h⟩ else none
+
+theorem Value.toEncodable?_eq_some_iff {v : Value} {e : EncodableValue} :
+    v.toEncodable? = some e ↔ e.value = v := by
+  unfold Value.toEncodable?
+  split
+  · obtain ⟨w, hw⟩ := e
+    simp only [Option.some.injEq, EncodableValue.mk.injEq]
+    exact eq_comm
+  · rename_i h
+    simp only [reduceCtorEq, false_iff]
+    intro he; exact h (he ▸ e.encodable)
+
+theorem Value.toEncodable?_eq_none_iff {v : Value} :
+    v.toEncodable? = none ↔ v.encodable = false := by
+  unfold Value.toEncodable?; split <;> simp_all
+
+theorem EncodableValue.toEncodable?_value (e : EncodableValue) : e.value.toEncodable? = some e :=
+  Value.toEncodable?_eq_some_iff.mpr rfl
+
+theorem EncodableValue.ext {a b : EncodableValue} (h : a.value = b.value) : a = b := by
+  obtain ⟨_, _⟩ := a; obtain ⟨_, _⟩ := b; simp_all
+
 /-! ## Bytewise lexicographic order (§4.2.1) -/
 
 /-- `a` sorts strictly before `b` in bytewise lexicographic order: at the

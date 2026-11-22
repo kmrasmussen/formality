@@ -12,6 +12,9 @@ against formality-json's `Encode` rather than `Lean.ToJson`. The member level
 module
 
 public import JsonSchema2020.Bridge
+-- `validateJson_type_object_complete`: the cookbook's own reading of
+-- `"type":"object"`, for `BoundedObject`'s schema (`boundedObject_schema_only_objects`).
+public import JsonSchema2020.Completeness
 public import Json.Codec
 -- `JsonValue.Bounded d`'s codec (`Encode`, `Decode`), for its instances below.
 public import Json.Depth
@@ -31,7 +34,7 @@ public section
 
 * `Json.Schema.HasSchema α` — the schema of `α`'s JSON form.
 * `Json.Schema.Conforms α` — **every value the encoder writes validates
-  against that schema**: `validate (schemaOf α) (encode a) = .ok ()`. What a
+  against that schema**: `validateJson (schemaOf α) (encode a) = .ok ()` (the two-valued core; `validate` agrees on every value that repeats no name, `validate_of_unique`). What a
   server publishes for a response is then a true statement about every
   response it can send. (The other direction — the schema admits only what the
   decoder reads — is not stated; README.md, "The honest wall".)
@@ -467,5 +470,53 @@ theorem bounded_decode_of {d : Nat} {v : JsonValue} (hr : repeatIn v = none)
     | some b => (.ok b : Except DecodeError (Bounded d))
     | none => .error (.here (.tooDeep d))) = _
   rw [Bounded.check?_eq_some hd]
+
+/-! ## `JsonValue.BoundedObject d`: a bounded object
+
+`BoundedObject d` is `Bounded d` refined to objects that name no member twice.
+Its schema is therefore the one MCP's `"structuredContent"` is declared with in
+the 2026-07-28 schema, `{"type":"object"}` open — not `{}`. The schema and the
+type agree in the direction that matters (every value validates,
+`conformsBoundedObject`), and the schema has the object rule the type has
+(`boundedObject_schema_only_objects`). 2020-12 still cannot state the depth,
+so the bound is the type's, exactly as for `Bounded`. -/
+
+open Rfc8259.JsonValue (BoundedObject) in
+/-- **`BoundedObject d`'s schema is an open object.** -/
+instance {d : Nat} : HasSchema (BoundedObject d) := ⟨Schema.openObject []⟩
+
+open Rfc8259.JsonValue (BoundedObject) in
+/-- **The published schema says `type: object`** — the refinement
+`BoundedObject` makes, stated where a consumer reads it. -/
+theorem boundedObject_schema_type (d : Nat) :
+    (schemaOf (BoundedObject d)).type = [.object] := rfl
+
+open Rfc8259.JsonValue (BoundedObject) in
+/-- **Every `BoundedObject` validates against its schema.** -/
+theorem boundedObject_schema_admits {d : Nat} (b : BoundedObject d) :
+    validateJson (schemaOf (BoundedObject d)) b.val = .ok () := by
+  obtain ⟨ms, hms⟩ := b.isObject
+  rw [hms]
+  change validateJson (Schema.openObject []) (.obj ms) = .ok ()
+  apply validateJson_openObject_correct [] [] ms
+  · have hd := b.distinct
+    rw [hms, JsonValue.duplicateName?_eq, JsonValue.names_obj] at hd
+    exact (Parse.firstRepeated_eq_none_iff _).mp hd
+  · simp [checkRequired]
+  · simp [validateProps]
+
+open Rfc8259.JsonValue (BoundedObject) in
+/-- Every `BoundedObject d` validates against `{"type":"object"}`. -/
+instance conformsBoundedObject {d : Nat} : Conforms (BoundedObject d) :=
+  ⟨fun b => boundedObject_schema_admits b⟩
+
+open Rfc8259.JsonValue (BoundedObject) in
+/-- **What the schema admits is an object**: the object rule the type carries
+is also the schema's. This is what `{}` lacks, and what refutes it as the
+schema of a bounded object (`JsonSchemaTest.boundedObjectTruthSpec`). -/
+theorem boundedObject_schema_only_objects {d : Nat} {v : JsonValue}
+    (h : validateJson (schemaOf (BoundedObject d)) v = .ok ()) :
+    ∃ ms, v = .obj ms :=
+  validateJson_type_object_complete rfl h
 
 end Json.Schema

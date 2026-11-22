@@ -29,8 +29,8 @@ measured).
 * **The `Lean.Json` view** (transitional, outside the umbrella): `Lean.Json`'s
   parser and printer under their old names, derived from `JsonValue`.
 
-Split out of formality-parse on 2026-11-14 (slice S1 of the parse split); the
-combinators and their theory stay there. The namespace is `Rfc8259`.
+Split out of formality-parse on 2026-11-14; the parser combinators and their
+theory stay there. The namespace is `Rfc8259`.
 
 **Requires** Lean `v4.35.0` and two other Formality packages: `formality-parse`
 (the combinators, `Parse.Error`, the round-trip vocabulary) and
@@ -104,8 +104,12 @@ not proved, what is only tested, and what is trusted.
 ### Totality is not resource safety
 
 * **`[123123e100000]`**, thirteen bytes from JSONTestSuite, once made the parser
-  evaluate `10 ^ 100000` and panic. The bound is now: at most four exponent
-  digits, checked before any conversion, and a value below 1000.
+  evaluate `10 ^ 100000` and panic. The bound is now on the exponent's value:
+  below 1000, read by a fold that saturates at 1000 (`digitsToNatSat`), so
+  no conversion ever builds a large number and leading zeros (`1e00001`, which
+  §6 allows) are read, not refused. Until 2026-11-17 a four-digit count was
+  checked first, which refused `1e00001` (J1, found by the
+  differential farm).
 * **A number's mantissa has no digit limit**, and converting it is quadratic in
   its digit count. The body size a server accepts is the only bound.
 * **The depth limit (512) is a convention, not a derived bound.** The theorem
@@ -228,21 +232,21 @@ plausible wrong implementation that must make `lake build` fail.
 
 ## Depending on it
 
-`formality-rfc8259` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.1.0`
+`formality-rfc8259` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-rfc8259"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.1.0"
+rev = "v0.3.0"
 subDir = "formality-rfc8259"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-rfc8259» from git "https://github.com/kmrasmussen/formality" @ "v0.1.0" / "formality-rfc8259"
+require «formality-rfc8259» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-rfc8259"
 ```
 
 It requires `formality-core`, `formality-parse`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

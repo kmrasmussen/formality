@@ -6,7 +6,7 @@
 # Each entry is a plausible wrong implementation; each must BREAK the build of
 # the `Rfc6901` library (roots `Rfc6901` and `Rfc6901.All`), where the theorems
 # that rule it out are stated. Run under a memory cap: a mutant can send
-# elaboration into unbounded memory use. The driver, its exit codes (0 / 1 survived / 2 stale) and `retire`
+# elaboration into unbounded memory use. The driver, its exit codes (0 / 1 survived / 2 stale / 3 duplicate label) and `retire`
 # are formality-core/tool/mutation-driver.sh's.
 #
 # Moved from formality-parse's table with the package (2026-11-14, when RFC

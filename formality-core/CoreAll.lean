@@ -6,6 +6,7 @@ import Spec.Yields
 import Check
 import Check.Race
 import Check.Invocation
+import Check.Reads
 import KernelDecide
 import LeanFree
 import Mints
@@ -63,6 +64,9 @@ pinned like `Spec` and `Check`; `DiscardedWait` (the command) carries
 
 /-- info: run-time import closure of Check.Invocation clear of [Lean, Lake] -/
 #guard_msgs in #forbid_runtime_imports from Check.Invocation : Lean Lake
+
+/-- info: run-time import closure of Check.Reads clear of [Lean, Lake] -/
+#guard_msgs in #forbid_runtime_imports from Check.Reads : Lean Lake
 
 /-- info: run-time import closure of KernelDecide clear of [Lean, Lake] -/
 #guard_msgs in #forbid_runtime_imports from KernelDecide : Lean Lake

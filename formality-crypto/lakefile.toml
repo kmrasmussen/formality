@@ -1,0 +1,56 @@
+name = "formality-crypto"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "The crypto interface and its specifications (SHA-256, HMAC, HKDF, key types, AEAD formats), linking no C"
+# formality-crypto — the pure half of the crypto family. It holds what a
+# program states about cryptography: the operations (`Crypto.Prim.Core`), the
+# specifications (FIPS 180-4 SHA-256, RFC 2104 HMAC, RFC 5869 HKDF), the key
+# types and the formats over an AEAD. It links NO OpenSSL and its lakefile
+# discovers nothing, so it builds on a machine with no Nix and no OpenSSL.
+#
+# The host that answers the interface natively — `c/crypto.c`, the `@[extern]`
+# bindings, the named axioms relating them to the specifications — is
+# the OpenSSL host package, which requires this package (split 2026-11-18).
+# A Worker is the other host (WebCrypto), outside this tree's
+# C. The host's modules are `CryptoOpenssl.*`, a root of their own: Lean resolves
+# a module's root component to ONE `LEAN_PATH` entry, so two packages cannot
+# share a root. This package keeps `Crypto.*`, what a stranger imports;
+# namespaces did not change with the split.
+#
+# The reviewer's notes for the whole family and the specification texts stay in
+# the workspace;
+# the suite, the vectors under test/ and the C are the host's.
+defaultTargets = ["Crypto", "cryptopuretest"]
+# Warnings are errors, so a build can never persist a lint entry. Lean records
+# every linter warning in the module's .olean (`Lean.Linter.lintLogExt`, the
+# entry carries `m.fileName`, the ABSOLUTE source path Lake passed on the
+# command line), so ONE warning makes the .olean — and every importer's cache
+# key — a function of the build directory. A warning-free package has no
+# such entry, so its outputs do not depend on where it was built.
+leanOptions = {warningAsError = true}
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# RFC 4648 (base64url for tokens and root keys). Pure Lean.
+[[require]]
+name = "formality-rfc4648"
+path = "../formality-rfc4648"
+
+[[lean_lib]]
+name = "Crypto"
+roots = ["Crypto"]
+globs = ["Crypto.+"]
+
+# The published vectors through the pure definitions (`test/CryptoPureTest.lean`).
+# The suite requires formality-core for `Check`, as every suite does; the library
+# above imports none of it. The root has the package's name, not `Test`: on a
+# shared LEAN_PATH one package's `Test` shadows another's.
+[[lean_exe]]
+name = "cryptopuretest"
+root = "CryptoPureTest"
+srcDir = "test"

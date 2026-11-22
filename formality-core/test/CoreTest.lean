@@ -255,7 +255,7 @@ def mutationDriverSuite : CheckM Unit := do
   IO.FS.createDirAll (m / "M")
   IO.FS.createDirAll (m / "tool")
   -- Built by this package's own toolchain, never elan's default.
-  IO.FS.writeFile (m / "lean-toolchain") (← IO.FS.readFile (pkg / "lean-toolchain"))
+  Check.Invocation.pinFixtureToolchain m
   for (p, c) in mutPkgFiles do IO.FS.writeFile (m / p) c
   let tableFor (libs : String) (es : List String) : String :=
     s!"#!/usr/bin/env bash\nMUT_LIBS=({libs})\nmutations() \{\n" ++ String.join (es.map (· ++ "\n"))
@@ -296,6 +296,25 @@ def mutationDriverSuite : CheckM Unit := do
   let ns ← run #["--check"]
   check "a suite the lakefile does not declare is STALE (exit 2)"
     (ns.exitCode == 2 && (ns.stdout.splitOn "suite 'nosuite' is not a lean_exe").length > 1) ns.stdout
+  -- 3b. Labels are EXACT, and a duplicate label is refused (2026-11-21).
+  -- ONLY=R1 used to select R1 and R10–R15 by prefix on the whole name; it now
+  -- compares the first word, and ONLY='R1*' is the documented prefix form. A
+  -- label that names two entries is a table defect (exit 3): with exact
+  -- selection, otherwise `ONLY=R1` would build two different mutants.
+  IO.FS.writeFile tbl (table [entry "R1" "M.lean \"n + n\" \"n + n + 1\" breaks",
+    entry "R10" "M.lean \"n * 3\" \"n * 2\" breaks"])
+  let r1 ← run #["--check"] #[("ONLY", some "R1")]
+  check "ONLY=R1 selects exactly R1, not R10"
+    (r1.exitCode == 0 && (r1.stdout.splitOn "preflight: 1 entry").length > 1) r1.stdout
+  let r1all ← run #["--check"] #[("ONLY", some "R1*")]
+  check "ONLY='R1*' selects R1 and R10 (the prefix form)"
+    (r1all.exitCode == 0 && (r1all.stdout.splitOn "preflight: 2 entries").length > 1) r1all.stdout
+  IO.FS.writeFile tbl (table [entry "D1" "M.lean \"n + n\" \"n + n + 1\" breaks",
+    entry "D1" "M.lean \"n * 3\" \"n * 2\" breaks"])
+  let d1 ← run #["--check"]
+  check "a duplicate label is refused (exit 3), naming both entries"
+    (d1.exitCode == 3 && (d1.stdout.splitOn "DUPLICATE LABEL D1").length > 1
+      && (d1.stdout.splitOn "@").length > 2) d1.stdout
   -- 4. A mutation in a DEPENDENCY, built from the dependent (a downstream
   -- table that edits a file of a package it requires). Lake prints the error path
   -- relative to the module's own package (`M.lean`), not to the package being
@@ -306,7 +325,7 @@ def mutationDriverSuite : CheckM Unit := do
   -- classifier before the fix reported `ok … (killed by M.lean:21)`.
   let n := root / "n"
   IO.FS.createDirAll (n / "tool")
-  IO.FS.writeFile (n / "lean-toolchain") (← IO.FS.readFile (pkg / "lean-toolchain"))
+  Check.Invocation.pinFixtureToolchain n
   IO.FS.writeFile (n / "lakefile.toml")
     "name = \"n\"\ndefaultTargets = [\"N\"]\n\n[[require]]\nname = \"m\"\npath = \"../m\"\n\n\
 [[lean_lib]]\nname = \"N\"\n"
@@ -350,6 +369,71 @@ def mutationDriverSuite : CheckM Unit := do
     "error: M.lean:3:0: Unknown identifier `x`\nerror: M/Theory.lean:5:0: unsolved goals\n"
   check "a name error in a def elsewhere beside a kill: VACUOUS (its sorry cascades)"
     (inDef.startsWith "VACUOUS\ta name error in triple") inDef
+  -- 5b. The same classifier on BAZEL's spelling of a refusal. A
+  -- Bazel compile action leaves Lean's own line — `FILE:LINE:COL: error: …`,
+  -- not Lake's `error: FILE:LINE:COL: …` — and its paths start at the TREE
+  -- ROOT, not at the package. Read as nothing, every `--bazel` `breaks` comes
+  -- back VACUOUS: the engine would say no property refused any mutant, for
+  -- ever, and the report would be believed.
+  let classifyIn (dir file log : String) : IO String := do
+    let script := (root / "formality-core" / "tool" / "mutation-classify.py").toString
+    let args := #["-I", script, "classify", dir, file, "1", "1", "breaks"]
+    let c ← IO.Process.spawn
+      { cmd := "python3", args, cwd := some m, stdin := .piped, stdout := .piped, stderr := .inherit }
+    let (stdin, c) ← c.takeStdin
+    stdin.putStr log
+    stdin.flush
+    let out ← c.stdout.readToEnd
+    discard <| c.wait
+    return out
+  let bazelInTheorem ← classifyIn root.toString (root / "m" / "M.lean").toString
+    "m/M/Theory.lean:5:0: error: unsolved goals\n"
+  check "a Bazel log's `FILE:LINE:COL: error:` in a theorem: KILLED, by that theorem"
+    (bazelInTheorem.startsWith "KILLED\tby double_zero") bazelInTheorem
+  let bazelAtSite ← classifyIn root.toString (root / "m" / "M.lean").toString
+    "m/M.lean:1:0: error: Unknown identifier `n + nn`\n"
+  check "…and at the mutation itself: VACUOUS (a name error refuses nothing)"
+    (bazelAtSite.startsWith "VACUOUS\ta name error at the mutation itself") bazelAtSite
+  -- 5c. The engine's reading of Bazel's own test summary (`_mut_bazel_verdict`,
+  -- a pure function of the text). `(cached) PASSED` is the whole difference
+  -- between "the mutant survived the suite" and "the mutation never reached
+  -- it": Bazel caches a test by the content of its executable, so a cached
+  -- pass is the baseline's pass, and reading it as a run would turn every
+  -- unreached suite entry red — or, read the other way, a run as cached would
+  -- hide a survivor.
+  let bazelVerdict (out : String) : IO String := do
+    let driver := (root / "formality-core" / "tool" / "mutation-driver.sh").toString
+    let c ← IO.Process.spawn
+      { cmd := "bash",
+        args := #["-c", ". \"$1\"; _mut_bazel_verdict \"$2\"", "_", driver,
+                  "//suites:m.msuite"],
+        cwd := some m, stdin := .piped, stdout := .piped, stderr := .inherit }
+    let (stdin, c) ← c.takeStdin
+    stdin.putStr out
+    stdin.flush
+    let got ← c.stdout.readToEnd
+    discard <| c.wait
+    return got
+  let cached ← bazelVerdict "//suites:m.msuite                            (cached) PASSED in 0.7s\n"
+  check "(cached) PASSED is CACHED — byte-identical to the baseline, not a survivor"
+    (cached.startsWith "CACHED\t") cached
+  let bzRan ← bazelVerdict "//suites:m.msuite                            PASSED in 0.7s\n"
+  check "a suite that RAN and passed is PASSED — a survivor" (bzRan.startsWith "PASSED\t") bzRan
+  let bzFailed ← bazelVerdict
+    "FAIL: //suites:m.msuite (Exit 1) (see x)\n//suites:m.msuite                            FAILED in 0.6s\n"
+  check "a suite that failed is FAILED — a kill" (bzFailed.startsWith "FAILED\t") bzFailed
+  -- 5d. `--bazel` is an ENGINE, not a second preflight: the same stale table
+  -- is still exit 2 with nothing built, and a table that applies in a tree
+  -- with no fbz refuses to be judged by name rather than judging nothing.
+  IO.FS.writeFile tbl (table [entry "N3" "M.lean \"n + n + 1\" \"x\" breaks"])
+  let bzStale ← run #["--bazel", "--check"]
+  check "--bazel --check refuses a stale table (exit 2, nothing built)"
+    (bzStale.exitCode == 2 && (bzStale.stdout.splitOn "pattern occurs 0 times").length > 1) bzStale.stdout
+  IO.FS.writeFile tbl (table [entry "B1" "M.lean \"def unused : Nat := 1\" \"def unused : Nat := 1 + 0\" builds"])
+  let bzNoFbz ← run #["--bazel"]
+  check "--bazel without the tree's fbz refuses to judge, naming it (exit 2)"
+    (bzNoFbz.exitCode == 2 && (bzNoFbz.stderr.splitOn "formality-bazel/bin/fbz").length > 1)
+    bzNoFbz.stderr
   -- 6. Nothing was left mutated.
   checkEq "the scratch package's M.lean is restored"
     (← IO.FS.readFile (m / "M.lean")) ((mutPkgFiles.lookup "M.lean").getD "")
@@ -398,9 +482,8 @@ def probeSuite : CheckM Unit := do
   IO.FS.createDirAll (p / "P")
   IO.FS.createDirAll (p / "tool")
   IO.FS.createDirAll q
-  let tc ← IO.FS.readFile (pkg / "lean-toolchain")
-  IO.FS.writeFile (p / "lean-toolchain") tc
-  IO.FS.writeFile (q / "lean-toolchain") tc
+  Check.Invocation.pinFixtureToolchain p
+  Check.Invocation.pinFixtureToolchain q
   for (f, c) in probePkgFiles do IO.FS.writeFile (p / f) c
   IO.FS.writeFile (q / "lakefile.toml")
     "name = \"q\"\ndefaultTargets = [\"Q\"]\n\n[[require]]\nname = \"p\"\npath = \"../p\"\n\n\
@@ -410,7 +493,7 @@ def probeSuite : CheckM Unit := do
   -- fails unmutated: each is EXCLUDED (printed), and judges nothing.
   let r := root / "r"
   IO.FS.createDirAll r
-  IO.FS.writeFile (r / "lean-toolchain") tc
+  Check.Invocation.pinFixtureToolchain r
   IO.FS.writeFile (r / "lakefile.toml")
     "name = \"r\"\ndefaultTargets = [\"R\"]\n\n[[require]]\nname = \"p\"\npath = \"../p\"\n\n\
 [[lean_lib]]\nname = \"R\"\n"

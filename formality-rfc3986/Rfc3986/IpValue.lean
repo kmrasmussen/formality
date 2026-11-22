@@ -318,6 +318,14 @@ theorem h16_no_dot {g : List Char} (h : h16.Lang g) : '.' ∉ g := Lang.not_mem 
 
 /-! ### `dec-octet` and `IPv4address` -/
 
+/-- **A `dec-octet` holds no `.`**, so the separator of `IPv4address` cannot
+occur inside one of its octets and splitting at `.` recovers them. Stated as a
+law because a client cannot decide it: `Abnf.mayContain` is not exposed
+(a web framework's IPv4 bind-address proof had to decide it through a
+cross-package `import all`). -/
+theorem decOctet_no_dot {g : List Char} (h : decOctet.Lang g) : '.' ∉ g :=
+  Lang.not_mem h (by decide)
+
 /-- A `DIGIT`'s value is at most 9. -/
 theorem digit_val {x : List Char} (h : DIGIT.Lang x) : ∃ c, x = [c] ∧ 48 ≤ c.toNat ∧ c.toNat ≤ 57 := by
   obtain ⟨c, rfl, h1, h2⟩ := h

@@ -7,7 +7,7 @@
 # the `Parse` library, where the theorems that
 # rule it out are stated. Run it under a memory cap: a mutant can make Lean's
 # memory use grow without bound. The driver, its exit codes (0 / 1 survived /
-# 2 stale) and `retire` are formality-core/tool/mutation-driver.sh's.
+# 2 stale / 3 duplicate label) and `retire` are formality-core/tool/mutation-driver.sh's.
 #
 # The mutations of the grammars that used to live in this package (JSON, HTTP)
 # moved with them to their own packages' tables.

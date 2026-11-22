@@ -1,0 +1,37 @@
+name = "formality-event-stream"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "WHATWG text/event-stream (Server-Sent Events): an encoder no payload can forge an event through, decoder, round trip"
+# formality-event-stream — WHATWG HTML §9.2, Server-Sent Events: the encoder,
+# in which an event name or id that could break a line has no inhabitant and
+# every `data` line break is split as the decoder will read it; the decoder,
+# §9.2.6's algorithm step by step; the injection theorem and the round trip.
+#
+# Split out of formality-parse on 2026-11-14, where
+# it was `Parse.Whatwg.EventStream`; it is `Whatwg.EventStream`. It never used the combinators: the
+# library imports only Lean core and formality-core's `Spec` (`encoderSpec`;
+# the standards packages may import formality-core's proof vocabulary).
+defaultTargets = ["Whatwg", "eventstreamtest"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# The library is named for the standards body, as formality-rfc8259's is for
+# the IETF document: `Whatwg.EventStream` is WHATWG HTML §9.2.
+[[lean_lib]]
+name = "Whatwg"
+roots = ["Whatwg.EventStream"]
+
+# Root named after the package, not `Test`: on a shared LEAN_PATH one
+# package's `Test` shadows another's.
+[[lean_exe]]
+name = "eventstreamtest"
+root = "EventStreamTest"
+srcDir = "test"

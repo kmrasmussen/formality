@@ -107,4 +107,79 @@ theorem decodeText_depth {α : Type u} [Decode α] {s : String} {a : α}
   obtain ⟨v, hv, ha⟩ := decodeText_ok h
   exact ⟨v, hv, JsonValue.parse_depth_le_default hv, ha⟩
 
+/-! ## Canonical text: one spelling per value
+
+`decodeText` reads what a *producer* may legitimately write — members out of
+order, unknown members (ignored), `null` for an absent `Option`, `1.0` for `1`,
+and a defaulted member written explicitly. A configuration file or a store that
+must have **one** text per value (a gate's `gate.json`, an issue store, a
+migration record) cannot accept that freedom: a typo in an optional member's
+name is an unknown member, and ignoring it turns the typo into "absent", in the
+permissive direction.
+
+`readCanonical` accepts exactly the texts whose value is the encoding of what
+they decoded to (`readCanonical_canonical`), which includes every text the
+writer writes (`readCanonical_written`). It is the rule an application's
+canonical reader applies to its own files, stated once for every type, and it
+is where the omitted-default rule becomes visible: the canonical form **omits** a member that equals its
+declared default (`memberOfDefault_eq_nil_iff`), so an older file that never
+named the field is canonical, and a file that spells the default is refused.
+-/
+
+/-- Why a text did not read as a canonical value: it is not a JSON text, its
+value does not decode (`read`), or it decodes but is not the encoding of what
+it decoded to (`notCanonical`). -/
+inductive CanonicalError where
+  /-- Not a JSON text, or a value the type refuses. -/
+  | read (e : ReadError)
+  /-- A value that decodes, but is not the encoding of what it decoded to: a
+  member the type would drop, a member out of order, or a value spelt another
+  way (a defaulted member written explicitly). -/
+  | notCanonical
+
+instance : ToString CanonicalError :=
+  ⟨fun
+    | .read e => toString e
+    | .notCanonical =>
+      "not the value's one spelling: an unknown member, a member out of field order, or a \
+defaulted member written out instead of omitted"⟩
+
+/-- **Read a text that must be its value's canonical spelling** — the encoding,
+not merely something that decodes to the value. -/
+def readCanonical {α : Type u} [Encode α] [Decode α] (s : String) : Except CanonicalError α :=
+  match JsonValue.parse s with
+  | .error e => .error (.read (.parse e))
+  | .ok v =>
+    match decode v with
+    | .error e => .error (.read (.decode e))
+    | .ok a => if encode a = v then .ok a else .error .notCanonical
+
+/-- **What the writer writes, the canonical reader reads**: the compact text of
+`encodeText` is accepted (formality-rfc8259's printer round trip, then the
+codec's law). -/
+theorem readCanonical_written {α : Type u} [Encode α] [Decode α] [LawfulCodec α] {a : α}
+    {s : String} (h : encodeText a = some s) : readCanonical s = .ok a := by
+  unfold readCanonical
+  rw [JsonValue.parse_print h]
+  simp only [LawfulCodec.decode_encode]
+  simp
+
+/-- **Nothing is ignored**: a text `readCanonical` accepts is, as a JSON value,
+exactly the encoding of the value it returns. This is the theorem that makes
+"one spelling" a statement about every accepted text, not about the writer. -/
+theorem readCanonical_canonical {α : Type u} [Encode α] [Decode α] {s : String} {a : α}
+    (h : readCanonical s = .ok a) : ∃ v, JsonValue.parse s = .ok v ∧ v = encode a := by
+  unfold readCanonical at h
+  split at h
+  · cases h
+  · rename_i v hv
+    split at h
+    · cases h
+    · rename_i a' ha
+      split at h
+      · rename_i heq
+        cases h
+        exact ⟨v, hv, heq.symm⟩
+      · cases h
+
 end Json

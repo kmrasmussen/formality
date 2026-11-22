@@ -1,4 +1,4 @@
-# The Formality Project — v0.1.0
+# The Formality Project — v0.3.0
 
 Lean 4 libraries where the guarantees are theorems: total parsers, standards
 implemented clause by clause with the clauses as kernel-checked statements,
@@ -19,11 +19,19 @@ the axioms they rest on, and — as plainly — what is not proved.
 | [`formality-rfc6901`](formality-rfc6901/README.md) | RFC 6901 JSON Pointer over that value: a reader proved to accept exactly the grammar, evaluation with every error a typed refusal, the URI fragment form, the RFC's tables by the kernel. |  |
 | [`formality-json`](formality-json/README.md) | Typed JSON codecs over formality-rfc8259's value: `Encode`/`Decode`, their laws, a `deriving` handler; no `Lean*` module at run time. | `jsontest` |
 | [`formality-json-schema`](formality-json-schema/README.md) | JSON Schema 2020-12 over the same value: a total validator proved sound and complete, and derived schemas every encoded value provably validates against. | `jsonschematest` |
+| [`formality-url`](formality-url/README.md) | URL input a web server must not misread, on formality-rfc3986: a decode-once query codec, references that keep the base's origin as a browser resolves them, `LocalPath` (the open-redirect guard as a type), loopback hosts by value. | `urltest` |
+| [`formality-rfc9110`](formality-rfc9110/README.md) | RFC 9110 HTTP semantics: tokens and field values, methods, status codes and the rule for unrecognised ones, `Range`/`Content-Range`, HTTP-date, media types — decided and proved. | `rfc9110test` |
+| [`formality-rfc6265`](formality-rfc6265/README.md) | RFC 6265 cookies: the `Cookie` header parsed, `Set-Cookie` rendered only inside §4.1.1's grammar and free of CR, LF and NUL, the cookie token proved to be RFC 9110's `tchar`. | `rfc6265test` |
+| [`formality-rfc9112`](formality-rfc9112/README.md) | RFC 9112 HTTP/1.1: request and response heads, message framing as one function that refuses every ambiguity (the request-smuggling class), chunked coding and trailers, obs-fold unfolding, a streaming feeder. | `rfc9112test` |
+| [`formality-auth-headers`](formality-auth-headers/README.md) | HTTP authentication headers: `Authorization` credentials (Basic, Bearer, DPoP) and `WWW-Authenticate` challenges, each parsed and rendered with a round trip and a soundness theorem. |  |
+| [`formality-event-stream`](formality-event-stream/README.md) | Server-Sent Events (WHATWG HTML §9.2): an encoder no payload can forge an event through, the decoder as the standard's algorithm, the injection theorem and the round trip. | `eventstreamtest` |
+| [`formality-crypto`](formality-crypto/README.md) | The crypto interface and its specifications in pure Lean, linking no C: the operations a host answers, SHA-256 and HMAC as definitions, HKDF, purpose-bound keys, the formats of sealed tokens and AEAD, RSA and P-256 key types. | `cryptopuretest` |
+| [`formality-jose`](formality-jose/README.md) | JWS, JWK Sets and JWTs (RFC 7515, 7517, 7518, 7519, 7638) in pure Lean: the algorithm comes from the key, never the token; a `VerifiedJwt` is minted only by the verifier, over a signature evaluator it is handed. |  |
 
 ## Using a package
 
 Require it with Lake's `git` source and the package's directory as `subDir`,
-at the tag `v0.1.0`; each package's README has the exact lines. The packages
+at the tag `v0.3.0`; each package's README has the exact lines. The packages
 require one another by relative path inside this repository, so a tag pins
 all of them together. Requiring several, give every `require` the same tag.
 
@@ -41,7 +49,7 @@ everything at once:
 [[require]]
 name = "formality"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.1.0"
+rev = "v0.3.0"
 ```
 
 and `import Formality`. Requiring one package by `subDir` is the
@@ -83,7 +91,7 @@ the MIT licence (`formality-json-schema/LICENSE-MIT`); those files are
 ## Provenance
 
 This tree is exported from the Formality Project's workspace (revision
-`6c777b4bf25f7456ec7ca6c43084982cef3c8643`) by its release tool, which copies exactly the files an
+`b75d238cd00d6cec7061d563b967fb264b1dad4b`) by its release tool, which copies exactly the files an
 explicit allow-list names, adds the licence material above, and refuses to
 write the tree if a scan for secrets, host names, personal paths or addresses
 finds anything. Contributions are welcome as issues and pull requests here;

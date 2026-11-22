@@ -45,7 +45,7 @@ and precision of numbers … on the length and character contents of strings"):
 | limit | grammatical but rejected | why |
 |---|---|---|
 | nesting `maxDepth` (default 512) | 512 nested arrays | the recursion's termination measure; no stack exhaustion (`defaultMaxDepth`) |
-| exponent: ≤ 4 digits, value < 1000 | `1e1000`, `1E00001` | `10 ^ e` is computed exactly; `[123123e100000]` was a 13-byte DoS (`maxExponent`) |
+| exponent: value < 1000 (any leading zeros) | `1e1000`, `1E+01000` | `10 ^ e` is computed exactly; `[123123e100000]` was a 13-byte DoS (`maxExponent`) |
 | `\uXXXX` must denote scalar values | `"\uDEAD"` (lone surrogate) | Lean's `String` cannot hold a surrogate; §8.2 calls such texts' behaviour "unpredictable" |
 
 `Grammar.within_sub_rfc` proves these only remove texts. There is no limit on
@@ -607,10 +607,10 @@ theorem acc_frac {f : Text} (hf : Frac f) {F : List UInt8 → Prop}
   have hd := hds d List.mem_cons_self
   simpa [enc_ascii (digit_ascii hd)] using hy
 
-/-- What the exponent parser returns, under the limit: the digits, at most
-four of them, denoting less than `maxExponent`. -/
+/-- What the exponent parser returns, under the limit: digits denoting less
+than `maxExponent`. -/
 def ExpOk (ex : Option (Option UInt8 × ByteArray)) : Prop :=
-  ∀ s ba, ex = some (s, ba) → ba.size ≤ 4 ∧ digitsToNat ba.data < maxExponent
+  ∀ s ba, ex = some (s, ba) → digitsToNat ba.data < maxExponent
 
 theorem acc_exp {x : Text} (hx : ExpWithin x) {F : List UInt8 → Prop}
     (hF : ∀ r, F r → ∀ y ∈ r.head?, isDigit y = false) :
@@ -618,7 +618,7 @@ theorem acc_exp {x : Text} (hx : ExpWithin x) {F : List UInt8 → Prop}
         Parser.optional (Parser.satisfy (fun b => b == 0x2B || b == 0x2D) "sign") >>== fun sign =>
         ((fun ds => (sign, ds)) <$$> Parser.takeWhile1 isDigit "digit in exponent"))
       (enc x) F (fun r => ExpOk (some r)) := by
-  obtain ⟨e, sign, ds, ⟨he, hsign, hne, hds⟩, hlen, hval, rfl⟩ := hx
+  obtain ⟨e, sign, ds, ⟨he, hsign, hne, hds⟩, hval, rfl⟩ := hx
   obtain ⟨d, ds', rfl⟩ := List.exists_cons_of_ne_nil hne
   have hd := hds d List.mem_cons_self
   have hdb := enc_digits hds
@@ -656,15 +656,9 @@ theorem acc_exp {x : Text} (hx : ExpWithin x) {F : List UInt8 → Prop}
   rintro _ ⟨ba, hba, rfl⟩ s' ba' heq
   simp only [Option.some.injEq, Prod.mk.injEq] at heq
   obtain ⟨-, rfl⟩ := heq
-  refine ⟨?_, ?_⟩
-  · have := congrArg List.length hba
-    simp only [Array.length_toList, ByteArray.size_data, List.length_cons] at this
-    have hl : (enc ds').length = ds'.length := by rw [(enc_digits (fun c hc => hds c (List.mem_cons_of_mem _ hc))).1]; simp
-    simp only [List.length_cons] at hlen
-    omega
-  · have : ba.data.toList = enc (d :: ds') := by
-      rw [hba]; simp [enc_ascii (digit_ascii hd)]
-    rw [digitsToNat_enc hds this]; exact hval
+  have : ba.data.toList = enc (d :: ds') := by
+    rw [hba]; simp [enc_ascii (digit_ascii hd)]
+  rw [digitsToNat_enc hds this]; exact hval
 
 theorem notNum_digit {r : List UInt8} (h : NotNum r) : ∀ x ∈ r.head?, isDigit x = false :=
   fun x hx => (h x hx).1
@@ -684,7 +678,7 @@ theorem frac_head {f : Text} (hf : Frac f) (r : List UInt8) : (enc f ++ r).head?
 
 theorem exp_head {x : Text} (hx : ExpWithin x) (r : List UInt8) :
     ∃ y, (enc x ++ r).head? = some y ∧ (y = 0x65 ∨ y = 0x45) := by
-  obtain ⟨e, _, _, ⟨he, _⟩, _, _, rfl⟩ := hx
+  obtain ⟨e, _, _, ⟨he, _⟩, _, rfl⟩ := hx
   rcases he with rfl | rfl
   · exact ⟨_, enc_head_ascii r (by decide), Or.inl rfl⟩
   · exact ⟨_, enc_head_ascii r (by decide), Or.inr rfl⟩
@@ -768,9 +762,8 @@ theorem acc_number {t : Text} (ht : NumberWithin t) : Acc number (enc t) NotNum 
     | none => exact acc_pure (Q := fun _ => True) trivial
     | some p =>
       obtain ⟨s', ba⟩ := p
-      obtain ⟨h4, hlt⟩ := hex s' ba rfl
+      have hlt := (digitsToNatSat_lt_iff maxExponent ba.data).2 (hex s' ba rfl)
       simp only []
-      rw [ite_eq_right (by omega)]
       rw [ite_eq_right (by omega)]
       repeat' split
       all_goals exact acc_pure (Q := fun _ => True) trivial
@@ -1325,7 +1318,7 @@ theorem stop_ws {w : Text} (hw : Ws w) (r : List UInt8) (hr : r = []) : Stop (en
 /-- **RFC 8259 §9 — "A JSON parser MUST accept all texts that conform to the
 JSON grammar."** Every `s` whose characters form a `JSON-text` of the grammar,
 under the limits §9 permits (`Grammar.within`: nesting at most `maxDepth`,
-exponents of at most four digits below 1000, `\uXXXX` escapes that denote
+exponents whose value is below 1000, `\uXXXX` escapes that denote
 Unicode scalar values), is accepted by `parse s maxDepth`. -/
 theorem JsonValue.parse_complete (s : String) (maxDepth : Nat)
     (h : JsonText within maxDepth s.toList) :

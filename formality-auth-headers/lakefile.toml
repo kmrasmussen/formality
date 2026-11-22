@@ -1,0 +1,31 @@
+name = "formality-auth-headers"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.3.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "HTTP authentication headers: Authorization (Basic, Bearer, DPoP) and WWW-Authenticate, parsed and round-tripped"
+# formality-auth-headers — the HTTP authentication framework's two headers (RFC
+# 9110 §11): `Authorization` credentials, `Basic` (RFC 7617 §2), `Bearer` (RFC
+# 6750 §2.1) and `DPoP` (RFC 9449 §7.1), and `WWW-Authenticate` challenges,
+# each parsed and rendered with a round trip and a soundness theorem.
+#
+# Split out of formality-parse on 2026-11-14, where
+# they were `Parse.Authorization` and `Parse.WwwAuthenticate`. The library
+# imports formality-rfc9110 (token68, tchar) and formality-rfc4648 (base64,
+# for `Basic`), and Lean core.
+defaultTargets = ["AuthHeaders"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-rfc9110"
+path = "../formality-rfc9110"
+
+[[require]]
+name = "formality-rfc4648"
+path = "../formality-rfc4648"
+
+[[lean_lib]]
+name = "AuthHeaders"

@@ -13,11 +13,16 @@ value `Rfc8259.JsonValue`, and around it:
   `anyOf`, `oneOf`, `not` and `if`/`then`/`else` beside anything. A list
   keyword's `[]` is the keyword absent, so an empty `anyOf`, `oneOf`, `allOf`
   or `prefixItems`, which 2020-12 forbids, has no inhabitant;
-* **the validator**, `Json.Schema.validate : Schema → JsonValue → Except
-  ValidationError Unit`: total (well-founded, not `partial`), and **decides
-  exactly the specification**: `validateJson_ok_iff : validateJson s v = .ok ()
-  ↔ Valid s v`, where `Json.Schema.Valid` transcribes 2020-12's keyword
-  definitions, one conjunct per keyword;
+* **the validator**, `Json.Schema.verdict : Schema → JsonValue → Verdict` —
+  **valid, invalid, or refused** — and `Json.Schema.validate`, the same read
+  as an `Except ValidationError Unit`: total (well-founded, not `partial`),
+  and **deciding exactly the specification**: `validate_ok_iff : validate s v
+  = .ok () ↔ ¬ Refused s v ∧ Valid s v`. `Json.Schema.Valid` transcribes
+  2020-12's keyword definitions, one conjunct per keyword (decided by the
+  two-valued core, `validateJson_ok_iff`); `Json.Schema.Refused` says when an
+  instance object that names a member twice is refused — and it is refused,
+  never judged, so no `not` can turn the refusal into acceptance (below,
+  "Repeated member names");
 * **the emitter**, `Json.Schema.toValue` / `toText`, which writes a schema as a
   2020-12 document (definitions hoisted to `$defs`, references as
   `#/$defs/<name>`);
@@ -94,7 +99,9 @@ All proofs are free of `sorry` and `native_decide`.
 
 | guarantee | theorem / Spec | file |
 |---|---|---|
-| **The validator decides exactly 2020-12's keyword definitions**, for every schema and every value: `validate s v = .ok () ↔ Valid s v` | `Json.Schema.validateJson_ok_iff`, `Json.Schema.validate_ok_iff`; `Json.Schema.Valid` | `JsonSchema2020/Semantics.lean` |
+| **The validator decides exactly 2020-12's keyword definitions**, for every schema and every value, on what it does not refuse: `validate s v = .ok () ↔ ¬ Refused s v ∧ Valid s v`; the two-valued core `validateJson s v = .ok () ↔ Valid s v` | `Json.Schema.validate_ok_iff`, `Json.Schema.verdict_valid_iff`, `Json.Schema.validateJson_ok_iff`; `Json.Schema.Valid` | `JsonSchema2020/Refusal.lean`, `JsonSchema2020/Semantics.lean` |
+| **An instance that repeats a member name where a subschema constrains it is refused — three outcomes, and no negation turns a refusal into acceptance** (finding S1: `{"not":{"type":"object"}}` once accepted `{"a":1,"a":2}`) | `Json.Schema.verdict_refused_iff`, `Json.Schema.refusal?_isSome_iff`, `Json.Schema.Refused.negation`, `Json.Schema.verdict_negation`; `JsonSchemaTest.refusedNegationSpec` (counter: the two-valued validator) | `JsonSchema2020/Refusal.lean`, `test/JsonSchemaEvaluated.lean` |
+| Only an instance that repeats a name somewhere is ever refused; on any other, `validate` is `validateJson` | `Json.Schema.Refused.repeatsName`, `Json.Schema.validate_of_unique` | `JsonSchema2020/Refusal.lean` |
 | Every value a type's encoder writes validates against the type's published schema (proved for every base instance; generated for every derived type) | `Json.Schema.Conforms` (class, field `valid`) | `JsonSchema2020/Conforms.lean` |
 | Members that fit validate as an object: the rule every derived structure's conformance proof concludes with | `Json.Schema.Fits.validate`, `Json.Schema.validateJson_obj_object` | `JsonSchema2020/Bridge.lean` |
 | An object that validates against a schema constraining objects names each member once (`{}`, `true`, accepts every value, Core §4.3.2; a repeated name's meaning is undefined, Core §4.2.1, and refused rather than read one way) | `Json.Schema.validateJson_object_nodup` | `JsonSchema2020/Completeness.lean` |
@@ -111,6 +118,7 @@ All proofs are free of `sorry` and `native_decide`.
 | A name no 2020-12 vocabulary defines is an annotation: the document, or any schema object read, reads as it does without it (2020-12 §6.5) | `Json.Schema.ofValueWith_unknown_annotation`, `Json.Schema.read_unknown_annotation` | `JsonSchema2020/ReadTheory.lean` |
 | `prefixItems` checks each item against the schema at its position and constrains no length: an array shorter than the prefix, `[]` included, validates (2020-12 §10.3.1.1) | `Json.Schema.validatePrefixItems_ok_iff`, `Json.Schema.validateJson_prefixItems_empty` | `JsonSchema2020/Soundness.lean` |
 | A tuple (`α × β`) states its arity: what validates against it is an array of exactly its length, each item valid at its position | `Json.Schema.validateJson_tuple_complete` | `JsonSchema2020/Completeness.lean` |
+| An opened schema refuses an unmodelled member at no node, at any depth (what a server publishes for what it writes, so an added member breaks no client that cached the schema; not claimed under `not`, where opening refuses more) | `Json.Schema.opened_open` | `JsonSchema2020/Opened.lean` |
 | `false` (`Schema.nothing`, `{"not": {}}`) admits nothing | `Json.Schema.validateJson_nothing` | `JsonSchema2020/Soundness.lean` |
 | An empty `anyOf`, `oneOf`, `allOf` or `prefixItems` has no inhabitant (`[]` is the keyword absent), and every one the emitter writes, at every schema position of the document, is a non-empty array (2020-12 §10.2.1, §10.3.1.1) | `Json.Schema.toValue_schemaArrays_nonempty` | `JsonSchema2020/ReadTheory.lean` |
 | A `$schema` naming another dialect is refused as such | `Json.Schema.ofValueWith_refuses_dialect` | `JsonSchema2020/ReadTheory.lean` |
@@ -134,7 +142,7 @@ The suite applies the round trip to derived schemas, closing its
 `account_roundTrip`, `chat_roundTrip`, `box_roundTrip`, `pair_roundTrip`
 (a tuple, its `items: false` included), `nothing_roundTrip` (`false`),
 `keywords_roundTrip` and `objectKeywords_roundTrip` (the keywords added
-after the first release), and
+for 2020-12 conformance), and
 `oneOf_roundTrip` for a hand-built `oneOf`.
 
 ## Axioms
@@ -215,6 +223,24 @@ proof needs no hidden body.
 ## The honest wall
 
 What is not proved, what is only tested, and what is trusted.
+
+* **Refusal is fail-closed, not exact.** `Refused` refuses wherever a
+  subschema that applies at a location constrains a repeated-name object
+  there — including a branch that could not change the outcome
+  (`{"anyOf":[{"type":"object"},true]}` is refused, though every reading of
+  the instance is valid) and both `then` and `else` whatever `if` says. The
+  exact rule ("refuse only when the verdict depends on the reading") is a
+  supervaluation over readings, exponential in general; the static rule is
+  stated, decidable, and never accepts what a reading would reject. That last
+  sentence is not itself a theorem yet: the theorem would say that an
+  accepted instance is `Valid` under every reading of its repeated names
+  (first-wins, last-wins, any), which needs a reading relation on
+  `JsonValue`; `verdict_valid_iff` with `Refused.repeatsName` is what is
+  proved.
+* **`Conforms` is about the two-valued core.** It says an encoder's output
+  satisfies `validateJson`; `validate` agrees on every value that repeats no
+  name (`validate_of_unique`), which an encoder's output is not proved to be
+  in general.
 
 * **A subset of 2020-12.** The validator implements the keywords in the
   dialect table below, and the reader refuses the rest of 2020-12's by name
@@ -456,21 +482,21 @@ rebuilds the package once per mutant.
 
 ## Depending on it
 
-`formality-json-schema` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.1.0`
+`formality-json-schema` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-json-schema"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.1.0"
+rev = "v0.3.0"
 subDir = "formality-json-schema"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-json-schema» from git "https://github.com/kmrasmussen/formality" @ "v0.1.0" / "formality-json-schema"
+require «formality-json-schema» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-json-schema"
 ```
 
 It requires `formality-rfc8259`, `formality-rfc6901`, `formality-json`, `formality-core`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

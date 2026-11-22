@@ -314,7 +314,11 @@ def validateObjectCounts (schema : Schema) (ms : Members) : Except ValidationErr
 mutual
 /-- **Validate a value against a schema**: every keyword (module
 docstring), the first violation reported. Total, so it can be reasoned
-about; the public entry point is `validate`. -/
+about. **Two-valued**: an object that repeats a name where a schema
+constrains objects is `duplicateName` — a failure, which `not`, `anyOf`,
+`oneOf` and `if` read as a failure (finding S1). So it is not an entry point
+for untrusted instances: `validate` (`JsonSchema2020.Refusal`) refuses such an
+instance before this function judges it. -/
 def validateJson (schema : Schema) (json : JsonValue) : Except ValidationError Unit :=
   both (checkType schema.type json) <|
   both (checkEnum schema.enum json) <|
@@ -527,11 +531,5 @@ def validateOneOf (schemas : List Schema) (json : JsonValue) (idx : Nat) (found 
 termination_by (sizeOf schemas, 0)
 decreasing_by all_goals simp_wf; omega
 end
-
-/-- **Validate `v` against `schema`**: `.ok ()`, or the first violation.
-
-`@[expose]`d: it IS `validateJson`, the public name of the validator. -/
-@[expose] def validate (schema : Schema) (v : JsonValue) : Except ValidationError Unit :=
-  validateJson schema v
 
 end Json.Schema

@@ -78,7 +78,7 @@ namespace Json
 universe u v
 
 open Rfc8259 (JsonValue Decimal)
-open Rfc8259.JsonValue (depth depthItems depthMembers Bounded)
+open Rfc8259.JsonValue (depth depthItems depthMembers Bounded BoundedObject)
 
 /-- **Every value of `α` encodes to JSON at most `d` deep** — `d` computed by
 instance search, so it is part of the elaborated type. -/
@@ -247,6 +247,27 @@ instance {d : Nat} : Decode (Bounded d) := ⟨fun v => do
   match Bounded.check? d w with
   | some b => .ok b
   | none => .error (.here (.tooDeep d))⟩
+
+/-! ## `BoundedObject d`: a bounded value that is an object
+
+The codec is `Bounded d`'s, plus the object and distinct-name refinements. The
+decoder refuses a value that is not an object (`.expected .object`), names a
+member twice (`.duplicate`, the stack's `json-unique-names`), or nests past
+`d` (`.tooDeep`). -/
+
+instance {d : Nat} : Encode (BoundedObject d) := ⟨BoundedObject.val⟩
+instance {d : Nat} : EncodeDepth (BoundedObject d) d := ⟨BoundedObject.depth_le⟩
+instance {d : Nat} : Decode (BoundedObject d) := ⟨fun v => do
+  let b ← decode (α := Bounded d) v
+  match b with
+  | ⟨.obj ms, hd⟩ =>
+    match hn : Parse.firstRepeated (ms.map (·.1)) with
+    | some n => .error (.here (.duplicate n))
+    | none =>
+      .ok ⟨.obj ms, hd, ⟨ms, rfl⟩, by
+        rw [JsonValue.duplicateName?_eq, JsonValue.names_obj]
+        exact hn⟩
+  | ⟨_, _⟩ => .error (.here (.expected .object (kindOf b.val)))⟩
 
 /-! ## A typed value, with its bound -/
 

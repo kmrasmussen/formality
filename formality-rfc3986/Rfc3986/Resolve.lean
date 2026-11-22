@@ -28,7 +28,7 @@ the transcription itself.
   scheme is never ignored (the RFC's "A non-strict parser may ignore a
   scheme in the reference if it is identical to the base URI's scheme" is
   declined; §5.4.2: `"http:g" = "http:g" ; for strict parsers`);
-* `AbsoluteUri.resolve?` — the typed entry point: a base must be an
+* `AbsoluteUri.resolve` — the typed entry point: a base must be an
   absolute URI (§5.2.1: *"A base URI must conform to the <absolute-URI>
   syntax rule (Section 4.3)"*), and the target is a `Uri`.
 
@@ -39,8 +39,10 @@ target has no authority and its path begins with `//`. Then the
 recomposition `scheme ":" "//" …` reads back as an authority. It happens:
 base `s:/a/b`, reference `..//c` — merge gives `/a/..//c`, and
 remove_dot_segments gives `//c` (rule C removes `a`, rule E moves the empty
-segment). `AbsoluteUri.resolve?` returns `none` exactly then
-(`Components.resolve_valid_iff`); every other target is a valid URI.
+segment). `Components.resolve_valid_iff` says exactly when; every other
+target is a valid URI. The entry point `AbsoluteUri.resolve` writes such a
+target with a `/.` prefix (`s:/.//c`), a declared choice (U2, "The `/.`
+guard" below), and is total.
 -/
 
 public section
@@ -59,7 +61,7 @@ comparison (RFC 9449 §4.3, through `Normalize.normPath`). Measured by hiding
 them and rebuilding the dependents.
 
 Hidden in this file (no client needs their bodies; measured): §5.2.2
-resolution — `merge`, `Components.resolve`, `AbsoluteUri.resolve?`,
+resolution — `merge`, `Components.resolve`, `AbsoluteUri.resolve`, `AbsoluteUri.resolve?`,
 `resolveString?` — and `rdsString`, `isDotSegment`. -/
 
 /-- The loop of §5.2.4 step 2, on the input buffer and the output buffer.
@@ -122,18 +124,40 @@ def Components.resolve (Base R : Components) : Components :=
     { scheme := Base.scheme, authority := Base.authority,
       path := rdsString (merge Base R.path.toList), query := R.query, fragment := R.fragment }
 
-/-- Resolve a reference against a base URI (§5.2), giving the target URI —
-`none` only when §5.2's target is not a URI (no authority, a path starting
-with `//`; see the module header). -/
-def AbsoluteUri.resolve? (base : AbsoluteUri) (r : UriReference) : Option Uri :=
-  (UriReference.ofComponents? (base.toComponents.resolve r.toComponents)).bind Uri.ofReference?
+/-! ## The `/.` guard — a declared choice where RFC 3986 is silent (U2)
 
-/-- §5.4's form: a base and a reference as strings, the target as a string. -/
-def resolveString? (base ref : String) : Option String := do
-  let b ← AbsoluteUri.parse? base
-  let r ← UriReference.parse? ref
-  let t ← b.resolve? r
-  pure t.toString
+§5.2's target, and §6.2.2's normal form, can be an authority-less path that
+begins with `//` (`s:/a/b` + `..//c` gives `//c`; `a:/.//` normalizes to
+`//`). Recomposed (§5.3), `s://c` reads back with the authority `c`: a
+*different* URI. RFC 3986 says nothing about this case.
+
+**Declared choice (Kasper, 2026-11-17; finding U2, from the
+differential farm).** Such a path is written with a `/.` prefix: `s:/.//c`.
+This is the WHATWG URL Standard's rule (its URL serializer: *"If url's host is
+null, url does not have an opaque path, url's path's size is greater than 1,
+and url's path[0] is the empty string, then append U+002F (/) followed by
+U+002E (.) to output"*), and uriparser's. It is the only change: every other
+target and normal form is the RFC's, untouched (`dotGuard_eq_self`).
+
+Why it is a refinement, not a departure: the prefix is a single `.` segment,
+which remove_dot_segments takes away again — the guarded path *means* the
+RFC's path (`removeDotSegments_dotGuardPath`) — and the result is always a URI
+that parses back as itself, authority-less (`Components.resolve_dotGuard_valid`,
+`AbsoluteUri.parse_resolve`). What it replaces: until 2026-11-17 resolution
+and normalization answered `none` here, so a valid URI could not be
+normalized and a valid reference could not be resolved.
+
+`Components.resolve` stays the transcription of §5.2.2; the guard is applied
+by the entry points (`AbsoluteUri.resolve`, `Uri.normalize?`). -/
+
+/-- The guard on a path: `/.` in front of an authority-less path that begins
+with `//`; every other path unchanged. -/
+@[expose] def dotGuardPath (a : Option Authority) (p : List Char) : List Char :=
+  if a.isNone && p.take 2 == ['/', '/'] then '/' :: '.' :: p else p
+
+/-- The guard on components: only the path, and only in the one case. -/
+@[expose] def Components.dotGuard (T : Components) : Components :=
+  { T with path := String.ofList (dotGuardPath T.authority T.path.toList) }
 
 /-! ## The target is a URI -/
 
@@ -339,32 +363,6 @@ theorem Components.resolve_valid_iff {B R : Components} (hB : B.Valid) (hBs : B.
   have hp := hv.path
   rw [Components.resolve_scheme hBs, ha] at hp
   exact not_double_slash hp t
-
-/-- The typed resolution succeeds exactly when §5.2's target is a URI. -/
-theorem AbsoluteUri.resolve?_isSome_iff (base : AbsoluteUri) (r : UriReference) :
-    (base.resolve? r).isSome ↔
-      ((base.toComponents.resolve r.toComponents).authority = none →
-        ∀ t, (base.toComponents.resolve r.toComponents).path.toList ≠ '/' :: '/' :: t) := by
-  rw [← Components.resolve_valid_iff base.valid base.scheme_isSome r.valid]
-  unfold AbsoluteUri.resolve? UriReference.ofComponents? Uri.ofReference?
-  constructor
-  · intro h
-    split at h
-    · assumption
-    · simp at h
-  · intro h
-    simp [h, Components.resolve_scheme base.scheme_isSome]
-
-/-- The typed resolution's result has §5.2's components. -/
-theorem AbsoluteUri.resolve?_components {base : AbsoluteUri} {r : UriReference} {t : Uri}
-    (h : base.resolve? r = some t) : t.toComponents = base.toComponents.resolve r.toComponents := by
-  unfold AbsoluteUri.resolve? UriReference.ofComponents? Uri.ofReference? at h
-  split at h
-  · simp only [Option.bind_some] at h
-    split at h
-    · simp only [Option.some.injEq] at h; subst h; rfl
-    · simp at h
-  · simp at h
 
 /-! ## remove_dot_segments is idempotent
 
@@ -843,6 +841,220 @@ theorem length_rdsLoop_le (n : Nat) (inp out : List Char) :
 theorem length_removeDotSegments_le (p : List Char) : (removeDotSegments p).length ≤ p.length := by
   have := length_rdsLoop_le (p.length + 1) p []
   simpa [removeDotSegments] using this
+
+/-! ## The guarded target is always a URI (U2) -/
+
+theorem length_dropWhile_slash_le (r : List Char) : (r.dropWhile (· ≠ '/')).length ≤ r.length := by
+  have := congrArg List.length (List.takeWhile_append_dropWhile (p := fun c => decide (c ≠ '/')) (l := r))
+  simp only [List.length_append] at this
+  omega
+
+/-- remove_dot_segments' loop needs only more fuel than input: any two such
+fuels agree. -/
+theorem rdsLoop_fuel {n : Nat} {inp out : List Char} (hn : inp.length < n) :
+    ∀ m, inp.length < m → rdsLoop n inp out = rdsLoop m inp out := by
+  fun_induction rdsLoop n inp out <;> intro m hm <;>
+    (obtain ⟨m, rfl⟩ : ∃ k, m = k + 1 := ⟨m - 1, by simp at hm hn ⊢ <;> omega⟩)
+  all_goals first
+    | (simp at hn; done)
+    | (rfl; done)
+    | (simp only [rdsLoop]; apply_assumption <;> simp at hn hm ⊢ <;> omega)
+    | skip
+  case case11 n r out h1 h2 h3 h4 ih =>
+    rw [rdsLoop.eq_11 out m r h1 h2 h3 h4]
+    exact ih (by have := length_dropWhile_slash_le r; simp only [List.length_cons] at hn; omega) m
+      (by have := length_dropWhile_slash_le r; simp only [List.length_cons] at hm; omega)
+  case case12 n c r out h1 h2 h3 h4 h5 h6 h7 h8 hc ih =>
+    rw [rdsLoop.eq_12 out m c r h1 h2 h3 h4 h5 h6 h7 h8 hc]
+    exact ih (by have := length_dropWhile_slash_le r; simp only [List.length_cons] at hn; omega) m
+      (by have := length_dropWhile_slash_le r; simp only [List.length_cons] at hm; omega)
+
+/-- The guard's test: the path begins with `//`. -/
+theorem take_two_slash_iff (p : List Char) :
+    (p.take 2 == ['/', '/']) = true ↔ ∃ t, p = '/' :: '/' :: t := by
+  match p with
+  | [] => simp
+  | [c] => simp
+  | c :: d :: t => simp
+
+/-- When the guard fires: no authority, and a `//`-initial path. -/
+theorem dotGuardPath_cases (a : Option Authority) (p : List Char) :
+    (a = none ∧ (∃ t, p = '/' :: '/' :: t) ∧ dotGuardPath a p = '/' :: '.' :: p) ∨
+    (¬ (a = none ∧ ∃ t, p = '/' :: '/' :: t) ∧ dotGuardPath a p = p) := by
+  unfold dotGuardPath
+  by_cases h : a = none ∧ ∃ t, p = '/' :: '/' :: t
+  · left
+    have hc : (a.isNone && p.take 2 == ['/', '/']) = true := by
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, take_two_slash_iff]; exact h
+    exact ⟨h.1, h.2, by rw [ite_eq_left hc]⟩
+  · right
+    have hc : ¬ (a.isNone && p.take 2 == ['/', '/']) = true := by
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, take_two_slash_iff]; exact h
+    exact ⟨h, by rw [ite_eq_right hc]⟩
+
+/-- **The guard means the RFC's path**: the `/.` it adds is a dot-segment,
+and remove_dot_segments removes it. -/
+theorem removeDotSegments_dotGuardPath (a : Option Authority) (p : List Char) :
+    removeDotSegments (dotGuardPath a p) = removeDotSegments p := by
+  rcases dotGuardPath_cases a p with ⟨-, ⟨t, rfl⟩, e⟩ | ⟨-, e⟩
+  · rw [e]
+    show rdsLoop (t.length + 5) ('/' :: '.' :: '/' :: '/' :: t) [] = rdsLoop (t.length + 3) _ []
+    simp only [rdsLoop]
+    exact rdsLoop_fuel (by simp) _ (by simp)
+  · rw [e]
+
+/-- The guard changes nothing but an authority-less `//`-initial path. -/
+theorem dotGuard_eq_self {T : Components}
+    (h : T.authority = none → ∀ t, T.path.toList ≠ '/' :: '/' :: t) : T.dotGuard = T := by
+  rcases dotGuardPath_cases T.authority T.path.toList with ⟨ha, ⟨t, ht⟩, -⟩ | ⟨-, e⟩
+  · exact absurd ht (h ha t)
+  · obtain ⟨s, a, p, q, f⟩ := T
+    simp only [Components.dotGuard, Components.mk.injEq, true_and, and_true] at e ⊢
+    rw [e, String.ofList_toList]
+
+/-- **The guarded path is never `//`-initial without an authority.** -/
+theorem dotGuardPath_ne (p t : List Char) : dotGuardPath none p ≠ '/' :: '/' :: t := by
+  rcases dotGuardPath_cases none p with ⟨-, -, e⟩ | ⟨h, e⟩
+  · rw [e]; simp
+  · rw [e]; intro ht; exact h ⟨rfl, t, ht⟩
+
+theorem pchar_dot : pchar.Lang ['.'] := (Abnf.accepts_iff (by decide)).1 (by decide)
+
+/-- The guard keeps a path made of path characters so. -/
+theorem PathOK.dotGuardPath {a : Option Authority} {p : List Char} (h : PathOK p) :
+    PathOK (Rfc3986.dotGuardPath a p) := by
+  rcases dotGuardPath_cases a p with ⟨-, -, e⟩ | ⟨-, e⟩
+  · rw [e]; exact (PathOK.append (x := ['.']) (PathOK.of_pchar pchar_dot) h).slash
+  · rw [e]; exact h
+
+/-- **Components with a scheme, valid but for the `//` rule, are a URI once
+guarded.** The four components other than the path are untouched; an
+authority's path is untouched (`pathRule` asks only `path-abempty` there);
+without one, the guarded path is never `//`-initial. -/
+theorem Components.dotGuard_valid {T : Components}
+    (hs : OptLang Grammar.scheme T.scheme) (hsome : T.scheme.isSome)
+    (ha : ∀ a, T.authority = some a → a.Valid)
+    (hp : PathOK T.path.toList) (habs : T.authority.isSome → AbsOrEmpty T.path.toList)
+    (hq : OptLang Grammar.query T.query) (hf : OptLang Grammar.fragment T.fragment) :
+    T.dotGuard.Valid := by
+  refine ⟨hs, ha, ?_, hq, hf⟩
+  simp only [Components.dotGuard, String.toList_ofList, hsome]
+  cases e : T.authority with
+  | some a =>
+    rcases dotGuardPath_cases (some a) T.path.toList with ⟨h, -⟩ | ⟨-, e'⟩
+    · cases h
+    · simp only [Option.isSome_some]
+      rw [e']
+      exact pathRule_true_of hp (fun _ => habs (by simp [e])) (by simp)
+  | none =>
+    exact pathRule_true_of hp.dotGuardPath (by simp) (fun _ t => dotGuardPath_ne _ t)
+
+/-- The parts of §5.2's target that do not depend on the `//` rule. -/
+theorem Components.resolve_parts {B R : Components} (hB : B.Valid) (hBs : B.scheme.isSome)
+    (hR : R.Valid) :
+    OptLang Grammar.scheme (B.resolve R).scheme ∧
+    (∀ a, (B.resolve R).authority = some a → a.Valid) ∧
+    PathOK (B.resolve R).path.toList ∧
+    ((B.resolve R).authority.isSome → AbsOrEmpty (B.resolve R).path.toList) ∧
+    OptLang Grammar.query (B.resolve R).query ∧ OptLang Grammar.fragment (B.resolve R).fragment := by
+  by_cases hT : (B.resolve R).authority = none → ∀ t, (B.resolve R).path.toList ≠ '/' :: '/' :: t
+  · have hv := Components.resolve_valid hB hBs hR hT
+    have hp := hv.path
+    rw [Components.resolve_scheme hBs] at hp
+    refine ⟨hv.scheme, hv.authority, PathOK.of_pathRule hp, fun ha => ?_, hv.query, hv.fragment⟩
+    rw [ha] at hp
+    exact (pathAbempty_iff.mp hp).2
+  · -- the `//` case: no authority, so the path's only obligation is `PathOK`
+    have hna : (B.resolve R).authority = none :=
+      Classical.byContradiction fun h => hT (fun h' => absurd h' h)
+    have hRp := PathOK.of_pathRule hR.path
+    have hBp := PathOK.of_pathRule hB.path
+    refine ⟨?_, by simp [hna], ?_, by simp [hna], ?_, ?_⟩
+    · unfold Components.resolve
+      repeat' split
+      all_goals first | exact hR.scheme | exact hB.scheme
+    · unfold Components.resolve
+      repeat' split
+      all_goals first
+        | (simp only [rdsString_toList]; exact removeDotSegments_pathOK hRp)
+        | exact hBp
+        | (simp only [rdsString_toList]; exact removeDotSegments_pathOK (merge_pathOK hBp hRp))
+    · unfold Components.resolve
+      repeat' split
+      all_goals first | exact hR.query | exact hB.query
+    · unfold Components.resolve
+      repeat' split
+      all_goals exact hR.fragment
+
+/-- **§5.2's target, guarded, is always a URI.** -/
+theorem Components.resolve_dotGuard_valid {B R : Components} (hB : B.Valid) (hBs : B.scheme.isSome)
+    (hR : R.Valid) : (B.resolve R).dotGuard.Valid := by
+  obtain ⟨hs, ha, hp, habs, hq, hf⟩ := Components.resolve_parts hB hBs hR
+  exact Components.dotGuard_valid hs (Components.resolve_scheme hBs) ha hp habs hq hf
+
+/-- **Resolve a reference against a base URI** (§5.2), total: §5.2's target,
+with the `/.` guard (the section above) where §5.3 would otherwise write an
+authority. -/
+def AbsoluteUri.resolve (base : AbsoluteUri) (r : UriReference) : Uri :=
+  ⟨⟨(base.toComponents.resolve r.toComponents).dotGuard,
+    Components.resolve_dotGuard_valid base.valid base.scheme_isSome r.valid⟩,
+   by simpa [Components.dotGuard] using Components.resolve_scheme (R := r.toComponents) base.scheme_isSome⟩
+
+/-- The target's components: §5.2's, guarded. -/
+theorem AbsoluteUri.resolve_components (base : AbsoluteUri) (r : UriReference) :
+    (base.resolve r).toComponents = (base.toComponents.resolve r.toComponents).dotGuard := by
+  unfold AbsoluteUri.resolve; rfl
+
+/-- **Where §5.2's target is a URI, the target is exactly it.** -/
+theorem AbsoluteUri.resolve_eq_rfc {base : AbsoluteUri} {r : UriReference}
+    (h : (base.toComponents.resolve r.toComponents).Valid) :
+    (base.resolve r).toComponents = base.toComponents.resolve r.toComponents := by
+  rw [resolve_components, dotGuard_eq_self]
+  intro ha t ht
+  have hp := h.path
+  rw [Components.resolve_scheme base.scheme_isSome, ha, ht] at hp
+  exact not_double_slash hp t rfl
+
+/-- **The target's path means §5.2's**: removing dot-segments from it gives
+what removing them from §5.2's path gives. -/
+theorem AbsoluteUri.resolve_path (base : AbsoluteUri) (r : UriReference) :
+    removeDotSegments (base.resolve r).path.toList =
+      removeDotSegments (base.toComponents.resolve r.toComponents).path.toList := by
+  show removeDotSegments (String.ofList _).toList = _
+  rw [String.toList_ofList, removeDotSegments_dotGuardPath]
+
+/-- **Regression theorem (U2): the target parses back as
+itself.** Written out and read again, the resolved URI is the same value —
+in particular with the same authority, so an authority-less target never
+reads back with one (`s:/a/b` + `..//c` is `s:/.//c`, not `s://c`). -/
+theorem AbsoluteUri.parse_resolve (base : AbsoluteUri) (r : UriReference) :
+    Uri.parse? (base.resolve r).toString = some (base.resolve r) :=
+  Uri.parse?_toString _
+
+/-- Resolve, as an `Option` — always `some` since U2. Kept for the callers of
+the partial version. -/
+def AbsoluteUri.resolve? (base : AbsoluteUri) (r : UriReference) : Option Uri :=
+  some (base.resolve r)
+
+/-- The partial form's result: §5.2's components, guarded. -/
+theorem AbsoluteUri.resolve?_components {base : AbsoluteUri} {r : UriReference} {t : Uri}
+    (h : base.resolve? r = some t) :
+    t.toComponents = (base.toComponents.resolve r.toComponents).dotGuard := by
+  unfold AbsoluteUri.resolve? at h
+  cases h
+  exact AbsoluteUri.resolve_components base r
+
+/-- **Resolution never fails** (U2): every reference resolves against every
+base. -/
+theorem AbsoluteUri.resolve?_isSome (base : AbsoluteUri) (r : UriReference) :
+    (base.resolve? r).isSome := by
+  unfold AbsoluteUri.resolve?; rfl
+
+/-- §5.4's form: a base and a reference as strings, the target as a string. -/
+def resolveString? (base ref : String) : Option String := do
+  let b ← AbsoluteUri.parse? base
+  let r ← UriReference.parse? ref
+  pure (b.resolve r).toString
 
 end Theory
 

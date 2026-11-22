@@ -259,5 +259,134 @@ theorem parse_print_bounded (b : Bounded defaultMaxDepth) : Bounded.parse b.prin
   · rename_i e h; rw [parse_print] at h; cases h
 
 end Bounded
+
+/-! ## `JsonValue.BoundedObject d`: a bounded value that is an object
+
+MCP's `structuredContent` is declared as an object (`{ [key: string]: unknown }`
+in the 2026-07-28 schema), while a bare `Bounded d` admits arrays and scalars.
+`BoundedObject d` is that refinement: a JSON value within `d`, known to be an
+object whose member names are distinct. The name distinction is the stack's
+declared `json-unique-names` strengthening (RFC 7493 §2.3): a value a
+first-wins reader and a last-wins reader would read differently is not a
+`BoundedObject`.
+
+It carries the proof rather than a member list so that a value decoded from
+the wire is the value the peer sent, and its members are available one level
+down through `toBounded` (`Bounded.members?`, `Bounded.lookup`). -/
+structure BoundedObject (d : Nat) where
+  /-- The value. -/
+  val : JsonValue
+  /-- It is within the index (`depth`'s convention: a scalar is 1). -/
+  depth_le : val.depth ≤ d
+  /-- It is an object. -/
+  isObject : ∃ ms, val = .obj ms
+  /-- Its member names are distinct (the stack's `json-unique-names`). -/
+  distinct : val.duplicateName? = none
+
+namespace BoundedObject
+
+instance {d : Nat} : CoeOut (BoundedObject d) JsonValue := ⟨BoundedObject.val⟩
+
+/-- As a bounded value: the same value, the same bound. `@[expose]`d: a
+client's `decide`/`rfl` about a value read through it must see it, as for
+`Bounded`'s constructors. -/
+@[expose] def toBounded {d : Nat} (b : BoundedObject d) : Bounded d := ⟨b.val, b.depth_le⟩
+
+@[simp] theorem toBounded_val {d : Nat} (b : BoundedObject d) : b.toBounded.val = b.val := rfl
+
+/-- The members of a bounded object, each one level shallower: what a reader
+of a `BoundedObject (d + 1)` may inspect. `none` only when the value is not an
+object, which cannot happen for a `BoundedObject` constructed here. -/
+def members? {d : Nat} (b : BoundedObject (d + 1)) : Option (List (String × Bounded d)) :=
+  b.toBounded.members?
+
+/-- The value of the first member named `key`, one level shallower. -/
+def lookup {d : Nat} (b : BoundedObject (d + 1)) (key : String) : Option (Bounded d) :=
+  b.toBounded.lookup key
+
+/-- **An object whose members are within `d` is within `d + 1`.** `@[expose]`d
+as `Bounded.obj`: the value it builds is its meaning. -/
+@[expose] def ofMembers {d : Nat} (ms : List (String × Bounded d))
+    (hn : (ms.map (·.1)).Nodup) : BoundedObject (d + 1) where
+  val := .obj (ms.map fun kv => (kv.1, kv.2.val))
+  depth_le := by
+    have h : depthMembers (ms.map fun kv => (kv.1, kv.2.val)) ≤ d :=
+      depthMembers_le_of (by
+        intro kv hkv
+        obtain ⟨m, _, rfl⟩ := List.mem_map.mp hkv
+        exact m.2.depth_le)
+    simp only [depth]; omega
+  isObject := ⟨_, rfl⟩
+  distinct := by
+    rw [duplicateName?_eq, names_obj]
+    simp only [List.map_map, Function.comp_def]
+    exact (Parse.firstRepeated_eq_none_iff _).mpr hn
+
+@[simp] theorem ofMembers_val {d : Nat} (ms : List (String × Bounded d))
+    (hn : (ms.map (·.1)).Nodup) :
+    (ofMembers ms hn).val = .obj (ms.map fun kv => (kv.1, kv.2.val)) := rfl
+
+/-- **The run-time refinement**, for an object whose depth no type knows: `some`
+exactly when it is within `d`, is an object, and names no member twice. Its
+`none` is the caller's to answer, as `Bounded.check?`'s. -/
+def check? (d : Nat) (j : JsonValue) : Option (BoundedObject d) :=
+  match j with
+  | .obj ms =>
+    if hd : (JsonValue.obj ms).depth ≤ d then
+      if hn : (JsonValue.obj ms).duplicateName? = none then
+        some ⟨.obj ms, hd, ⟨ms, rfl⟩, hn⟩
+      else none
+    else none
+  | _ => none
+
+theorem check?_eq_some {d : Nat} {ms : List (String × JsonValue)}
+    (hd : (JsonValue.obj ms).depth ≤ d) (hn : (JsonValue.obj ms).duplicateName? = none) :
+    check? d (.obj ms) = some ⟨.obj ms, hd, ⟨ms, rfl⟩, hn⟩ := by
+  simp [check?, hd, hn]
+
+theorem check?_none_of_not_obj {d : Nat} {j : JsonValue} (h : ∀ ms, j ≠ .obj ms) :
+    check? d j = none := by
+  cases j <;> simp [check?] at h ⊢
+
+theorem check?_none_of_deep {d : Nat} {ms : List (String × JsonValue)}
+    (h : ¬ (JsonValue.obj ms).depth ≤ d) : check? d (.obj ms) = none := by
+  simp [check?, h]
+
+/-- **What the type can write is exactly the objects within `d` that name no
+member twice.** The object-ness and the distinct-name rule are the refinement;
+the depth is the type's, as for `Bounded`. -/
+theorem encodes_iff {d : Nat} {v : JsonValue} :
+    (∃ b : BoundedObject d, b.val = v) ↔
+      (∃ ms, v = .obj ms) ∧ v.depth ≤ d ∧ v.duplicateName? = none := by
+  constructor
+  · rintro ⟨b, rfl⟩
+    exact ⟨b.isObject, b.depth_le, b.distinct⟩
+  · rintro ⟨ho, hd, hn⟩
+    exact ⟨⟨v, hd, ho, hn⟩, rfl⟩
+
+/-! ### Writing: total at the parser's bound, one line, and read back -/
+
+/-- **The compact text of an object within the parser's bound** — total. -/
+def print (b : BoundedObject defaultMaxDepth) : String := b.toBounded.print
+
+/-- `BoundedObject.print` is `JsonValue.print`'s text. -/
+theorem print_eq (b : BoundedObject defaultMaxDepth) :
+    JsonValue.print b.val = some b.print :=
+  Bounded.print_eq b.toBounded
+
+/-- **One line**: no character below U+0020, so no LF and no CR. -/
+theorem print_noControl (b : BoundedObject defaultMaxDepth) : NoControl b.print :=
+  Bounded.print_noControl b.toBounded
+
+theorem print_no_eol (b : BoundedObject defaultMaxDepth) :
+    '\n' ∉ b.print.toList ∧ '\r' ∉ b.print.toList :=
+  Bounded.print_no_eol b.toBounded
+
+/-- **It reads back** as the same value. -/
+theorem parse_print (b : BoundedObject defaultMaxDepth) :
+    JsonValue.parse b.print = .ok b.val :=
+  Bounded.parse_print b.toBounded
+
+end BoundedObject
 end JsonValue
 end Rfc8259

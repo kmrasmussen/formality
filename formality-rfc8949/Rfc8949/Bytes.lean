@@ -13,7 +13,7 @@ import all Rfc8949.Deterministic
 /-!
 # `Rfc8949.Bytes` — the `ByteArray` entry points, proved equal to the `List` reference
 
-The reference — `encode`, `decode`, `decodeDet`, `Value.encodeDet` — works on
+The reference — `encode`, `decode`, `decodeDet`, `EncodableValue.encodeDet` — works on
 `List UInt8`, because a list is what structural recursion and the round-trip
 proofs want. Every theorem in this package is stated on it, and stays there.
 
@@ -21,9 +21,9 @@ This module adds the four entry points a caller holding a `ByteArray` uses:
 
 | entry point | defined as (the specification) |
 |---|---|
-| `encodeBytes x` | `⟨(encode x).toArray⟩` |
+| `encodeBytes x` | `⟨x.encode.toArray⟩`, over a `ShapedItem` |
 | `decodeBytes d b` | `decode d b.data.toList` |
-| `Value.encodeDetBytes v` | `⟨v.encodeDet.toArray⟩` |
+| `EncodableValue.encodeDetBytes v` | `⟨v.encodeDet.toArray⟩` |
 | `decodeDetBytes d b` | `decodeDet d b.data.toList` |
 
 Each is *defined* as the reference applied through the conversion, so every
@@ -55,10 +55,14 @@ namespace Rfc8949
 
 /-! ## The specifications -/
 
-/-- An item's encoding, as a `ByteArray`.
+/-- A shaped item's encoding, as a `ByteArray`: the run-time item encoder
+(`ShapedItem.encode`) through the conversion. It takes a `ShapedItem`, so
+an item whose head §3 cannot write — `.uint .w1 300`, `.simple .w1 24` —
+is not an input (until 2026-11-17 it took any `Item`, and
+spelled those `18 2c` and `f8 18`).
 `@[expose]`d: a public name for a hidden procedure — the equation, so every
 theorem about the reference speaks about this entry point; its csimp runs the fast walk. -/
-@[expose] def encodeBytes (x : Item) : ByteArray := ⟨(encode x).toArray⟩
+@[expose] def encodeBytes (x : ShapedItem) : ByteArray := ⟨x.encode.toArray⟩
 
 /-- Decode a `ByteArray` holding exactly one data item, nesting at most `d`
 deep: `decode` on its bytes.
@@ -69,7 +73,13 @@ theorem about the reference speaks about this entry point; its csimp runs the fa
 /-- The deterministic encoding of a data item (§4.2.1), as a `ByteArray`.
 `@[expose]`d: a public name for a hidden procedure — the equation, so every
 theorem about the reference speaks about this entry point; its csimp runs the fast walk. -/
-@[expose] def Value.encodeDetBytes (v : Value) : ByteArray := ⟨v.encodeDet.toArray⟩
+@[expose] def EncodableValue.encodeDetBytes (v : EncodableValue) : ByteArray := ⟨v.encodeDet.toArray⟩
+
+/-- The deterministic encoding of any `Value` as a `ByteArray`, refusing what
+§3 cannot encode (`Value.encodeDet?`, through the conversion).
+`@[expose]`d: a public name — `EncodableValue.encodeDetBytes` behind `toEncodable?`. -/
+@[expose] def Value.encodeDetBytes? (v : Value) : Option ByteArray :=
+  v.toEncodable?.map EncodableValue.encodeDetBytes
 
 /-- The deterministic decoder (§4.2.1) on a `ByteArray`: `decodeDet` on its
 bytes.
@@ -102,8 +112,11 @@ def pushChunks (mt : Nat) : ByteArray → List (Width × List UInt8) → ByteArr
 mutual
 /-- `encode x`, pushed onto `acc`. The list loops are tail calls, so an
 array's width costs no stack (the reference's `encodeList` recurses once per
-element); nesting still recurses, once per level. -/
-def encInto (acc : ByteArray) : Item → ByteArray
+element); nesting still recurses, once per level.
+Private, with its loops: it is total over `Item`, and the entry points that
+reach it (`encodeBytes`, `encodeDetBytes`) take only shaped items — public, it
+would be the unchecked run-time encoder again under another name. -/
+private def encInto (acc : ByteArray) : Item → ByteArray
   | .uint w n => pushHead acc 0 w n
   | .nint w n => pushHead acc 1 w n
   | .bytes w b => pushList (pushHead acc 2 w b.length) b
@@ -118,20 +131,20 @@ def encInto (acc : ByteArray) : Item → ByteArray
   | .simple w v => pushHead acc 7 w v
   | .float p b => pushHead acc 7 p.width b
 /-- `encodeList`, pushed. -/
-def listInto (acc : ByteArray) : List Item → ByteArray
+private def listInto (acc : ByteArray) : List Item → ByteArray
   | [] => acc
   | x :: xs => listInto (encInto acc x) xs
 /-- `encodePairs`, pushed. -/
-def pairsInto (acc : ByteArray) : List (Item × Item) → ByteArray
+private def pairsInto (acc : ByteArray) : List (Item × Item) → ByteArray
   | [] => acc
   | (k, v) :: kvs => pairsInto (encInto (encInto acc k) v) kvs
 end
 
 /-- The fast `encodeBytes`. -/
-def encodeBytes (x : Item) : ByteArray := encInto .empty x
+def encodeBytes (x : ShapedItem) : ByteArray := encInto .empty x.item
 
-/-- The fast `Value.encodeDetBytes`. -/
-def encodeDetBytes (v : Value) : ByteArray := encInto .empty v.toDet
+/-- The fast `EncodableValue.encodeDetBytes`. -/
+def encodeDetBytes (v : EncodableValue) : ByteArray := encInto .empty v.value.toDet
 
 /-! ### Proved: the accumulator holds what it held, then the reference's bytes -/
 
@@ -169,7 +182,7 @@ theorem pushChunks_bytes (mt : Nat) (acc : ByteArray) (cs : List (Width × List 
     simp [pushChunks, encodeChunks, ih, pushList_bytes, pushHead_bytes]
 
 mutual
-theorem encInto_bytes (acc : ByteArray) : ∀ x : Item, bytes (encInto acc x) = bytes acc ++ encode x
+private theorem encInto_bytes (acc : ByteArray) : ∀ x : Item, bytes (encInto acc x) = bytes acc ++ encode x
   | .uint w n | .nint w n | .simple w n => by simp [encInto, encode, pushHead_bytes]
   | .float p n => by simp [encInto, encode, pushHead_bytes]
   | .bytes w b | .text w b => by simp [encInto, encode, pushHead_bytes, pushList_bytes]
@@ -180,11 +193,11 @@ theorem encInto_bytes (acc : ByteArray) : ∀ x : Item, bytes (encInto acc x) = 
   | .map w kvs => by simp [encInto, encode, pairsInto_bytes, pushHead_bytes]
   | .mapIndef kvs => by simp [encInto, encode, pairsInto_bytes, bytes_push]
   | .tag w t x => by simp [encInto, encode, encInto_bytes _ x, pushHead_bytes]
-theorem listInto_bytes (acc : ByteArray) : ∀ xs : List Item,
+private theorem listInto_bytes (acc : ByteArray) : ∀ xs : List Item,
     bytes (listInto acc xs) = bytes acc ++ encodeList xs
   | [] => by simp [listInto, encodeList]
   | x :: xs => by simp [listInto, encodeList, listInto_bytes _ xs, encInto_bytes _ x]
-theorem pairsInto_bytes (acc : ByteArray) : ∀ kvs : List (Item × Item),
+private theorem pairsInto_bytes (acc : ByteArray) : ∀ kvs : List (Item × Item),
     bytes (pairsInto acc kvs) = bytes acc ++ encodePairs kvs
   | [] => by simp [pairsInto, encodePairs]
   | (k, v) :: kvs => by
@@ -195,16 +208,17 @@ theorem eq_of_bytes {a b : ByteArray} (h : bytes a = bytes b) : a = b :=
   ByteArray.ext (Array.toList_inj.mp h)
 
 /-- **The encoder agrees with the reference.** -/
-theorem encodeBytes_eq (x : Item) : Rfc8949.encodeBytes x = encodeBytes x :=
-  eq_of_bytes (by simp [Rfc8949.encodeBytes, encodeBytes, encInto_bytes])
+theorem encodeBytes_eq (x : ShapedItem) : Rfc8949.encodeBytes x = encodeBytes x :=
+  eq_of_bytes (by simp [Rfc8949.encodeBytes, ShapedItem.encode, encodeBytes, encInto_bytes])
 
 @[csimp] theorem encodeBytes_eq_fast : @Rfc8949.encodeBytes = @encodeBytes :=
   funext encodeBytes_eq
 
-theorem encodeDetBytes_eq (v : Value) : v.encodeDetBytes = encodeDetBytes v :=
-  eq_of_bytes (by simp [Value.encodeDetBytes, Value.encodeDet, encodeDetBytes, encInto_bytes])
+theorem encodeDetBytes_eq (v : EncodableValue) : v.encodeDetBytes = encodeDetBytes v :=
+  eq_of_bytes (by simp [EncodableValue.encodeDetBytes, EncodableValue.encodeDet, encodeDetBytes,
+    encInto_bytes])
 
-@[csimp] theorem encodeDetBytes_eq_fast : @Value.encodeDetBytes = @encodeDetBytes :=
+@[csimp] theorem encodeDetBytes_eq_fast : @EncodableValue.encodeDetBytes = @encodeDetBytes :=
   funext encodeDetBytes_eq
 
 /-! ## The decoder: an index into the array
@@ -664,23 +678,75 @@ end Fast
 
 Nothing here is new: each is the reference's theorem, through the definition. -/
 
+/-- `decode_iff` at the `ByteArray` entry point. Stated through the
+specification `encode` (the item is not yet known to be shaped on the left);
+`decodeBytes_encodeBytes` is the same fact from the encoder's side. -/
 theorem decodeBytes_iff (d : Nat) (b : ByteArray) (x : Item) :
-    decodeBytes d b = .ok x ↔ shaped x = true ∧ depth x ≤ d ∧ encodeBytes x = b := by
+    decodeBytes d b = .ok x ↔ shaped x = true ∧ depth x ≤ d ∧ encode x = b.data.toList := by
   rw [decodeBytes, decode_iff]
-  refine and_congr_right fun _ => and_congr_right fun _ => ?_
+
+/-- What the decoder returns is shaped (`decode_shaped`, at the entry point). -/
+theorem decodeBytes_shaped {d : Nat} {b : ByteArray} {x : Item} (h : decodeBytes d b = .ok x) :
+    shaped x = true :=
+  decode_shaped h
+
+/-- The run-time encoder's bytes are the specification's. -/
+theorem encodeBytes_data (x : ShapedItem) : (encodeBytes x).data.toList = encode x.item := by
+  simp [encodeBytes, ShapedItem.encode]
+
+/-- **§5.3's forwarding law at the `ByteArray` entry point.** A decoded item
+re-encodes, through the run-time encoder, to exactly the bytes it was decoded
+from: nothing is normalised away — not a head's width (`1817`, 23 in a
+one-byte argument, stays `1817`), not an indefinite length's chunking.
+`decode_iff`'s third conjunct (`encode x = b.data.toList`) through the
+conversion. It is the counterpart of `decodeBytes_encodeBytes`: that one says
+decoding what the encoder wrote gives the item, this one that encoding what
+the decoder read gives the bytes — a forwarding layer's output is its input.
+The suite's `forwardSpec` has an encoder that normalises instead, which it
+rejects. -/
+theorem encodeBytes_decodeBytes {d : Nat} {b : ByteArray} {x : Item}
+    (hs : shaped x = true) (h : decodeBytes d b = .ok x) :
+    encodeBytes ⟨x, hs⟩ = b := by
+  have hx : encode x = b.data.toList := ((decodeBytes_iff d b x).mp h).2.2
+  rw [encodeBytes, ShapedItem.encode, hx]
+
+/-- **Regression theorem, at the `ByteArray` entry point.**
+Decoding what `encodeBytes` wrote — given the nesting room its own size is —
+gives the item back, for every input its type admits. -/
+theorem decodeBytes_encodeBytes (x : ShapedItem) :
+    decodeBytes (encodeBytes x).size (encodeBytes x) = .ok x.item := by
+  have hs : (encodeBytes x).size = x.encode.length := by
+    simp [ByteArray.size, encodeBytes]
+  rw [decodeBytes, encodeBytes_data, hs, ← ShapedItem.encode_eq]
+  exact x.decode_encode
+
+theorem Value.encodeDetBytes?_eq_some_iff (v : Value) (b : ByteArray) :
+    v.encodeDetBytes? = some b ↔ v.encodeDet? = some b.data.toList := by
+  simp only [Value.encodeDetBytes?, Value.encodeDet?, Option.map_eq_some_iff,
+    EncodableValue.encodeDetBytes]
   constructor
-  · intro h; exact ByteArray.ext (Array.toList_inj.mp (by simp [encodeBytes, h]))
-  · intro h; subst h; simp [encodeBytes]
+  · rintro ⟨e, he, rfl⟩; exact ⟨e, he, by simp⟩
+  · rintro ⟨e, he, hb⟩
+    exact ⟨e, he, ByteArray.ext (Array.toList_inj.mp (by simp [hb]))⟩
 
+theorem Value.encodeDetBytes?_eq_none_iff (v : Value) :
+    v.encodeDetBytes? = none ↔ v.encodable = false := by
+  simp [Value.encodeDetBytes?, Value.toEncodable?_eq_none_iff]
+
+theorem EncodableValue.encodeDetBytes?_value (e : EncodableValue) :
+    e.value.encodeDetBytes? = some e.encodeDetBytes := by
+  simp [Value.encodeDetBytes?, e.toEncodable?_value]
+
+/-- What the deterministic decoder accepts is the deterministic encoding of
+what it returns, which the checked encoder gives back. -/
 theorem decodeDetBytes_canonical (d : Nat) (b : ByteArray) (x : Item)
-    (h : decodeDetBytes d b = .ok x) : b = x.value.encodeDetBytes :=
-  ByteArray.ext (Array.toList_inj.mp (by
-    simp [Value.encodeDetBytes, ← decodeDet_canonical d _ x h]))
+    (h : decodeDetBytes d b = .ok x) : x.value.encodeDetBytes? = some b :=
+  (Value.encodeDetBytes?_eq_some_iff _ _).mpr (decodeDet_canonical d _ x h)
 
-theorem decodeDetBytes_encodeDetBytes (d : Nat) (v : Value) (he : v.encodable = true)
-    (hk : v.keysDistinct = true) (hd : depth v.toDet ≤ d) :
-    decodeDetBytes d v.encodeDetBytes = .ok v.toDet := by
-  simp only [decodeDetBytes, Value.encodeDetBytes, List.toList_toArray]
-  exact decodeDet_encodeDet d v he hk hd
+theorem decodeDetBytes_encodeDetBytes (d : Nat) (v : EncodableValue)
+    (hk : v.value.keysDistinct = true) (hd : depth v.value.toDet ≤ d) :
+    decodeDetBytes d v.encodeDetBytes = .ok v.value.toDet := by
+  simp only [decodeDetBytes, EncodableValue.encodeDetBytes, List.toList_toArray]
+  exact decodeDet_encodeDet d v hk hd
 
 end Rfc8949

@@ -110,12 +110,96 @@ wire, never `"k": null`. -/
 theorem memberOf_none {α : Type u} [Encode α] (k : String) :
     memberOf k (none : Option α) = [] := (rfl)
 
+/-! ## Omitted-default members (`@[json_omit_default]`)
+
+A field whose value **equals its declared default** is left out of the object,
+and the decoder reads absence back as that default. It is how a data file keeps
+reading after the type gains a defaulted field, and how the canonical text of a
+value stays one spelling:
+
+```lean
+structure Config where
+  name : String
+  retries : Nat := 3
+
+attribute [json_omit_default] Config.retries
+deriving instance Json.Encode, Json.Decode, Json.LawfulCodec for Config
+```
+
+`{"name":"x"}` is the encoding of every value of that type whose retries
+field is 3 — the canonical form **omits** the member — and it reads back with
+retries 3, which is what makes an older file (written before the field
+existed) still read. A text that spells the member out decodes to the same
+value but is not the encoding (`memberOfDefault_eq_nil_iff`), so the canonical
+reader (`Json.readCanonical`) refuses it: one value, one text.
+
+The comparison is `=` on the field's type, so an opted-in field's type needs
+`DecidableEq`, and the derived codec takes it for the type parameters the
+field's type mentions. The default is the one the field already declares
+(`retries : Nat := 3`): the codec and the structure's own default argument
+read one value, not two.
+
+Unlike `Option`'s absent member, this is **opt-in per field**, and it is
+applied to the field's projection before the codec is derived (Lean allows no
+attributes on structure fields):
+
+```lean
+attribute [json_omit_default] Config.retries
+deriving instance Json.Encode, Json.Decode, Json.LawfulCodec for Config
+```
+
+A default that depends on another field (`b : Nat := a + 1`), or a
+function-typed field (no `DecidableEq`), is refused when the attribute is
+applied, naming the field. -/
+
+/-- **An omitted-default member**: `a = d` writes no member, any other value
+the member `k` holding `encode a`. -/
+def memberOfDefault {α : Type u} [Encode α] [DecidableEq α] (k : String) (d a : α) :
+    Members :=
+  if a = d then [] else [(k, encode a)]
+
+/-- **The canonical form omits the default**: a member list is empty exactly
+when the value is the default. (`[]` is the encoding of `a` iff `a = d`; the
+`←` direction is `memberOfDefault`'s `if`, the `→` direction the fact that a
+non-default value writes the member `k`, whatever its value.) -/
+theorem memberOfDefault_eq_nil_iff {α : Type u} [Encode α] [DecidableEq α]
+    (k : String) (d a : α) : memberOfDefault k d a = [] ↔ a = d := by
+  unfold memberOfDefault
+  by_cases h : a = d <;> simp [h]
+
+/-- A non-default value is written as the member `k`, exactly as the default
+member codec would write it. -/
+theorem memberOfDefault_of_ne {α : Type u} [Encode α] [DecidableEq α]
+    (k : String) (d a : α) (h : a ≠ d) : memberOfDefault k d a = [(k, encode a)] := by
+  unfold memberOfDefault; simp [h]
+
+/-- **A default-valued field writes no member**, in the same shape as
+`memberOf_none`: the canonical text omits it. -/
+theorem memberOfDefault_of_eq {α : Type u} [Encode α] [DecidableEq α]
+    (k : String) (d a : α) (h : a = d) : memberOfDefault k d a = [] := by
+  unfold memberOfDefault; simp [h]
+
 /-! ## Readers -/
 
 /-- A reader: a value from an object's members. `@[expose]`d: a type alias
 must reduce for a client's code to typecheck against it (a derived decoder's
 `Reader` term is written in the client's module). -/
 @[expose] def Reader (α : Type u) : Type u := Members → Except DecodeError α
+
+/-- **An omitted-default member's decoder**: the raw rule, without a location:
+absence is `d`, presence is `α`'s value decoder. `Reader.fieldDefault` is this
+composed with the member's location. -/
+def decodeFieldDefault {α : Type u} [Decode α] (d : α) : Option JsonValue → Except DecodeError α
+  | none => .ok d
+  | some v => decode v
+
+/-- **An absent omitted-default member is its default.** -/
+theorem decodeFieldDefault_none {α : Type u} [Decode α] (d : α) :
+    decodeFieldDefault d none = .ok d := (rfl)
+
+/-- A present member is read by the value decoder, not by the default. -/
+theorem decodeFieldDefault_some {α : Type u} [Decode α] (d : α) (v : JsonValue) :
+    decodeFieldDefault d (some v) = decode v := (rfl)
 
 namespace Reader
 
@@ -136,6 +220,13 @@ namespace Reader
 refusal is located at `k`. -/
 @[inline] def field {α : Type u} [DecodeField α] (k : String) : Reader α :=
   fun ms => (decodeField (member? ms k)).mapError (DecodeError.within (.member k))
+
+/-- **A member whose default reads absence**: absent is `d`; present is `α`'s
+value decoder (an explicitly written default reads as itself too, so a
+lenient producer's text is read — but it is not the encoding,
+`memberOfDefault_eq_nil_iff`). A refusal is located at `k`. -/
+@[inline] def fieldDefault {α : Type u} [Decode α] (k : String) (d : α) : Reader α :=
+  fun ms => (decodeFieldDefault d (member? ms k)).mapError (DecodeError.within (.member k))
 
 end Reader
 
@@ -203,6 +294,14 @@ theorem member?_reverse_of_nodup {ms : Members} (h : (names ms).Nodup) (k : Stri
       simp
     · simp [hk]
 
+/-- **The member an omitted-default value writes**: `none` at the default, the
+field's encoding otherwise. The wire form of the canonical omission rule. -/
+theorem member?_memberOfDefault {α : Type u} [Encode α] [DecidableEq α]
+    (k : String) (d a : α) :
+    member? (memberOfDefault k d a) k = if a = d then none else some (encode a) := by
+  unfold memberOfDefault
+  by_cases h : a = d <;> simp [h, member?_cons, member?_nil]
+
 /-! ## The refinement: what `decodeObject` accepts has distinct names -/
 
 /-- **Every object the default decoder accepts names each member once**
@@ -262,6 +361,27 @@ theorem field {α : Type u} [EncodeField α] [DecodeField α] [LawfulField α]
     have := h k (by simp)
     simp only [Reader.field, this, hm, LawfulField.decodeField_encodeField]
     rfl
+
+/-- One omitted-default member: from the round-trip law of its type (the
+comparison is `=` on the value, so `DecidableEq`). -/
+theorem fieldDefault {α : Type u} [Encode α] [Decode α] [LawfulCodec α] [DecidableEq α]
+    (k : String) (d a : α) :
+    Agree [k] (memberOfDefault k d a) (Reader.fieldDefault k d) a := by
+  have hm := member?_memberOfDefault (α := α) k d a
+  refine ⟨?_, List.nodup_cons.mpr ⟨by simp, List.nodup_nil⟩, ?_⟩
+  · unfold memberOfDefault
+    by_cases h : a = d <;> simp [names, h]
+  · intro ms' h
+    have hk := h k (by simp)
+    rw [hm] at hk
+    simp only [Reader.fieldDefault, hk]
+    by_cases h : a = d
+    · subst h
+      rw [if_pos rfl]
+      rfl
+    · rw [if_neg h]
+      simp only [decodeFieldDefault, LawfulCodec.decode_encode]
+      rfl
 
 /-- Two groups of members with no name in common. -/
 theorem seq {α β : Type u} {ks₁ ks₂ : List String} {m₁ m₂ : Members}

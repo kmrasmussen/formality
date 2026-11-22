@@ -363,6 +363,36 @@ def boundedTruthSpec : Formality.Spec (Nat → Schema) where
     obtain ⟨_, hms⟩ := validateJson_type_object_complete rfl (h 1 Bounded.null)
     cases hms
 
+/-! ## `boundedObjectTruthSpec`
+
+`BoundedObject d` is a bounded value that is an object (MCP's
+`"structuredContent"` shape). Its schema is `{"type":"object"}`, open; the
+property is that the schema is true of every value *and* admits only objects.
+`{}` satisfies the first half and fails the second on `[]` — exactly the
+counter `boundedTruthSpec` uses for `Bounded d`, now on the other side of the
+refinement. -/
+
+open Rfc8259.JsonValue (BoundedObject) in
+/-- The two things a bounded object's schema must say. -/
+def AcceptsOnlyObjects (s : Schema) : Prop :=
+  (∀ (d : Nat) (b : BoundedObject d), validateJson s b.val = .ok ()) ∧
+    (∀ v : JsonValue, validateJson s v = .ok () → ∃ ms, v = .obj ms)
+
+open Rfc8259.JsonValue (BoundedObject) in
+/-- **`BoundedObject d`'s schema is true and has the object rule**: the open
+object schema satisfies it; `{}` — which admits an array — does not. -/
+def boundedObjectTruthSpec : Formality.Spec Schema where
+  prop := AcceptsOnlyObjects
+  impl := Schema.openObject []
+  satisfies :=
+    ⟨fun _ b => boundedObject_schema_admits b,
+     fun _ h => boundedObject_schema_only_objects (d := 0) h⟩
+  counter := Schema.any
+  rejects := by
+    rintro ⟨_, hOnly⟩
+    obtain ⟨ms, hms⟩ := hOnly (.arr []) (validateJson_any none (.arr []))
+    cases hms
+
 /-! ## The compiled validator -/
 
 /-- Parse a JSON text (formality-rfc8259's parser), for the checks. -/
@@ -488,6 +518,24 @@ def emitted : CheckM Unit := do
       (refName := some "T")))
   check "a dangling reference is caught"
     (!Schema.refsResolved (Schema.array (Schema.any (refName := some "Missing"))))
+  -- incoherent `refName` hints are written in place, so the
+  -- document says what `validate` checks.
+  let twoDs := Schema.anyOfSchemas [Schema.anyOfSchemas [Schema.string] (some "D"),
+    Schema.anyOfSchemas [Schema.integer] (some "D")]
+  checkEq "two different definitions named D are written in place, not as one $defs entry"
+    (toText twoDs) "{\"anyOf\":[{\"anyOf\":[{\"type\":\"string\"}]},{\"anyOf\":[{\"type\":\"integer\"}]}]}"
+  check "…so the emitted document, read back, accepts 1 as validate does"
+    ((validate twoDs (.num ⟨1, 0⟩)).isOk &&
+      (match ofValue (toValue twoDs) with
+       | .ok s => (validate s (.num ⟨1, 0⟩)).isOk
+       | .error _ => false))
+  checkEq "a reference without a definition is not a dangling $ref"
+    (toText (Schema.any (some "D"))) "{}"
+  checkEq "a reference node's own keywords are not dropped"
+    (toText { Schema.string with refName := some "D" }) "{\"type\":\"string\"}"
+  let deep : Nat → Schema := fun n => n.repeat Schema.array Schema.string
+  check "a schema nested past the printer's bound (512) is printed, not as null"
+    (let t := toText (deep 513); t != "null" && t.startsWith "{\"type\":\"array\"")
 
 /-! ## Reading received schemas (`ofValue`) -/
 
@@ -795,6 +843,45 @@ def bounded : CheckM Unit := do
   checkEq "a schema claiming a depth asserts nothing: 2020-12 has no maxDepth, so it is an annotation"
     (readOf "{\"maxDepth\":3}") "{}"
 
+/-! ## Repeated names: refused, never negated into acceptance (S1)
+
+The differential farm's minimised repros, read from their text
+by the reader and the JSON parser a server runs, through `validate` and
+`Json.Schema.verdict`. Until 2026-11-17 the first four answered VALID. -/
+
+/-- The three-valued verdict on a schema text and an instance text. -/
+def judge (schemaText instText : String) : String :=
+  match ofValue (parse! schemaText) with
+  | .error _ => "schema refused"
+  | .ok s =>
+    match Json.Schema.verdict s (parse! instText) with
+    | .valid => "valid"
+    | .invalid e => s!"invalid: {e}"
+    | .refused k => s!"refused: {k}"
+
+def repeatedNames : CheckM Unit := do
+  let dup := "{\"a\":1,\"a\":2}"
+  checkEq "S1: not type object, a repeated name" (judge "{\"not\":{\"type\":\"object\"}}" dup) "refused: a"
+  checkEq "S1: not required" (judge "{\"not\":{\"required\":[\"a\"]}}" dup) "refused: a"
+  checkEq "S1: not maxProperties" (judge "{\"not\":{\"maxProperties\":1}}" dup) "refused: a"
+  checkEq "S1 via const: not const {a:1}, an instance that IS {a:1} read last-wins"
+    (judge "{\"not\":{\"const\":{\"a\":1}}}" "{\"a\":1,\"a\":1}") "refused: a"
+  checkEq "if/then cannot route around it"
+    (judge "{\"if\":{\"type\":\"object\"},\"then\":false,\"else\":true}" dup) "refused: a"
+  checkEq "nested in an array item" (judge "{\"items\":{\"not\":{\"type\":\"object\"}}}" "[{\"a\":1,\"a\":2}]")
+    "refused: a"
+  checkEq "type object alone is refused as before" (judge "{\"type\":\"object\"}" dup) "refused: a"
+  checkEq "validate reports the refusal as the repeated member" (match ofValue (parse! "{\"not\":{\"type\":\"object\"}}") with
+      | .ok s => match validate s (parse! dup) with | .ok () => "ok" | .error e => toString e
+      | .error _ => "schema refused") "Member named more than once: a"
+  checkEq "true says nothing about objects" (judge "true" dup) "valid"
+  checkEq "an array schema says nothing about its items' objects"
+    (judge "{\"type\":\"array\"}" "[{\"a\":1,\"a\":2}]") "valid"
+  checkEq "not string: invalid under every reading, so its negation is valid"
+    (judge "{\"not\":{\"type\":\"string\"}}" dup) "valid"
+  checkEq "distinct names: not type object is invalid, as 2020-12 says"
+    (judge "{\"not\":{\"type\":\"object\"}}" "{\"a\":1,\"b\":2}") "invalid: The schema under not matched"
+
 end JsonSchemaTest
 
 open JsonSchemaTest in
@@ -804,4 +891,5 @@ public def main : IO UInt32 :=
      ("the emitted documents", emitted),
      ("reading received schemas", reader),
      ("derived encodings conform, compiled", conformance),
-     ("JsonValue.Bounded d: the schema {}, the bound in the type", bounded)]
+     ("JsonValue.Bounded d: the schema {}, the bound in the type", bounded),
+     ("repeated names are refused, and no negation accepts them", repeatedNames)]

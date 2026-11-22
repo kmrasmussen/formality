@@ -123,6 +123,14 @@ def beNat : List UInt8 → Nat
   | [] => 0
   | b :: l => b.toNat * 256 ^ l.length + beNat l
 
+/-- `beNat`'s two equations, for a client that reads a big-endian number (a
+§3.4.3 bignum's payload) without seeing the body. Added 2026-11-17
+for a client that decodes a natural number from its bytes. -/
+theorem beNat_nil : beNat [] = 0 := (rfl)
+
+theorem beNat_cons (b : UInt8) (l : List UInt8) : beNat (b :: l) = b.toNat * 256 ^ l.length + beNat l :=
+  (rfl)
+
 theorem length_be (k n : Nat) : (be k n).length = k := by
   induction k with
   | zero => rfl

@@ -8,7 +8,7 @@
    "inherited": false,
    "dir": "../formality-core",
    "copy": false,
-   "configFile": "lakefile.toml"},
+   "configFile": "lakefile.lean"},
   {"type": "path",
    "scope": "",
    "name": "«formality-rfc8949»",

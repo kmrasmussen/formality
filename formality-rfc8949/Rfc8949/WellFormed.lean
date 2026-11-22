@@ -220,4 +220,38 @@ theorem decode_depth_le (d : Nat) (bs : List UInt8) (x : Item) (h : decode d bs 
     depth x ≤ d :=
   ((decode_iff d bs x).mp h).2.1
 
+/-! ## The run-time encoder, over shaped items -/
+
+/-- What the decoder returns is shaped: a client holding a decoded item
+builds the `ShapedItem` a run-time encoder takes from this, with no check
+at run time. -/
+theorem decode_shaped {d : Nat} {bs : List UInt8} {x : Item} (h : decode d bs = .ok x) :
+    shaped x = true :=
+  ((decode_iff d bs x).mp h).1
+
+/-- **Regression theorem.** The run-time encoder's output is
+the well-formed CBOR of its input, for every input its type admits: the
+generic decoder — given the nesting room the output's own length always is
+(`depth_le_length`) — returns exactly the item. The old run-time encoder,
+`encode` over every `Item`, fails it at `.uint .w1 300`, whose bytes `18 2c`
+decode to `.uint .w1 44`; the suite's `itemEncodeSpec` exhibits that counter. -/
+theorem ShapedItem.decode_encode (x : ShapedItem) :
+    decode x.encode.length x.encode = .ok x.item :=
+  Rfc8949.decode_encode _ _ x.shaped (depth_le_length _)
+
+/-- …and under any nesting limit the item fits in. -/
+theorem ShapedItem.decode_encode_of_depth_le (d : Nat) (x : ShapedItem) (hd : depth x.item ≤ d) :
+    decode d x.encode = .ok x.item :=
+  Rfc8949.decode_encode _ _ x.shaped hd
+
+/-- Whatever the run-time encoder emits is well-formed CBOR (§1.2) — never
+§3.3's forbidden two-byte simple value below 32, never an argument its head
+cannot hold. -/
+theorem ShapedItem.wellFormed_encode (x : ShapedItem) : WellFormed x.encode :=
+  ⟨x.item, x.shaped, rfl⟩
+
+/-- Two shaped items with one encoding are one item. -/
+theorem ShapedItem.encode_injective {x y : ShapedItem} (h : x.encode = y.encode) : x = y :=
+  ShapedItem.ext (Rfc8949.encode_injective _ _ x.shaped y.shaped h)
+
 end Rfc8949
