@@ -1,7 +1,7 @@
 name = "formality-crypto"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.3.0"
+version = "0.4.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "The crypto interface and its specifications (SHA-256, HMAC, HKDF, key types, AEAD formats), linking no C"

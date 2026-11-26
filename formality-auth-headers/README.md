@@ -29,21 +29,21 @@ Everything it claims is checked by `lake build`.
 
 ## Depending on it
 
-`formality-auth-headers` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
+`formality-auth-headers` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-auth-headers"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.3.0"
+rev = "v0.4.0"
 subDir = "formality-auth-headers"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-auth-headers» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-auth-headers"
+require «formality-auth-headers» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-auth-headers"
 ```
 
 It requires `formality-rfc9110`, `formality-rfc4648`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

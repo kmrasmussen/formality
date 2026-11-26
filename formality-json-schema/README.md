@@ -25,7 +25,10 @@ value `Rfc8259.JsonValue`, and around it:
   "Repeated member names");
 * **the emitter**, `Json.Schema.toValue` / `toText`, which writes a schema as a
   2020-12 document (definitions hoisted to `$defs`, references as
-  `#/$defs/<name>`);
+  `#/$defs/<name>`). `toText` is an `Option String`: `none` exactly when the
+  document nests past our JSON reader's bound, so a caller cannot hold a
+  schema text that reader refuses — what it writes parses back to the document
+  (`toText_parsed`);
 * **conformance**: `Json.Schema.Conforms α` says every value formality-json's
   `Json.Encode α` writes validates against the type's published schema
   (`Json.Schema.HasSchema α`). It is proved for every base type and, by a
@@ -482,21 +485,21 @@ rebuilds the package once per mutant.
 
 ## Depending on it
 
-`formality-json-schema` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
+`formality-json-schema` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-json-schema"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.3.0"
+rev = "v0.4.0"
 subDir = "formality-json-schema"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-json-schema» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-json-schema"
+require «formality-json-schema» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-json-schema"
 ```
 
 It requires `formality-rfc8259`, `formality-rfc6901`, `formality-json`, `formality-core`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

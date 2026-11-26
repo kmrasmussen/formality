@@ -1,0 +1,74 @@
+name = "formality-jose-openssl"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.4.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "JOSE verification and signing answered by OpenSSL: Jose.verify, header-jwk verification, suite"
+# formality-jose-openssl — the native host of formality-jose.
+#
+# formality-jose is the decision procedure and its theory and links no C; this
+# package is the part that names OpenSSL: `Jose.verify` (`verifyBy` with
+# `opensslCheck` answering the primitive), `verifyWithHeaderJwk` (a proof of
+# possession's header key, verified natively), the producer's native signer,
+# the `Jose` umbrella that imports it all (so `import Jose` means what it always
+# did), `Jose.All` (the whole family's audit) and the suite. The OpenSSL
+# discovery and rpath live in formality-crypto-openssl's lakefile and are
+# inherited through the dependency.
+#
+# The host's modules are `JoseOpenssl.*`, a root of their own: two packages
+# cannot share a module root (Lean resolves a root component to one `LEAN_PATH`
+# entry), so the pure package keeps `Jose.*`. Namespaces did not change:
+# `Jose.verify` is still in `namespace Jose`, declared by
+# `JoseOpenssl.Rfc.Rfc7515.Openssl`.
+#
+# The workspace states no `version`, `license` or `licenseFiles`: a published
+# release writes them into every package's lakefile from the release itself, so
+# one package cannot disagree with the others or with the tag.
+defaultTargets = ["JoseOpenssl", "josetest"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-jose"
+path = "../formality-jose"
+
+[[require]]
+name = "formality-crypto-openssl"
+path = "../formality-crypto-openssl"
+
+[[require]]
+name = "formality-rfc4648"
+path = "../formality-rfc4648"
+
+[[require]]
+name = "formality-rfc8259"
+path = "../formality-rfc8259"
+
+[[lean_lib]]
+name = "JoseOpenssl"
+roots = ["JoseOpenssl"]
+globs = ["JoseOpenssl", "JoseOpenssl.+"]
+
+# The suite's checks, generic over the signers they run under (`TestSigners`):
+# a library so that the executable's root — `JoseTestMain`, the composition root
+# that chooses OpenSSL — can import it.
+[[lean_lib]]
+name = "JoseTestLib"
+srcDir = "test"
+roots = ["JoseTest"]
+
+# The suite: JSON hardening, JWKS parsing, Google's real key set, RSA key sizes
+# and ES256 (Wycheproof's P1363 corpus through the JWS path, an OpenSSL-made
+# key end to end). Exits non-zero on any failure and reports through
+# `Check.reportCounts`. Reads `spec/google-jwks.json` and `test/wycheproof/`,
+# so run it from the package root.
+[[lean_exe]]
+name = "josetest"
+root = "JoseTestMain"
+srcDir = "test"

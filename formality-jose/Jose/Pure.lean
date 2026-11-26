@@ -6,6 +6,7 @@ module
 public import Jose.Json
 public import Jose.Emit
 public import Jose.Rfc.Rfc7519
+public import Jose.Rfc.Rfc7519.Claims
 public import Jose.Rfc.Rfc7518
 public import Jose.Rfc.Rfc7517
 public import Jose.Rfc.Rfc7515.Core
@@ -30,8 +31,9 @@ evaluator it is handed:
 | module | what it does |
 |---|---|
 | `Jose.Rfc.Rfc7519` | JWT Compact Serialization: `UnverifiedJwt` (no claims accessor), duplicate members **at every depth**, `crit` and a non-string `kid` refused, `checkTime`. |
+| `Jose.Rfc.Rfc7519.Claims` | The claims set **as a value** (`JwtClaims`, RFC 7519 §4): the text, the object it reads as, and the proofs — a producer's payload is a type, not bytes to be checked. |
 | `Jose.Rfc.Rfc7518` | `Alg` (RS256, ES256 — no `none`, no HMAC) and `VerificationKey`, key material bound to its one algorithm. |
-| `Jose.Rfc.Rfc7517` | JWK Sets: parsing that drops and reports defective keys (one whose `key_ops` omits `verify`, whose `use` and `key_ops` disagree, or whose `kid` is not a string included) and refuses private material; `PublishedJwks`. |
+| `Jose.Rfc.Rfc7517` | JWK Sets: parsing that drops and reports defective keys (one whose `key_ops` omits `verify` or repeats a value, whose `use` and `key_ops` disagree, or whose `kid` or `use` is not a string included) and refuses private material; `PublishedJwks`. |
 | `Jose.Rfc.Rfc7515.Core` | RFC 7515 §5.2 as `verifyBy`, **the one mint of `VerifiedJwt`**, over a `SigCheck m` — an evaluator whose answers carry the proof they are the specification's. |
 | `Jose.Rfc.Rfc7515.Prim` | `verifyByPrim`: the evaluator over any crypto host (`Crypto.Prim.Core`) — a Worker's WebCrypto, or the native one. |
 | `Jose.Rfc.Rfc7638` | JWK thumbprints. |

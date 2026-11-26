@@ -124,6 +124,34 @@ mutate "D3 the handler states a structure's bound as +2 while proving +1" Json/D
 mutate "D2 a list's bound forgets the array's own level" Json/Depth.lean \
   'instance {α : Type u} [Encode α] {d : Nat} [EncodeDepth α d] : EncodeDepth (List α) (d + 1) :=' \
   'instance {α : Type u} [Encode α] {d : Nat} [EncodeDepth α d] : EncodeDepth (List α) d :=' unrepresentable
+# `Decode (Bounded d)` (2026-11-23): the two halves of
+# `bounded_decode_ok`/`bounded_decode_of`, each a plausible wrong decoder. The
+# loose one is refused by the theorem and not by the type: the instance owes a
+# proof for the value it RETURNS, so a decoder that reads the value without
+# `Decode JsonValue`'s repeat refusal still returns a within-bound value — only
+# `bounded_decode_ok`'s third conjunct refuses it. The strict one is an
+# off-by-one, refused by `bounded_decode_of`.
+mutate "D4 Decode (Bounded d) skips Decode JsonValue (a repeated name read as a bounded value)" Json/Depth.lean \
+  'instance {d : Nat} : Decode (Bounded d) := ⟨fun v => do
+  let w ← decode (α := JsonValue) v
+  match Bounded.check? d w with
+  | some b => .ok b
+  | none => .error (.here (.tooDeep d))⟩' \
+  'instance {d : Nat} : Decode (Bounded d) := ⟨fun v => do
+  match Bounded.check? d v with
+  | some b => .ok b
+  | none => .error (.here (.tooDeep d))⟩' breaks:bounded_decode_ok
+mutate "D5 Decode (Bounded d) refuses a value at its own bound (checks d - 1)" Json/Depth.lean \
+  'instance {d : Nat} : Decode (Bounded d) := ⟨fun v => do
+  let w ← decode (α := JsonValue) v
+  match Bounded.check? d w with
+  | some b => .ok b
+  | none => .error (.here (.tooDeep d))⟩' \
+  'instance {d : Nat} : Decode (Bounded d) := ⟨fun v => do
+  let w ← decode (α := JsonValue) v
+  match Bounded.check? (d - 1) w with
+  | some b => .ok (b.weaken (by omega))
+  | none => .error (.here (.tooDeep d))⟩' breaks:bounded_decode_of
 # `@[json_omit_default]` (2026-11-22). A field equal to its
 # declared default is written by no member and read from absence; the tests
 # that matter are the canonical form (`memberOfDefault_eq_nil_iff`, the wire
@@ -149,6 +177,12 @@ mutate "O6 a recursive omitted-default member refuses absence instead of its def
 mutate "O7 the handler ignores @[json_omit_default] (the attribute is applied but not read)" Json/Derive.lean \
   '    | some p => isOmitDefault p' \
   '    | some _ => pure false' breaks:config_wire
+# `@[json_name]` (2026-11-23). The member's explicit name is read by the one
+# function every handler uses; the rfl on each side (the codec's wire form and
+# the schema's property list) is what sees the attribute go unread.
+mutate "N1 the handler ignores @[json_name] (the attribute is applied but not read)" Json/Derive.lean \
+  '    if let some wire ← Json.jsonNameOf? proj then return wire' \
+  '    if let some wire ← (pure none : Option String) then return wire' breaks:versionAnnotations_wire
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

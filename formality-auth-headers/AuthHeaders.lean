@@ -4,6 +4,7 @@
 module
 
 public import AuthHeaders.Authorization
+public import AuthHeaders.Presentation
 public import AuthHeaders.WwwAuthenticate
 
 /-!

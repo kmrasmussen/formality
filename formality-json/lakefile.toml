@@ -1,7 +1,7 @@
 name = "formality-json"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.3.0"
+version = "0.4.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "Typed JSON codecs over formality-rfc8259's JSON value, with derived codecs whose round trip is a theorem"

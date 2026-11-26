@@ -70,11 +70,13 @@ looking, to every later reader, exactly like the victim's cookie.
 
 Here `0x22` (`"`) is simply not in `isCookieOctet`, and no unquoting step exists
 anywhere in this file, so `sid="abc"` is a **parse error**, not an alias.
-The theorem form of "no two spellings collide" would be that value parsing is
-injective. **That theorem is not in this file** — this docstring named a
-`value_injective` that was never written (found 2026-10-18). What *is* proved is
-`dquote_not_cookieOctet` and `parsePair_render`; injectivity of the whole
-header parse is stated, not proved.
+The theorem form of "no two spellings collide" is `parsePair_injective`: two
+pieces that parse to the same pair are equal after leading OWS
+(`parsePair_injective_of_no_ows` drops the caveat), with `parsePair_no_dquote`,
+`dquote_not_cookieOctet` and `parsePair_render` beside it. (This docstring named a
+`value_injective` that did not exist until this theorem was written.) Injectivity of the
+*combinator* `parseCookieHeader` itself is not stated; the pair-level parser is
+the one the server edge uses.
 
 **2. Normalising hostile bytes before checking them (MEDIUM).** Lean's
 `Char.isWhitespace` counts CR and LF, so a `String.trimAscii` call stripped them
@@ -88,8 +90,9 @@ NUL are outside `isCookieOctet` and outside `isTokenByte`, so they cannot appear
 in either position; and because `parseCookieHeader` goes through
 `Parser.parseComplete`, a trailing `\r\n` is a hard error ("expected end of
 input") rather than something quietly trimmed. (`parsed_name_safe` and
-`parsed_value_safe` are the byte-level facts. A `noCRLF_of_parse` over the
-whole header, cited here and below before 2026-10-18, was never written.)
+`parsed_value_safe` are the byte-level facts; `parsePair_piece_noForbidden` and
+`admitted_noForbidden` lift them to whole pieces and lines — the
+`noCRLF_of_parse` this docstring cited before it existed.)
 
 The general lesson, worth more than the instance: **never normalise before you
 validate.** Normalisation is a many-to-one map; running it first means the
@@ -874,6 +877,109 @@ theorem admitted_ows (w l : List UInt8) (hw : w.all isOWS = true) :
   simp only [admitted, classifyLine, hl, hwl, List.map_cons, parsePair_ows w p hw,
     List.filterMap_cons]
   rfl
+
+/-! ### Injectivity and header-safety of the pair parse
+
+The theorems this file's docstring once cited (`value_injective`,
+`noCRLF_of_parse`) and that did not exist. The honest shape of
+"no two spellings of one credential" is *injectivity modulo leading OWS*: the
+only many-to-one the pair grammar has is the whitespace in front of a piece,
+which belongs to no name and no value. -/
+
+/-- **Injectivity of the pair parse, modulo leading OWS.** Two pieces that parse to
+the same `(name, value)` are the same bytes after their leading separator
+whitespace. In particular no quoting, escaping, case or padding inside a name or
+value gives a second spelling: the quote-collision defence (bug 1) as a theorem.
+
+TheoDD-comment-required: regression theorem added — `parsePair_injective`, and it
+  fails under mutation (checked, see report): a `parsePair` that unquotes a
+  `"`-delimited value makes `stripOWS p = stripOWS q` false. -/
+theorem parsePair_injective {p q : List UInt8} {r : List UInt8 × List UInt8}
+    (hp : parsePair p = .ok r) (hq : parsePair q = .ok r) : stripOWS p = stripOWS q := by
+  obtain ⟨n, v⟩ := r
+  rw [(parsePair_sound hp).1, (parsePair_sound hq).1]
+
+/-- Injectivity with no caveat: pieces that do not begin with OWS (the shape every
+piece after the first has once the `;` is removed, and what `renderCookiePair`
+writes) are equal if they parse to the same pair. -/
+theorem parsePair_injective_of_no_ows {p q : List UInt8} {r : List UInt8 × List UInt8}
+    (hp : parsePair p = .ok r) (hq : parsePair q = .ok r)
+    (hp0 : p.head?.all (fun b => !isOWS b) = true)
+    (hq0 : q.head?.all (fun b => !isOWS b) = true) : p = q := by
+  have strip_id : ∀ l : List UInt8, l.head?.all (fun b => !isOWS b) = true → stripOWS l = l := by
+    intro l hl
+    cases l with
+    | nil => rfl
+    | cons b bs => simp at hl; simp [stripOWS, hl]
+  have := parsePair_injective hp hq
+  rwa [strip_id p hp0, strip_id q hq0] at this
+
+/-- An admitted name and value contain no `"`: quoted values are refused, not
+unquoted. -/
+theorem parsePair_no_dquote {p n v : List UInt8} (h : parsePair p = .ok (n, v)) :
+    DQUOTE ∉ n ∧ DQUOTE ∉ v := by
+  obtain ⟨_, _, hn, hv⟩ := parsePair_sound h
+  constructor
+  · intro hm
+    have := List.all_eq_true.mp hn _ hm
+    rw [show isTokenByte DQUOTE = false by decide] at this; cases this
+  · intro hm
+    have := List.all_eq_true.mp hv _ hm
+    rw [dquote_not_cookieOctet] at this; cases this
+
+/-- **An admitted pair carries no CR, LF or NUL** — in name or value. -/
+theorem parsePair_noForbidden {p n v : List UInt8} (h : parsePair p = .ok (n, v)) :
+    (∀ b ∈ n, isForbiddenHeaderByte b = false) ∧ (∀ b ∈ v, isForbiddenHeaderByte b = false) := by
+  obtain ⟨_, _, hn, hv⟩ := parsePair_sound h
+  exact ⟨fun b hb => not_forbidden_of_tokenByte (List.all_eq_true.mp hn b hb),
+         fun b hb => not_forbidden_of_cookieOctet (List.all_eq_true.mp hv b hb)⟩
+
+/-- **The whole admitted piece is free of CR, LF and NUL**, leading whitespace
+included: a piece that parses cannot be one a header terminator hides in. -/
+theorem parsePair_piece_noForbidden {p n v : List UInt8} (h : parsePair p = .ok (n, v)) :
+    ∀ b ∈ p, isForbiddenHeaderByte b = false := by
+  obtain ⟨hs, _, hn, hv⟩ := parsePair_sound h
+  intro b hb
+  have hsplit := List.takeWhile_append_dropWhile (p := isOWS) (l := p)
+  rw [← hsplit] at hb
+  rcases List.mem_append.mp hb with hb | hb
+  · have key : ∀ l : List UInt8, ∀ x ∈ l.takeWhile isOWS, isOWS x = true := by
+      intro l
+      induction l with
+      | nil => simp
+      | cons a as ih =>
+        intro x hx
+        by_cases ha : isOWS a = true
+        · simp only [List.takeWhile_cons, ha, ite_true, List.mem_cons] at hx
+          rcases hx with rfl | hx
+          · exact ha
+          · exact ih x hx
+        · simp [ha] at hx
+    have := key p b hb
+    have hf := forbidden_not_OWS b
+    simp [this] at hf; exact hf
+  · rw [show p.dropWhile isOWS = stripOWS p from rfl, hs] at hb
+    rcases List.mem_append.mp hb with hb | hb
+    · exact not_forbidden_of_tokenByte (List.all_eq_true.mp hn b hb)
+    · rcases List.mem_cons.mp hb with rfl | hb
+      · decide
+      · exact not_forbidden_of_cookieOctet (List.all_eq_true.mp hv b hb)
+
+/-- **`noCRLF_of_parse`, for the whole line.** Every admitted pair of any line
+has a name and value free of CR, LF and NUL. -/
+theorem admitted_noForbidden (line : List UInt8) :
+    ∀ nv ∈ admitted line, (∀ b ∈ nv.1, isForbiddenHeaderByte b = false) ∧
+      (∀ b ∈ nv.2, isForbiddenHeaderByte b = false) := by
+  intro nv hnv
+  obtain ⟨o, hmem, ho⟩ := List.mem_filterMap.mp hnv
+  unfold classifyLine at hmem
+  obtain ⟨p, _, rfl⟩ := List.mem_map.mp hmem
+  cases hp : parsePair p with
+  | error e => simp [admitOf, hp] at ho
+  | ok r' =>
+    simp only [admitOf, hp, Option.some.injEq] at ho
+    subst ho
+    exact parsePair_noForbidden hp
 
 -- The differential against the whole-line combinator parser: on lines it
 -- accepts, pair-by-pair admits the same pairs and rejects nothing.

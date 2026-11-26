@@ -43,6 +43,15 @@ def reportingSuite : CheckM Unit := do
   checkEq "counts failures" st.failed.size 2
   check "failure message carries the detail" (st.failed.any (fun m => (m.splitOn "because").length > 1))
   check "failure message carries expected/got" (st.failed.any (fun m => (m.splitOn "expected 2, got 1").length > 1))
+  -- The skip channel: recorded with its reason, and not counted as a pass. A
+  -- `skip` that recorded nothing would let a suite report a green run over
+  -- checks it did not make, so this is the harness's own control.
+  quietRef.set true
+  let (_, sk) ← (skip "not run" "the fixture is absent").run {}
+  quietRef.set false
+  checkEq "a skip is recorded" sk.skipped.size 1
+  check "…with its reason" (sk.skipped.any (fun m => (m.splitOn "the fixture is absent").length > 1))
+  checkEq "…and is not a pass" sk.passed 0
 
 def rejectionSuite : CheckM Unit := do
   quietRef.set true
@@ -72,22 +81,43 @@ accepted a near-miss (a trailing newline, `1_000`, another format version)
 would let something other than `Check.report` speak for a suite. -/
 def outcomeSuite : CheckM Unit := do
   let o : Outcome := { passed := 1132, failed := 0 }
-  checkEqRepr "print is the documented format" o.print "formality-suite-outcome/1\n1132\n0"
+  checkEqRepr "print is the documented format" o.print "formality-suite-outcome/2\n1132\n0\n0"
   checkEqRepr "parse reads print" (Outcome.parse o.print) (some o)
+  checkEqRepr "the skip count is on the wire" (Outcome.parse "formality-suite-outcome/2\n3\n0\n4")
+    (some { passed := 3, failed := 0, skipped := 4 })
   checkEqRepr "a trailing newline is refused" (Outcome.parse (o.print ++ "\n")) none
-  checkEqRepr "underscored digits are refused" (Outcome.parse "formality-suite-outcome/1\n1_132\n0") none
-  checkEqRepr "a leading zero is refused" (Outcome.parse "formality-suite-outcome/1\n0132\n0") none
-  checkEqRepr "another version is refused" (Outcome.parse "formality-suite-outcome/2\n1\n0") none
-  checkEqRepr "a truncated file is refused" (Outcome.parse "formality-suite-outcome/1\n1") none
+  checkEqRepr "underscored digits are refused" (Outcome.parse "formality-suite-outcome/2\n1_132\n0\n0") none
+  checkEqRepr "a leading zero is refused" (Outcome.parse "formality-suite-outcome/2\n0132\n0\n0") none
+  checkEqRepr "another version is refused" (Outcome.parse "formality-suite-outcome/3\n1\n0\n0") none
+  -- A `/1` file (no skip field) is refused, not read as "skipped none".
+  checkEqRepr "the version without the skip count is refused"
+    (Outcome.parse "formality-suite-outcome/1\n1132\n0") none
+  checkEqRepr "a truncated file is refused" (Outcome.parse "formality-suite-outcome/2\n1\n0") none
   checkEqRepr "an empty file is refused" (Outcome.parse "") none
   checkEqRepr "the old log line is not an outcome" (Outcome.parse "some-package: 1132 checks passed, 0 failed") none
-  -- The judge, on the cases the gate meets.
-  checkEqRepr "a clean count passes" (judge 0 (.outcome o)) (.passed 1132)
-  checkEqRepr "exit code dominates" (judge 1 (.outcome o)) (.exited 1)
-  checkEqRepr "silent is not a pass" (judge 0 .silent) .silent
-  checkEqRepr "zero checks is not a pass" (judge 0 (.outcome { passed := 0, failed := 0 })) .empty
+  -- The judge, on the cases the gate meets. The floor is the suite's declared
+  -- one; 1 is the weakest there is.
+  checkEqRepr "a clean count passes" (judge 1 0 (.outcome o)) (.passed 1132)
+  checkEqRepr "exit code dominates" (judge 1 1 (.outcome o)) (.exited 1)
+  checkEqRepr "silent is not a pass" (judge 1 0 .silent) .silent
+  checkEqRepr "zero checks is not a pass" (judge 1 0 (.outcome { passed := 0, failed := 0 })) .empty
   checkEqRepr "reported failures with exit 0 are believed"
-    (judge 0 (.outcome { passed := 3, failed := 1 })) (.reportedFailures { passed := 3, failed := 1 })
+    (judge 1 0 (.outcome { passed := 3, failed := 1 })) (.reportedFailures { passed := 3, failed := 1 })
+  -- The two refusals, each on the shape of the 2026-10-16 run.
+  let skippedRun : Outcome := { passed := 3, failed := 0, skipped := 4 }
+  checkEqRepr "a suite that skipped a check is not a pass"
+    (judge 1 0 (.outcome skippedRun)) (.skippedChecks skippedRun)
+  check "…and no floor makes it one" (!(judge 0 0 (.outcome skippedRun)).ok)
+  checkEqRepr "a run below its declared floor is not a pass"
+    (judge 100 0 (.outcome { passed := 99, failed := 0 })) (.belowFloor 100 { passed := 99, failed := 0 })
+  check "a run at its declared floor is a pass" ((judge 99 0 (.outcome { passed := 99, failed := 0 })).ok)
+  -- The counter the spec rejects is the rule that WOULD have called the
+  -- witness green — "no failures is a pass". If `judge` ever did, this fails.
+  check "the spec's counter calls the witness green (so the spec has teeth)"
+    (judgeByNoFailures skippedWitnessFloor 0 (.outcome skippedWitness)).ok
+  check "…and `judge` does not" (!(judge skippedWitnessFloor 0 (.outcome skippedWitness)).ok)
+  check "raising the floor only refuses more (judge_ok_of_le)"
+    ((judge 2 0 (.outcome { passed := 5, failed := 0 })).ok && (judge 9 0 (.outcome { passed := 5, failed := 0 })).ok = false)
   -- Write-once, on a scratch path (NOT `FL_SUITE_RESULT`: this suite is itself
   -- run by the gate, and writing there would be the double report it tests).
   let dir ← IO.FS.createTempDir
@@ -97,6 +127,11 @@ def outcomeSuite : CheckM Unit := do
   check "a second write is refused, not a silent replacement"
     (← tellGateAt path { passed := 1, failed := 0 }).isSome
   checkEqRepr "and the first count survives" (← Reported.read path) (.outcome o)
+  -- The skip count reaches the gate the same way, through the same file.
+  let spath := dir / "skipped"
+  let so : Outcome := { passed := 3, failed := 0, skipped := 4 }
+  checkEqRepr "a suite that skipped reports it through the channel" (← tellGateAt spath so) none
+  checkEqRepr "…and the gate reads the skip count" (← Reported.read spath) (.outcome so)
   checkEqRepr "no file reads as silent" (← Reported.read (dir / "absent")) .silent
   IO.FS.writeFile (dir / "junk") "ok\n"
   checkEqRepr "junk reads as unreadable" (← Reported.read (dir / "junk")) .unreadable
@@ -394,6 +429,17 @@ def mutationDriverSuite : CheckM Unit := do
     "m/M.lean:1:0: error: Unknown identifier `n + nn`\n"
   check "…and at the mutation itself: VACUOUS (a name error refuses nothing)"
     (bazelAtSite.startsWith "VACUOUS\ta name error at the mutation itself") bazelAtSite
+  -- A build TOOL's label in front of a repeated diagnostic must not become part
+  -- of the path. `fbz` prints `fbz: first error: <the first error, verbatim>` at
+  -- the end of a failed build; `ERR_LEAN_RE`'s `.+?\.lean` read the label as the
+  -- path, the path resolved to nothing, and the unresolved error's vacuity
+  -- dominated the real kill — a killed mutant reported VACUOUS (seen 2026-11-23
+  -- on formality-crypto's H2 through the build service, whose log carries both
+  -- lines). The unprefixed line below is KILLED either way.
+  let labelled ← classifyIn root.toString (root / "m" / "M.lean").toString
+    "fbz: first error: m/M/Theory.lean:5:0: error: unsolved goals\n"
+  check "an `fbz: first error:` label is not part of the path: KILLED, by the theorem"
+    (labelled.startsWith "KILLED\tby double_zero") labelled
   -- 5c. The engine's reading of Bazel's own test summary (`_mut_bazel_verdict`,
   -- a pure function of the text). `(cached) PASSED` is the whole difference
   -- between "the mutant survived the suite" and "the mutation never reached
@@ -434,7 +480,105 @@ def mutationDriverSuite : CheckM Unit := do
   check "--bazel without the tree's fbz refuses to judge, naming it (exit 2)"
     (bzNoFbz.exitCode == 2 && (bzNoFbz.stderr.splitOn "formality-bazel/bin/fbz").length > 1)
     bzNoFbz.stderr
-  -- 6. Nothing was left mutated.
+  -- 6. The SERVICE engine (2026-11-23; a MUTATION request): the
+  -- agent worktree's engine, since `lake build` and a local `fbz` are both
+  -- refused there. The driver makes a PATCH from the entry and asks
+  -- `fbz-service mutant`, whose exit is the request's contract (0 killed, 1
+  -- survived, 2 REFUSED, 75 NOT JUDGED); a fake client pins it, and it is the
+  -- only way to see the engine fail without a live service. What must never
+  -- happen is a service that did not look at the tree being read as a kill, and
+  -- what must hold is that the edit is in the REQUEST: the worktree is not
+  -- written.
+  let fake := root / "fake-service"
+  IO.FS.writeFile fake <| String.intercalate "\n"
+    [ "#!/usr/bin/env bash"
+    , "# A fake `fbz-service`: its exit code and its streamed log are the contract."
+    , "root=$(cd \"$(dirname \"$0\")\" && pwd -P)"
+    , "printf '%s\\n' \"$*\" >> \"$root/fake-service.argv\""
+    , "verb=${1:-}"
+    , "if [ \"${FAKE_SERVICE:-mutant}\" = down ]; then"
+    , "  echo \"fbz-service $verb: NOT JUDGED — no slot is serving\"; exit 75"
+    , "fi"
+    , "if [ \"$verb\" = build ]; then echo 'fbz-service build: GREEN'; exit 0; fi"
+    , "if [ \"$verb\" = test ]; then"
+    , "  if [ \"${FAKE_SERVICE:-mutant}\" = test-fail ]; then"
+    , "    echo '//suites:m.msuite        FAILED in 0.1s'; echo 'fbz-service test: RED'; exit 1"
+    , "  fi"
+    , "  echo '//suites:m.msuite        PASSED in 0.1s'; echo 'fbz-service test: GREEN'; exit 0"
+    , "fi"
+    , "[ \"$verb\" = mutant ] || { echo \"fake-service: unknown verb $verb\"; exit 2; }"
+    , "mut=''; prev=''; for a in \"$@\"; do [ \"$prev\" = --mutation ] && mut=$a; prev=$a; done"
+    , "[ -n \"$mut\" ] && [ -f \"$mut\" ] && cp \"$mut\" \"$root/fake-service.patch.last\""
+    , "case \"${FAKE_SERVICE:-mutant}\" in"
+    , "  clean) echo 'fbz-service mutant: MUTANT SURVIVED'; exit 1;;"
+    , "  notjudged) echo 'fbz-service mutant: NOT JUDGED — the service did not answer'; exit 75;;"
+    , "  refused) echo 'fbz-service mutant: REFUSED — the request names no tree'; exit 2;;"
+    , "  suite-kill) echo '//suites:m.msuite        FAILED in 0.1s'; echo 'fbz-service mutant: MUTANT KILLED'; exit 0;;"
+    , "  cached) echo '//suites:m.msuite        (cached) PASSED in 0.0s'; echo 'fbz-service mutant: MUTANT SURVIVED'; exit 1;;"
+    , "esac"
+    , "echo 'm/M/Theory.lean:3:1: error: unsolved goals'"
+    , "echo 'fbz-service mutant: MUTANT KILLED'; exit 0" ]
+  IO.setAccessRights fake { user := { read := true, write := true, execution := true } }
+  let svc (args : Array String) (mode : String) :=
+    run (#["--service"] ++ args) <| #[("MUT_SERVICE_BIN", some fake.toString)] ++
+      (if mode.isEmpty then #[] else #[("FAKE_SERVICE", some mode)])
+  IO.FS.writeFile tbl (table [entry "K1" "M.lean \"n + n\" \"n + n + 1\" breaks"])
+  let svcKill ← svc #[] ""
+  check "the service engine: a killed answer with Lean's own error line is KILLED by the named theorem"
+    (svcKill.exitCode == 0 && (svcKill.stdout.splitOn "killed by double_eq").length > 1)
+    (svcKill.stdout ++ svcKill.stderr)
+  let argv ← IO.FS.readFile (root / "fake-service.argv")
+  check "…and it asked for a MUTATION of the PACKAGE's targets, on this worktree"
+    ((argv.splitOn "mutant --mutation").length > 1 && (argv.splitOn "--targets //m/...").length > 1 &&
+     (argv.splitOn root.toString).length > 1) argv
+  let patch ← IO.FS.readFile (root / "fake-service.patch.last")
+  check "…and the EDIT travelled in the request: the patch names it, at the tree root's path"
+    ((patch.splitOn "n + n + 1").length > 1 && (patch.splitOn "a/m/M.lean").length > 1) patch
+  let mUnchanged ← IO.FS.readFile (m / "M.lean")
+  check "…and the worktree was not written by it"
+    (mUnchanged == (mutPkgFiles.lookup "M.lean").getD "") mUnchanged
+  IO.FS.writeFile tbl (table [entry "S1" "M.lean \"n + n\" \"2 * n\" breaks"])
+  let svcSurv ← svc #[] "clean"
+  check "a MUTANT SURVIVED answer is a SURVIVOR (not a kill, not vacuous)"
+    (svcSurv.exitCode == 1 && (svcSurv.stdout.splitOn "SURVIVED").length > 1)
+    (svcSurv.stdout ++ svcSurv.stderr)
+  let svcNJ ← svc #[] "notjudged"
+  check "a NOT JUDGED answer is VACUOUS and names the service — never a kill"
+    (svcNJ.exitCode == 0 && (svcNJ.stdout.splitOn "VACUOUS S1").length > 1 &&
+      (svcNJ.stdout.splitOn "NOT JUDGED — no slot").length > 1)
+    (svcNJ.stdout ++ svcNJ.stderr)
+  let svcRef ← svc #[] "refused"
+  check "a REFUSED answer is VACUOUS too — never a kill"
+    (svcRef.exitCode == 0 && (svcRef.stdout.splitOn "REFUSED — the request is wrong").length > 1)
+    (svcRef.stdout ++ svcRef.stderr)
+  let svcDown ← svc #[] "down"
+  check "a service that judges nothing fails the BASELINE (exit 2), so no entry is judged at all"
+    (svcDown.exitCode == 2 && (svcDown.stderr.splitOn "NOT JUDGED by the build service").length > 1)
+    (svcDown.stdout ++ svcDown.stderr)
+  -- A `suite:` entry is judged too (the request runs `fbz test`): killed by the
+  -- suite, and a `(cached) PASSED` is the mutation not reaching it — VACUOUS,
+  -- never a survivor. A suite that already FAILS unmutated stops the run.
+  IO.FS.writeFile tbl (table [entry "T1" "M.lean '\"hi\"' '\"ho\"' suite:msuite"])
+  let svcSuite ← svc #[] "suite-kill"
+  check "a `suite:` entry under the service: killed by the suite (a mutation request runs the test)"
+    (svcSuite.exitCode == 0 && (svcSuite.stdout.splitOn "killed by suite msuite").length > 1)
+    (svcSuite.stdout ++ svcSuite.stderr)
+  let svcCached ← svc #[] "cached"
+  check "…and a `(cached) PASSED` suite is VACUOUS: the mutation did not reach its executable"
+    (svcCached.exitCode == 0 && (svcCached.stdout.splitOn "VACUOUS T1").length > 1 &&
+      (svcCached.stdout.splitOn "byte-identical").length > 1)
+    (svcCached.stdout ++ svcCached.stderr)
+  let svcBaseFail ← svc #[] "test-fail"
+  check "a suite that FAILS on the UNMUTATED tree stops the run (exit 2): every kill would be vacuous"
+    (svcBaseFail.exitCode == 2 && (svcBaseFail.stderr.splitOn "FAILS on the UNMUTATED tree").length > 1)
+    (svcBaseFail.stdout ++ svcBaseFail.stderr)
+  IO.FS.writeFile tbl
+    (table [entry "B1" "M.lean \"def unused : Nat := 1\" \"def unused : Nat := 1 + 0\" builds"])
+  let svcBuilds ← svc #[] "clean"
+  check "a `builds` entry under the service: ok when the mutant survives (it compiles)"
+    (svcBuilds.exitCode == 0 && (svcBuilds.stdout.splitOn "builds, as declared").length > 1)
+    (svcBuilds.stdout ++ svcBuilds.stderr)
+  -- 7. Nothing was left mutated.
   checkEq "the scratch package's M.lean is restored"
     (← IO.FS.readFile (m / "M.lean")) ((mutPkgFiles.lookup "M.lean").getD "")
 

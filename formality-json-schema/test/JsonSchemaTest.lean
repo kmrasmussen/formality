@@ -98,6 +98,19 @@ structure ToolMessage where
   finishReason : Option String
   deriving Encode, Decode, LawfulCodec, HasSchema, Schema.Conforms
 
+/-- `@[json_name]`: **one** property's name, for a wire key that is not a Lean
+identifier. Both handlers take it from `Json.Derive.fieldWireName`, so the
+emitted property and the encoded member cannot be spelt differently; the
+conformance proof below closes `Fits.appendNamed`'s side condition on this
+literal. -/
+structure VersionAnnotations where
+  workersMessage : String
+  migrationTag : Option String
+
+attribute [json_name "workers/message"] VersionAnnotations.workersMessage
+deriving instance Encode, Decode, LawfulCodec, HasSchema, Schema.Conforms
+  for VersionAnnotations
+
 /-- Fixed-width integers, 64-bit as strings, a nested derived type, a pair. -/
 structure Account where
   id : UInt64
@@ -142,6 +155,12 @@ theorem point_properties :
 theorem toolMessage_properties :
     (schemaOf ToolMessage).properties.map (·.1) = ["tool_calls", "finish_reason"] ∧
       (schemaOf ToolMessage).required = ["tool_calls"] := ⟨rfl, rfl⟩
+
+/-- The per-field name reaches the schema: the property is `workers/message`,
+which is not a Lean identifier, and only the non-`Option` field is required. -/
+theorem versionAnnotations_properties :
+    (schemaOf VersionAnnotations).properties.map (·.1) = ["workers/message", "migrationTag"] ∧
+      (schemaOf VersionAnnotations).required = ["workers/message"] := ⟨rfl, rfl⟩
 
 /-- A derived structure is closed unless it opts out. -/
 theorem point_closed : (schemaOf Point).additionalProperties = some Schema.nothing := rfl
@@ -488,31 +507,31 @@ def validator : CheckM Unit := do
 def emitted : CheckM Unit := do
   checkEq "a pair states its arity: minItems, maxItems, items: false"
     (toText (schemaOf (Int × Nat)))
-    "{\"type\":\"array\",\"items\":false,\"prefixItems\":[{\"type\":\"integer\"},{\"type\":\"integer\",\"minimum\":0}],\"minItems\":2,\"maxItems\":2}"
+    (some "{\"type\":\"array\",\"items\":false,\"prefixItems\":[{\"type\":\"integer\"},{\"type\":\"integer\",\"minimum\":0}],\"minItems\":2,\"maxItems\":2}")
   checkEq "false is written false, not {\"anyOf\":[]} (2020-12 §10.2.1.2)"
-    (toText Schema.nothing) "false"
-  checkEq "…as is a oneOf of none" (toText (Schema.oneOfSchemas [])) "false"
+    (toText Schema.nothing) (some "false")
+  checkEq "…as is a oneOf of none" (toText (Schema.oneOfSchemas [])) (some "false")
   checkEq "…not false with a description, which a boolean schema cannot carry: written as {not: {}}"
-    (toText { Schema.nothing with description := some "never" }) "{\"description\":\"never\",\"not\":{}}"
+    (toText { Schema.nothing with description := some "never" }) (some "{\"description\":\"never\",\"not\":{}}")
   checkEq "an empty prefixItems is not written (2020-12 §10.3.1.1: as if absent)"
-    (toText { type := [.array], prefixItems := [] }) "{\"type\":\"array\"}"
+    (toText { type := [.array], prefixItems := [] }) (some "{\"type\":\"array\"}")
   checkEq "an empty tuple: no items at all"
-    (toText (Schema.tuple [])) "{\"type\":\"array\",\"items\":false,\"minItems\":0,\"maxItems\":0}"
+    (toText (Schema.tuple [])) (some "{\"type\":\"array\",\"items\":false,\"minItems\":0,\"maxItems\":0}")
   checkEq "an empty anyOf on a string node is not written (the validator does not read it)"
-    (toText { type := [.string], anyOf := [] }) "{\"type\":\"string\"}"
+    (toText { type := [.string], anyOf := [] }) (some "{\"type\":\"string\"}")
   checkEq "Point's schema"
     (toText (schemaOf Point))
-    "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\",\"minimum\":0},\"label\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}},\"additionalProperties\":false,\"required\":[\"x\",\"y\"]}"
+    (some "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\",\"minimum\":0},\"label\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}},\"additionalProperties\":false,\"required\":[\"x\",\"y\"]}")
   checkEq "an open schema says additionalProperties: true"
     (toText (schemaOf ChatRequest))
-    "{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"temperature\":{\"anyOf\":[{\"type\":\"number\"},{\"type\":\"null\"}]}},\"additionalProperties\":true,\"required\":[\"model\"]}"
+    (some "{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"temperature\":{\"anyOf\":[{\"type\":\"number\"},{\"type\":\"null\"}]}},\"additionalProperties\":true,\"required\":[\"model\"]}")
   checkEq "Color's schema: anyOf of the enum and the tagged payloads"
     (toText (schemaOf Color))
-    "{\"anyOf\":[{\"type\":\"string\",\"enum\":[\"red\",\"green\"]},{\"type\":\"object\",\"properties\":{\"rgb\":{\"type\":\"object\",\"properties\":{\"r\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"g\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"b\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255}},\"additionalProperties\":false,\"required\":[\"r\",\"g\",\"b\"]}},\"additionalProperties\":false,\"required\":[\"rgb\"]},{\"type\":\"object\",\"properties\":{\"named\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"alpha\":{\"anyOf\":[{\"type\":\"integer\",\"minimum\":0},{\"type\":\"null\"}]}},\"additionalProperties\":false,\"required\":[\"name\"]}},\"additionalProperties\":false,\"required\":[\"named\"]}]}"
+    (some "{\"anyOf\":[{\"type\":\"string\",\"enum\":[\"red\",\"green\"]},{\"type\":\"object\",\"properties\":{\"rgb\":{\"type\":\"object\",\"properties\":{\"r\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"g\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"b\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255}},\"additionalProperties\":false,\"required\":[\"r\",\"g\",\"b\"]}},\"additionalProperties\":false,\"required\":[\"rgb\"]},{\"type\":\"object\",\"properties\":{\"named\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"alpha\":{\"anyOf\":[{\"type\":\"integer\",\"minimum\":0},{\"type\":\"null\"}]}},\"additionalProperties\":false,\"required\":[\"name\"]}},\"additionalProperties\":false,\"required\":[\"named\"]}]}")
   checkEq "a recursive definition is hoisted to $defs and referenced"
     (toText (Schema.anyOfSchemas [Schema.null, Schema.array (Schema.any (refName := some "T"))]
       (refName := some "T")))
-    "{\"$defs\":{\"T\":{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/T\"}}]}},\"$ref\":\"#/$defs/T\"}"
+    (some "{\"$defs\":{\"T\":{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/T\"}}]}},\"$ref\":\"#/$defs/T\"}")
   check "every $ref of that document resolves"
     (Schema.refsResolved (Schema.anyOfSchemas [Schema.array (Schema.any (refName := some "T"))]
       (refName := some "T")))
@@ -523,27 +542,58 @@ def emitted : CheckM Unit := do
   let twoDs := Schema.anyOfSchemas [Schema.anyOfSchemas [Schema.string] (some "D"),
     Schema.anyOfSchemas [Schema.integer] (some "D")]
   checkEq "two different definitions named D are written in place, not as one $defs entry"
-    (toText twoDs) "{\"anyOf\":[{\"anyOf\":[{\"type\":\"string\"}]},{\"anyOf\":[{\"type\":\"integer\"}]}]}"
+    (toText twoDs) (some "{\"anyOf\":[{\"anyOf\":[{\"type\":\"string\"}]},{\"anyOf\":[{\"type\":\"integer\"}]}]}")
   check "…so the emitted document, read back, accepts 1 as validate does"
     ((validate twoDs (.num ⟨1, 0⟩)).isOk &&
       (match ofValue (toValue twoDs) with
        | .ok s => (validate s (.num ⟨1, 0⟩)).isOk
        | .error _ => false))
   checkEq "a reference without a definition is not a dangling $ref"
-    (toText (Schema.any (some "D"))) "{}"
+    (toText (Schema.any (some "D"))) (some "{}")
   checkEq "a reference node's own keywords are not dropped"
-    (toText { Schema.string with refName := some "D" }) "{\"type\":\"string\"}"
+    (toText { Schema.string with refName := some "D" }) (some "{\"type\":\"string\"}")
+  -- The depth bound: `toText` is an `Option` so a caller cannot hold a text
+  -- our reader refuses. `deep n`'s document is `n + 2` JSON levels deep.
   let deep : Nat → Schema := fun n => n.repeat Schema.array Schema.string
-  check "a schema nested past the printer's bound (512) is printed, not as null"
-    (let t := toText (deep 513); t != "null" && t.startsWith "{\"type\":\"array\"")
+  check "a schema nested past the reader's bound (512) is refused, not written"
+    ((toText (deep 511)).isNone)
+  check "…at the bound itself it is written, not refused (the bound is inclusive)"
+    ((toText (deep 510)).isSome)
+  check "…and one within it is written, and what it writes reads back as the document"
+    (match toText (deep 509) with
+     | some t =>
+       match JsonValue.parse t with
+       | .ok w => w == toValue (deep 509)
+       | .error _ => false
+     | none => false)
+  -- The checks above are not vacuous. The emitter before this narrowing
+  -- (`Rfc8259.jsonText`) does write this document — at its own depth, in a
+  -- text `JsonValue.parse` refuses, which is the refusal `toText` now makes
+  -- instead of writing it; and the printer before 2026-11-17 (`printD`) wrote
+  -- `null`, not a text of the document at all.
+  check "the old emitter's text is refused by our reader — the text toText declines"
+    ((JsonValue.parse (Rfc8259.jsonText (toValue (deep 511)))).isOk == false)
+  check "the historical printer writes null for it — the defect toText_ne_null rules out"
+    ((toValue (deep 511)).printD == "null")
 
 /-! ## Reading received schemas (`ofValue`) -/
 
-/-- Read a schema document: its re-emitted text, or the refusal. -/
+/-- Read a schema document: its re-emitted text, or the refusal. The third
+case — the emitter declining its own re-emission, which a document within
+`Bounds.maxDepth` never reaches — is reported as itself, never as JSON. -/
 def readOf (text : String) : String :=
   match ofValue (parse! text) with
-  | .ok s => toText s
+  | .ok s => (toText s).getD "<the re-emission is past our reader's bound>"
   | .error e => toString e
+
+/-- The emitter's own text, read back: `none` when the emitter declined it,
+otherwise the schema's re-emitted text (a read error is its message) — so a
+"reads back" check compares two `Option String`s and a refusal shows. -/
+def readEmitted (text : Option String) : Option String :=
+  text.bind fun t =>
+    match ofValue (parse! t) with
+    | .ok s => toText s
+    | .error e => some (toString e)
 
 /-- Read a schema document and validate an instance against it. -/
 def readThenValidate (schemaText inst : String) : String :=
@@ -759,12 +809,12 @@ def reader : CheckM Unit := do
   checkEq "a definition name is an RFC 6901 token" (readOf
     "{\"$defs\":{\"a/b~c\":{\"type\":\"null\"}},\"$ref\":\"#/$defs/a~1b~0c\"}") "{\"type\":\"null\"}"
   checkEq "the emitter escapes it" (toText (Schema.anyOfSchemas [Schema.null] (refName := some "a/b")))
-    "{\"$defs\":{\"a/b\":{\"anyOf\":[{\"type\":\"null\"}]}},\"$ref\":\"#/$defs/a~1b\"}"
+    (some "{\"$defs\":{\"a/b\":{\"anyOf\":[{\"type\":\"null\"}]}},\"$ref\":\"#/$defs/a~1b\"}")
   -- RFC 6901 §6: a `$ref` is a URI fragment, so a name holding a
   -- character the fragment rule does not admit is percent-encoded, and read back.
   checkEq "the emitter percent-encodes a name the fragment rule does not admit"
     (toText (Schema.anyOfSchemas [Schema.null] (refName := some "a b%é")))
-    "{\"$defs\":{\"a b%é\":{\"anyOf\":[{\"type\":\"null\"}]}},\"$ref\":\"#/$defs/a%20b%25%C3%A9\"}"
+    (some "{\"$defs\":{\"a b%é\":{\"anyOf\":[{\"type\":\"null\"}]}},\"$ref\":\"#/$defs/a%20b%25%C3%A9\"}")
   checkEq "the reader decodes it" (readOf
     "{\"$defs\":{\"a b%é\":{\"type\":\"null\"}},\"$ref\":\"#/$defs/a%20b%25%C3%A9\"}") "{\"type\":\"null\"}"
   checkEq "a percent-encoded $defs is the same pointer (RFC 3986 §2.1)" (readOf
@@ -795,15 +845,15 @@ def reader : CheckM Unit := do
   check "64 levels of nesting are read" (ofValue (parse! (nested 63)) matches .ok _)
   check "65 are refused" ((readOf (nested 64)).endsWith "schema nested deeper than the reader's bound")
   -- the round trip, compiled, on derived schemas
-  checkEq "Point's schema reads back" (readOf (toText (schemaOf Point)))
+  checkEq "Point's schema reads back" (readEmitted (toText (schemaOf Point)))
     (toText (schemaOf Point))
-  checkEq "Color's schema reads back" (readOf (toText (schemaOf Color)))
+  checkEq "Color's schema reads back" (readEmitted (toText (schemaOf Color)))
     (toText (schemaOf Color))
-  checkEq "Account's schema reads back" (readOf (toText (schemaOf Account)))
+  checkEq "Account's schema reads back" (readEmitted (toText (schemaOf Account)))
     (toText (schemaOf Account))
-  checkEq "ChatRequest's (open) schema reads back" (readOf (toText (schemaOf ChatRequest)))
+  checkEq "ChatRequest's (open) schema reads back" (readEmitted (toText (schemaOf ChatRequest)))
     (toText (schemaOf ChatRequest))
-  checkEq "a oneOf reads back" (readOf (toText (Schema.oneOfSchemas [Schema.string, Schema.null])))
+  checkEq "a oneOf reads back" (readEmitted (toText (Schema.oneOfSchemas [Schema.string, Schema.null])))
     (toText (Schema.oneOfSchemas [Schema.string, Schema.null]))
 
 /-! ## Every derived encoding validates, compiled -/
@@ -831,15 +881,15 @@ def decodeBoundedOf (d : Nat) (text : String) : String :=
 
 open Rfc8259.JsonValue (Bounded) in
 def bounded : CheckM Unit := do
-  checkEq "Bounded 509 publishes {}" (toText (schemaOf (Bounded 509))) "{}"
-  checkEq "…which reads back" (readOf (toText (schemaOf (Bounded 509)))) "{}"
+  checkEq "Bounded 509 publishes {}" (toText (schemaOf (Bounded 509))) (some "{}")
+  checkEq "…which reads back" (readEmitted (toText (schemaOf (Bounded 509)))) (some "{}")
   check "a Bounded 3 value conforms, compiled"
     (conformsAt (Bounded.obj [("k", Bounded.arr [Bounded.num ⟨1, 0⟩])] : Bounded 3))
   checkEq "the schema admits a value one level too deep (bounded_schema_incomplete)"
     (verdict (schemaOf (Bounded 2)) "[[1]]") "ok"
-  checkEq "…which the decoder refuses (bounded_decode_ok)"
+  checkEq "…which the decoder refuses (Json.bounded_decode_ok)"
     (decodeBoundedOf 2 "[[1]]") "at the root: nested deeper than 2 levels"
-  checkEq "…and reads at its own depth (bounded_decode_of)" (decodeBoundedOf 3 "[[1]]") "ok"
+  checkEq "…and reads at its own depth (Json.bounded_decode_of)" (decodeBoundedOf 3 "[[1]]") "ok"
   checkEq "a schema claiming a depth asserts nothing: 2020-12 has no maxDepth, so it is an annotation"
     (readOf "{\"maxDepth\":3}") "{}"
 

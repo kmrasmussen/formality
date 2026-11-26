@@ -63,8 +63,11 @@ easiest thing to get wrong when wiring the HTTP layer in.
   belongs to — RFC 7517 §4.3's consistency relation is stated over it).
 * **Derived decidable equality.**
 * **Hidden** — every reader: `JsonValue.strMember`, `JsonValue.keyOpsAllowVerify`,
-  `JsonValue.useKeyOpsMismatch`, `readRsaKey`, `readEcPoint`, `readJwkCandidate`, `JwkReading.requireKidString`,
-  `JwkReading.requireVerifyOp`,
+  `JsonValue.useKeyOpsMismatch`, `JsonValue.keyOpsDuplicate?`, `readRsaKey`,
+  `readEcPoint`, `readJwkCandidate`, `JwkReading.requireUseString`,
+  `JwkReading.requireKidString`,
+  `JwkReading.requireDistinctKeyOps`, `JwkReading.requireVerifyOp`,
+  `JwkReading.requireKeyOps`,
   `readJwkMembers`, `parseJwk`, `hasPrivateMember`,
   `jwksOfKeys`, `jwksOfJson`, `parseJwks`, `selectKeys`; and the conversions
   `PublicJwk.toVerifierKey`, `PublishedJwks.ofKeys?`, `PublishedJwks.toJwkSet`
@@ -99,9 +102,10 @@ structure Jwk where
 /-- Why a candidate key was refused. A *candidate* is a key we would otherwise
 use — `use` absent or `sig`, either `kty: RSA` with `alg` absent or `RS256`
 or `kty: EC` with `alg` absent or `ES256` and `crv` absent or `P-256`, whose
-`kid` is a string or absent, and whose `key_ops` is absent or names `verify` —
-so a refusal is a defect in a key meant for us, never "a key for some other
-purpose" (that is `JwkReading.ignored`).
+`kid` and `use` are strings or absent, and whose `key_ops` is absent, names
+each value once and includes `verify` — so a refusal is a defect in a key
+meant for us, never "a key for some other purpose" (that is
+`JwkReading.ignored`).
 
 Two refusals are about a key that cannot be classified at all, and are
 reported whatever it claims to be: repeated member names (RFC 7517 §4), and a
@@ -154,6 +158,39 @@ inductive JwkRefusal where
       (the rule unread) stops the build at `parseJwk_usable_keyOps` (checked
       2026-11-19). -/
   | keyOpsWithoutVerify
+  /-- RFC 7517 §4.3: the key's `key_ops` names one operation value **more than
+      once** — "Duplicate key operation values MUST NOT be present in the
+      array." Carries the repeated value.
+
+      Reported only for a key this package would otherwise use, like
+      `keyOpsWithoutVerify`: a duplicate does not make the key's purpose
+      undecidable (its `use`, `kty` and `alg` still say what it is), so a
+      duplicated `key_ops` on a key for another purpose (`JwkReading.ignored`)
+      is not ours to fault (RFC 7517 §5's "SHOULD ignore") — unlike a repeated
+      member name (§4) or a `use`/`key_ops` contradiction (§4.3), which are
+      reported whatever the key claims.
+
+      **What the rule buys, since a repeated `verify` changes nothing
+      `keyOpsAllowVerify` decides.** §4.3's MUST NOT is a statement about the
+      member, and a reader that accepts a duplicated list accepts a document
+      §4.3 forbids; refusing it costs no interoperability, because no
+      conforming publisher writes one (jwcrypto refuses it too: `Duplicate
+      values in "key_ops"`). Accepting it means a *publisher's* defect — a
+      list built by concatenation — stays invisible here, and the operator
+      learns of it only when it becomes `["sign","sign"]` (a key marked
+      signing-only) or a mixed list the consistency rule then has to refuse
+      instead. And it makes the accepted `key_ops` a *set*: the laws below
+      give every key of an accepted set a `Nodup` list, which is the shape
+      §4.3's further SHOULD NOT ("Multiple unrelated key operations SHOULD NOT
+      be specified for a key") would be stated over.
+
+      TheoDD-comment-required: regression theorem added —
+      `parseJwk_usable_keyOpsDistinct`, `jwksOfKeys_keys_keyOpsDistinct` and
+      `keyOpsDistinctSpec`, stated through `requireKeyOps_usable`; the
+      duplicate branch unread stops the build there (checked 2026-11-23,
+      hand-run through `fbz-service`: `mutations.sh` has no engine in an agent
+      worktree). -/
+  | keyOpsDuplicate (op : String)
   /-- RFC 7517 §4.3: the key states both `use` and `key_ops` and they
       **disagree** — `use: sig` beside an encryption operation (`encrypt`,
       `decrypt`, `wrapKey`, `unwrapKey`, `deriveKey`, `deriveBits`), or
@@ -189,6 +226,26 @@ inductive JwkRefusal where
       `jwkKidSpec`; J57 (the selector instead of the rule) stops the build at
       `parseJwk_usable_kid_string` (checked 2026-11-22). -/
   | kidNotString
+  /-- RFC 7517 §4.2: the key's `use` is present and not a string. "The "use"
+      value is a case-sensitive string" — the same rule, and the same refusal
+      shape, as `kid`'s (§4.5). A number, `null`, an array or an object is a
+      malformed key: before 2026-11-23 it was read as *no* `use`, which the
+      candidate rules can only read as the widest statement of purpose — so a
+      key whose publisher may have meant `enc` was pressed into service
+      verifying.
+
+      Reported only for a key this package would otherwise use: a key for
+      another purpose (`JwkReading.ignored`) is not ours to fault (§5). A
+      *string* `use` of another value (`enc`, or an extension value) is not a
+      defect at all: `enc` makes the key not ours (ignored), and an extension
+      value is §4.2's "Other values MAY be used".
+
+      TheoDD-comment-required: regression theorem added —
+      `parseJwk_usable_use_string`, `jwksOfKeys_keys_use_string` and
+      `useStringSpec`; J59 (the reader with the gate not applied) stops the
+      build at `readJwkMembers_usable` and `parseJwk_usable_use_string`
+      (checked 2026-11-23). -/
+  | useNotString
   deriving Repr, @[expose] DecidableEq, Inhabited
 
 def JwkRefusal.toString : JwkRefusal → String
@@ -201,9 +258,13 @@ def JwkRefusal.toString : JwkRefusal → String
   | .keyOpsWithoutVerify =>
     "key_ops does not include \"verify\" (RFC 7517 §4.3), so the key is not \
       used to verify a signature"
+  | .keyOpsDuplicate op =>
+    s!"key_ops names \"{op}\" twice (RFC 7517 §4.3: duplicate key operation \
+      values MUST NOT be present)"
   | .useKeyOpsInconsistent u op =>
     s!"use is \"{u}\" and key_ops names \"{op}\" (RFC 7517 §4.3: the two must agree)"
   | .kidNotString => "kid is not a string (RFC 7517 §4.5)"
+  | .useNotString => "use is not a string (RFC 7517 §4.2)"
 
 instance : ToString JwkRefusal := ⟨JwkRefusal.toString⟩
 
@@ -323,9 +384,10 @@ and there is no sentence by which it could disagree), or when a member is not
 the type §4.2/§4.3 gives it (`use` not a string, `key_ops` not an array of
 strings). A `key_ops` that is not an array of strings states no `verify` either
 and is refused by `keyOpsAllowVerify`'s rule for a key this package would use.
-A `use` that is not a string is read as no `use` (the candidate rules'
-reading), so its type (§4.2) is **not** enforced here: stated, not silently
-done.
+A `use` that is not a string is read as no `use` *here* — the relation has
+nothing to compare — and its type (§4.2) is enforced beside it, by
+`JwkReading.requireUseString` on a key the candidate rules would use
+(2026-11-23).
 
 The reader branches on this function, so "what `parseJwk` accepts is
 consistent" is not a theorem about a second implementation (`Jose.Theory`). -/
@@ -351,6 +413,20 @@ def JsonValue.keyOpsAllowVerify (v : JsonValue) : Bool :=
   match v.lookup "key_ops" with
   | none => true
   | some ops => (ops.asStringArray?).any (·.contains keyOpVerify)
+
+/-- **The `key_ops` value repeated in one key's array, if any** (RFC 7517
+§4.3: "Duplicate key operation values MUST NOT be present in the array").
+
+The first value occurring again later, when `key_ops` is present and is an
+array of strings; `none` when the member is absent, names each value once, or
+is not an array of strings — a `key_ops` of the wrong type states no `verify`
+either and is refused by `keyOpsAllowVerify`'s rule, so this reads only the
+well-typed member. `Parse.firstRepeated` is the detector, so
+`firstRepeated_eq_none_iff` turns "no duplicate" into a `Nodup` list. -/
+def JsonValue.keyOpsDuplicate? (v : JsonValue) : Option String :=
+  match v.lookup "key_ops" >>= JsonValue.asStringArray? with
+  | none => none
+  | some ops => Parse.firstRepeated ops
 
 /-- RFC 7518 §6.3.1: an RSA public key's `n` and `e` — present, canonical
 unpadded base64url, and an RS256 key (`Crypto.Rs256.PublicKey.ofBytes`).
@@ -391,8 +467,9 @@ about the members (`parseJwk_usable_offers`, …) are about one function, and
 the distinctness rule about another. The names it reads are
 `readJwkMemberNames`.
 
-This is the reader *before* RFC 7517 §4.5's `kid` rule and §4.3's `key_ops`
-rule, which `readJwkMembers` then applies to a key this one accepted:
+This is the reader *before* RFC 7517 §4.2's `use` type, §4.5's `kid` rule and
+§4.3's `key_ops` rule, which `readJwkMembers` then applies to a key this one
+accepted:
 splitting them keeps "which key is ours" (`use`, `kty`, `alg`, `crv`) apart
 from "may it verify" (`key_ops`), and RFC 7517 §4.2's `use: enc` a different
 kind of statement from §4.3's — the first says the key is not for us
@@ -435,6 +512,27 @@ def readJwkCandidate (v : JsonValue) : JwkReading :=
               | .error r => refuse r
       else .ignored
 
+/-- **RFC 7517 §4.2 over a reading**: a key this package would use, whose `use`
+is present and not a string, is not used — it is refused and reported
+(`JwkRefusal.useNotString`), never read as no restriction. A key that is not
+ours (`.ignored`) or already refused keeps its answer: `use` decides *which*
+keys are ours, so a malformed one on a key for another purpose is not ours to
+fault (RFC 7517 §5).
+
+`use: enc` is not a defect and never reaches this gate — it makes the key not
+ours (`.ignored`), the publisher having said so. What this refuses is a `use`
+that says nothing at all, which the candidate rules could only read as the
+absence of a statement. -/
+def JwkReading.requireUseString (v : JsonValue) : JwkReading → JwkReading
+  | .usable k =>
+    match v.lookup "use" with
+    | none => .usable k
+    | some u =>
+      match u.asString? with
+      | some _ => .usable k
+      | none => .refused { kid := v.strMember "kid", reason := .useNotString }
+  | other => other
+
 /-- **RFC 7517 §4.5 over a reading**: a key this package would use, whose
 `kid` is present and not a string, is not used — it is refused and reported
 (`JwkRefusal.kidNotString`), never read as an unnamed key. A key that is not
@@ -451,22 +549,51 @@ def JwkReading.requireKidString (v : JsonValue) : JwkReading → JwkReading
       | none => .refused { kid := none, reason := .kidNotString }
   | other => other
 
-/-- **RFC 7517 §4.3 over a reading**: a key this package would use, whose
-publisher stated `key_ops` without `"verify"`, is not used to verify — it is
-refused and reported (`JwkRefusal.keyOpsWithoutVerify`). A key that is not
+/-- **RFC 7517 §4.3 over a reading, the member's first rule: `key_ops` may
+not repeat a value.** A key this package would use, whose `key_ops` names one
+operation value twice, is not used — it is refused and reported
+(`JwkRefusal.keyOpsDuplicate`), naming the repeated value. A key that is not
 ours (`.ignored`) or already refused keeps its answer, so the rule narrows
-nothing it should not. -/
+nothing it should not (RFC 7517 §5).
+
+The rule sits here, with `requireVerifyOp`, rather than with the candidate
+rules: a duplicated `key_ops` leaves the key's purpose decidable (`use`,
+`kty`, `alg` still say what it is), so unlike a repeated member name or a
+`use`/`key_ops` contradiction it is the concern only of a key this package
+would otherwise use. -/
+def JwkReading.requireDistinctKeyOps (v : JsonValue) : JwkReading → JwkReading
+  | .usable k =>
+    match v.keyOpsDuplicate? with
+    | some op => .refused { kid := v.strMember "kid", reason := .keyOpsDuplicate op }
+    | none => .usable k
+  | other => other
+
+/-- **RFC 7517 §4.3 over a reading, the second rule**: a key this package
+would use, whose publisher stated `key_ops` without `"verify"`, is not used to
+verify — it is refused and reported (`JwkRefusal.keyOpsWithoutVerify`). A key
+that is not ours (`.ignored`) or already refused keeps its answer, so the rule
+narrows nothing it should not. -/
 def JwkReading.requireVerifyOp (v : JsonValue) : JwkReading → JwkReading
   | .usable k =>
     if v.keyOpsAllowVerify then .usable k
     else .refused { kid := v.strMember "kid", reason := .keyOpsWithoutVerify }
   | other => other
 
+/-- **The `key_ops` gate: both rules RFC 7517 §4.3 states about the member**,
+in the order an operator reads the report — the values are distinct
+(`requireDistinctKeyOps`: "Duplicate key operation values MUST NOT be present
+in the array"), then the member permits verifying (`requireVerifyOp`). A
+`key_ops` that is both duplicated and without `verify` is reported as the
+malformed member it is, not as a key marked for another purpose. -/
+def JwkReading.requireKeyOps (v : JsonValue) : JwkReading → JwkReading :=
+  fun r => (r.requireDistinctKeyOps v).requireVerifyOp v
+
 /-- **Read one JWK's members**: the candidate rules (`readJwkCandidate`,
-§4.3's `use`/`key_ops` consistency among them), then §4.5's `kid` type and
-§4.3's `key_ops` rule on the key those rules would use. -/
+§4.3's `use`/`key_ops` consistency among them), then §4.2's `use` type,
+§4.5's `kid` type and §4.3's `key_ops` gate (distinct values, then `verify`)
+on the key those rules would use. -/
 def readJwkMembers (v : JsonValue) : JwkReading :=
-  ((readJwkCandidate v).requireKidString v).requireVerifyOp v
+  (((readJwkCandidate v).requireUseString v).requireKidString v).requireKeyOps v
 
 /-- **The member names a JWK is read by**: RFC 7517 §4's `kty`, `use`, `alg`,
 `kid` and §4.3's `key_ops`; RFC 7518 §6.3.1's `n`, `e`; §6.2.1's `crv`, `x`,
@@ -505,11 +632,20 @@ purpose, or a defective candidate.
   publisher said what the key is for, and it is not verifying. Checked after
   `use`/`alg`/`kty` have decided the key is ours, so a key for another purpose
   stays `ignored` rather than being reported as a defect;
+* any key that names one operation value twice in `key_ops` (RFC 7517 §4.3:
+  "Duplicate key operation values MUST NOT be present in the array"), also on a
+  key that is ours, and before the `verify` rule: the member is malformed
+  before it can be read as stating a purpose. A repeated `verify` changes
+  nothing `keyOpsAllowVerify` decides, so the rule's justification is stated
+  at `JwkRefusal.keyOpsDuplicate`;
 * a `key_ops` that is not an array of strings is a malformed member of a key
   that is ours: it does not state `verify`, and lands with the point above;
 * a `kid` that is present and not a string (RFC 7517 §4.5: "The "kid" value is
   a case-sensitive string"). Checked with `key_ops`, on a key that is ours:
   refused, never read as an unnamed key;
+* a `use` that is present and not a string (RFC 7517 §4.2: "The "use" value is
+  a case-sensitive string"). Checked first, on a key that is ours: refused,
+  never read as no restriction;
 * RSA (RFC 7518 §6.3.1) unless `n` and `e` are present, decode as canonical
   unpadded base64url, and are a `Crypto.Rs256.PublicKey`: at least 2048 bits
   (RFC 7518 §3.3) and an odd `e ≥ 3` (RFC 8017 §3.1);

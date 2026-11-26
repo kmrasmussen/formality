@@ -120,14 +120,52 @@ function that ignores `@[json_snake_case]` without saying so. -/
 def tagName (n : Name) : String :=
   n.eraseMacroScopes.getString!
 
-/-- **A field's member name on the wire** — the one place it is computed. The
-field's own name, as written, unless its type `declName` is
-`@[json_snake_case]` (`Json.Attr`), then that name in snake_case. Every
-handler here and in formality-json-schema takes member names from this
+/-- The projection a structure's *flattened* field is read and written through:
+its own, or a subobject parent's. A structure that extends another has no
+projection of its own for an inherited field; the parent's projection is the
+one the field notation uses, so a field attribute is marked there and applies
+to every structure that inherits the field. A constructor's named field has no
+projection at all (`none`). A parent chain deeper than 256 (Lean refuses
+cycles, so this is unreachable in practice) is an error, not a silent "not
+marked": silence here would write the member the attributes did not name. -/
+def projectionOf? (env : Environment) (struct field : Name) : MetaM (Option Name) :=
+  let rec go (fuel : Nat) (s : Name) : MetaM (Option Name) :=
+    match fuel with
+    | 0 =>
+      throwError "Json.Derive: `{field}` of `{struct}`: its `extends` chain is deeper than \
+256; the search for the field's projection (and so for a field attribute such as \
+`@[json_name]` or `@[json_omit_default]`) stopped. Write the codec by hand."
+    | n + 1 =>
+      match getProjFnForField? env s field with
+      | some p => pure (some p)
+      | none =>
+        match getStructureInfo? env s with
+        | none => pure none
+        | some info =>
+          info.parentInfo.findSomeM? fun par =>
+            if par.subobject then go n par.structName else pure none
+  go 256 struct
+
+/-- **A field's member name on the wire** — the one place it is computed.
+
+1. The member name `@[json_name]` gives the field's projection (`Json.Attr`),
+   if it has one. It **wins over the type's renaming**: an explicit wire name
+   is not a transform of the field's.
+2. Otherwise the field's own name, as written, unless its type `declName` is
+   `@[json_snake_case]`, then that name in snake_case.
+
+Every handler here and in formality-json-schema takes member names from this
 function (through `CtorFields.wires`), so the encoder, the decoder, the
-round-trip proof, the schema and its conformance proof rename together. -/
-def fieldWireName {m : Type → Type} [Monad m] [MonadEnv m] (declName field : Name) : m String := do
+round-trip proof, the schema and its conformance proof rename together.
+
+A constructor's named fields have no projection, so they cannot carry
+`@[json_name]`; `@[json_snake_case]` is the renaming for those. -/
+def fieldWireName (declName field : Name) : MetaM String := do
   let s := field.eraseMacroScopes.getString!
+  match ← projectionOf? (← getEnv) declName field with
+  | some proj =>
+    if let some wire ← Json.jsonNameOf? proj then return wire
+  | none => pure ()
   if ← Json.isSnakeCase declName then return Json.toSnakeCase s else return s
 
 /-- The name of an auxiliary declaration of `declName` (`Point.jsonMembers`),
@@ -172,9 +210,9 @@ def checkSupported (cls : Name) (indVal : InductiveVal) : MetaM Unit := do
 
 /-- The member names of fields `names` of `owner` (a constructor, or a
 structure), in order: `fieldWireName` of each. **Two fields on one member
-name** (`fooBar : Nat` and `foo_bar : Nat` under `@[json_snake_case]`) would be one member
-written twice: refused here, naming both, rather than by a `decide` deep in the
-derived proof. -/
+name** (`fooBar : Nat` and `foo_bar : Nat` under `@[json_snake_case]`, or two
+`@[json_name]`s naming one member) would be one member written twice: refused
+here, naming both, rather than by a `decide` deep in the derived proof. -/
 def wiresOf (cls declName owner : Name) (names : Array Name) : MetaM (Array String) := do
   let wires ← names.mapM (fieldWireName declName)
   for h : i in [:wires.size] do
@@ -182,7 +220,7 @@ def wiresOf (cls declName owner : Name) (names : Array Name) : MetaM (Array Stri
       if wires[j]! == wires[i] then
         throwError "deriving {cls}: fields `{names[j]!}` and `{names[i]!}` of \
           `{privateToUserName owner}` are both the member \"{wires[i]}\" on the wire \
-          (`@[json_snake_case]` maps both to it). Rename one."
+          (`@[json_snake_case]` or `@[json_name]` gave both that name). Rename one."
   return wires
 
 /-- The fields of a constructor, refusing unnamed and dependent ones. -/
@@ -244,32 +282,6 @@ structure StructMember where
   wire : String
   /-- The default term, when `@[json_omit_default]` omits the member at it. -/
   default? : Option Term
-
-/-- The projection a structure's *flattened* field is read and written through:
-its own, or a subobject parent's. A structure that extends another has no
-projection of its own for an inherited field; the parent's projection is the
-one the field notation uses, so the attribute is marked there and applies to
-every structure that inherits the field. A parent chain deeper than 256 (Lean
-refuses cycles, so this is unreachable in practice) is an error, not a silent
-"not marked": silence here would write the member the attribute asked to
-omit. -/
-def projectionOf? (env : Environment) (struct field : Name) : MetaM (Option Name) :=
-  let rec go (fuel : Nat) (s : Name) : MetaM (Option Name) :=
-    match fuel with
-    | 0 =>
-      throwError "Json.Derive: `{field}` of `{struct}`: its `extends` chain is deeper than \
-256; the search for the field's projection (and so for `@[json_omit_default]`) stopped. \
-Write the codec by hand."
-    | n + 1 =>
-      match getProjFnForField? env s field with
-      | some p => pure (some p)
-      | none =>
-        match getStructureInfo? env s with
-        | none => pure none
-        | some info =>
-          info.parentInfo.findSomeM? fun par =>
-            if par.subobject then go n par.structName else pure none
-  go 256 struct
 
 /-- The default term of `field`, when its projection is marked
 `@[json_omit_default]`, and the parameters (by index) its type mentions. `none`

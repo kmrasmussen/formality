@@ -15,10 +15,16 @@ public import Check.Reads
 /-!
 # `Check` — the shared test harness
 
-A test suite here is a `lake exe` that counts passes and failures and exits
-non-zero on a failure. Every package of the project once wrote its own; this
-is that thing, once. A test harness is an ordinary Lean library used by
-ordinary test modules: a package requires formality-core and imports `Check`.
+A test suite here is a `lake exe` that counts passes and failures — and the
+checks it did not run, with their reasons — and exits non-zero on a failure.
+Every package of the project once wrote its own; this is that thing, once. A
+test harness is an ordinary Lean library used by ordinary test modules: a
+package requires formality-core and imports `Check`.
+
+The *gate* decides whether a run passed, from the counts alone (`Check.judge`:
+exit 0, no failures, no skips, and a count at or above the suite's declared
+floor — `Check.Outcome`). The harness's exit code is a courtesy to a person
+running the suite by hand; it is not a second rule.
 
 ## What it is built from
 
@@ -56,10 +62,15 @@ namespace Check
 structure State where
   passed : Nat := 0
   failed : Array String := #[]
+  /-- Checks the suite did NOT run, and said so (`skip`). Kept as messages for
+  the same reason failures are: the count says the suite is not a pass, the
+  message says which check and why. -/
+  skipped : Array String := #[]
 deriving Inhabited
 
 def State.add (a b : State) : State :=
-  { passed := a.passed + b.passed, failed := a.failed ++ b.failed }
+  { passed := a.passed + b.passed, failed := a.failed ++ b.failed
+    skipped := a.skipped ++ b.skipped }
 
 abbrev CheckM := StateRefT State IO
 
@@ -87,6 +98,22 @@ def check (name : String) (cond : Bool) (detail : String := "") : CheckM Unit :=
 def checkEq {α} [BEq α] [ToString α] (name : String) (actual expected : α) : CheckM Unit :=
   if actual == expected then pass name
   else failWith name s!"expected {expected}, got {actual}"
+
+/-- **A check this suite did NOT run**, with the reason. `why` is required:
+"skipped" with no cause is the line the 2026-10-16 log carried and nobody could act
+on. The reported count carries it, and the gate refuses a suite that skipped
+anything (`Check.judge`, `.skippedChecks`): a suite that could not run a check
+has not established what it claims, and a green run that hides that is the
+defect the skip count exists to make unstateable.
+
+A suite that skips a check on a machine that cannot run it does not have a
+weaker version available to it — it has to build what the check needs, or be
+red. That is deliberate, and it is why `skip` is not a quiet variant of
+`check true`. -/
+def skip (name why : String) : CheckM Unit := do
+  modify fun s => { s with skipped := s.skipped.push (if why.isEmpty then name else s!"{name}: {why}") }
+  say s!"  SKIP {name}"
+  if !why.isEmpty then say s!"       {why}"
 
 /-- Equality on a type with `Repr` but no `ToString`.
 
@@ -155,13 +182,17 @@ def selfCheck : IO (Except String Unit) := do
     checkRejectedAt "control" (Except.error 5 : Except Nat Unit) id 9
     checkBytes "control" (ByteArray.mk #[1]) (ByteArray.mk #[2])
     checkEqRepr "control" (some 1) (some 2)
+    -- The skip channel, too: a `skip` that recorded nothing would let a suite
+    -- report a green run over checks it did not make.
+    skip "control" "the negative control"
     ).run {}
   quietRef.set false
-  if st.failed.size == 8 && st.passed == 0 then
+  if st.failed.size == 8 && st.passed == 0 && st.skipped.size == 1 then
     return .ok ()
   else
     return .error s!"HARNESS BROKEN: 8 deliberately-failing assertions produced \
-      {st.failed.size} failures and {st.passed} passes. Every result in this run is meaningless."
+      {st.failed.size} failures and {st.passed} passes, and one deliberate skip produced \
+      {st.skipped.size} recorded. Every result in this run is meaningless."
 
 /-! ## Runners -/
 
@@ -205,18 +236,30 @@ def tellGate (o : Outcome) : IO (Option String) := do
 
 /-- Report counts from a suite's own assertion layer, print the total in the
 same format as `report`, and produce the exit code. `failures` are printed if
-given; a harness that already printed each FAIL line passes none. -/
-def reportCounts (label : String) (passed failed : Nat) (failures : Array String := #[]) :
-    IO UInt32 := do
+given; a harness that already printed each FAIL line passes none.
+
+`skipped` is a **count of checks the suite did not run** (a suite with no
+`Check.skip` notion may pass its own; `Check.Outcome.skipped` defaults to 0).
+It does not change the exit code: a suite that skipped is a suite that did not
+run everything it declares, and the *gate* refuses that (`Check.judge`),
+exactly as it does a reported failure with exit 0. The count is what speaks;
+the exit code is not a second rule. -/
+def reportCounts (label : String) (passed failed : Nat) (failures : Array String := #[])
+    (skipped : Nat := 0) : IO UInt32 := do
   let code : UInt32 ←
     if failed == 0 then
-      IO.println s!"\n{label}: {passed} passed, 0 failed"
-      pure 0
+      if skipped == 0 then
+        IO.println s!"\n{label}: {passed} passed, 0 failed"
+        pure 0
+      else
+        IO.eprintln s!"\n{label}: {passed} passed, 0 failed, {skipped} SKIPPED — \
+the gate REFUSES a suite that skips"
+        pure 0
     else
       IO.eprintln s!"\n{label}: {passed} passed, {failed} FAILED"
       for f in failures do IO.eprintln s!"  FAIL: {f}"
       pure 1
-  match ← tellGate { passed, failed } with
+  match ← tellGate { passed, failed, skipped } with
   | none => return code
   | some why =>
     IO.eprintln s!"{label}: {why}"
@@ -224,7 +267,7 @@ def reportCounts (label : String) (passed failed : Nat) (failures : Array String
 
 /-- Report a total and produce the process exit code. -/
 def report (label : String) (st : State) : IO UInt32 :=
-  reportCounts label st.passed st.failed.size st.failed
+  reportCounts label st.passed st.failed.size st.failed st.skipped.size
 
 /-- The whole entry point: negative-control the harness, run the suites, exit
 with the right code. This is what a package's `test/Test.lean` `main` becomes. -/

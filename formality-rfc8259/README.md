@@ -232,21 +232,21 @@ plausible wrong implementation that must make `lake build` fail.
 
 ## Depending on it
 
-`formality-rfc8259` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
+`formality-rfc8259` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-rfc8259"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.3.0"
+rev = "v0.4.0"
 subDir = "formality-rfc8259"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-rfc8259» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-rfc8259"
+require «formality-rfc8259» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-rfc8259"
 ```
 
 It requires `formality-core`, `formality-parse`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

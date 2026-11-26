@@ -101,6 +101,17 @@ namespace Decimal
 
 instance {n : Nat} : OfNat Decimal n := ⟨ofNat n⟩
 
+/-- The nearest `Float`, exactly as `Lean.JsonNumber.toFloat` computes it
+(sign times `Float.ofScientific |mantissa| true exponent`), so a reader moving
+off `Lean.Json` keeps its numeric behaviour. Not a round-trip: `Float` is
+inexact, so no theorem relates it to the value; an exact reader uses
+`mantissa`/`exponent`.
+TheoDD-comment-required: not provable — `Float.ofScientific` is an opaque
+runtime primitive (IEEE rounding), so nothing about its result is statable in
+the kernel. Covered by `HarnessTest`'s argument checks over the same inputs. -/
+def toFloat (d : Decimal) : Float :=
+  (if d.mantissa ≥ 0 then 1.0 else -1.0) * OfScientific.ofScientific d.mantissa.natAbs true d.exponent
+
 end Decimal
 
 /-! ## Byte classes (RFC 8259 §2, §6, §7) -/

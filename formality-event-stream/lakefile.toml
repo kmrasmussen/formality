@@ -1,7 +1,7 @@
 name = "formality-event-stream"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.3.0"
+version = "0.4.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "WHATWG text/event-stream (Server-Sent Events): an encoder no payload can forge an event through, decoder, round trip"

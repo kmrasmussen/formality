@@ -27,21 +27,21 @@ builds the library from the package directory; its lakefile is declarative (`lak
 
 ## Depending on it
 
-`formality-crypto` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
+`formality-crypto` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-crypto"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.3.0"
+rev = "v0.4.0"
 subDir = "formality-crypto"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-crypto» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-crypto"
+require «formality-crypto» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-crypto"
 ```
 
 It requires `formality-core`, `formality-rfc4648`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

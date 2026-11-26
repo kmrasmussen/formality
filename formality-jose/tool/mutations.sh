@@ -67,9 +67,11 @@ mutate "J10 the compact serialization prints a header other than the one signed"
   '  segments .rs256 h payload ++ "." ++ base64urlSegment sig' breaks
 retire "J11 an RS256 signer's verification key is its own octets, not the canonical ones we publish" \
   "since 2026-11-14 (the signing interface) the canonical octets are the signer's contract: Crypto.Rs256.Signer.canonical is a field, so a signer whose published key is not minimal has no inhabitant, and Jose's verification key is the signer's public half (no second form to confuse with it)"
-# J12, J24 and J25 are TYPE refusals: a `Signature k m`, a `Jws`'s `claims`
-# and a `StringOrUri`'s `uri_of_colon` are proofs the mutant cannot supply, so
-# it does not elaborate at its own edit. Under the mutation driver (since 2026-11-12) that
+# J12 and J25 are TYPE refusals: a `Signature k m` and a `StringOrUri`'s
+# `uri_of_colon` are proofs the mutant cannot supply, so it does not elaborate
+# at its own edit. (J24 was one too until 2026-11-23; it is retired below — the
+# payload's proof is no longer a field a builder fills, it is the builder's
+# argument type.) Under the mutation driver (since 2026-11-12) that
 # is `unrepresentable` (a claim the reader checks), not `breaks`; they said
 # `breaks` until 2026-11-12 and ran VACUOUS.
 # J12 re-targeted 2026-11-14: the self-check is the signing
@@ -144,13 +146,32 @@ mutate "J22 the reader splits with the legacy String.splitOn (no theory: the rea
 mutate "J23 a segment is padded base64url (RFC 7515 §2: BASE64URL omits the = padding)" Jose/Rfc/Rfc7515/Sign.lean \
   'def base64urlSegment (b : ByteArray) : String := Rfc4648.encodeString .base64urlUnpadded b' \
   'def base64urlSegment (b : ByteArray) : String := Rfc4648.encodeString .base64url b' breaks
-# Since 2026-11-11 the header read-back is a theorem; what
-# signCompact still checks is the caller's payload (`ClaimsSet`), a field of
-# `Jws` it must fill with a proof — so skipping it is a type error, and J24
-# (re-targeted from "skips running parseJwt") pins that it stays one.
-mutate "J24 signCompact signs without checking the payload is a claims set" Jose/Rfc/Rfc7515/Sign.lean \
-  '  if hc : ClaimsSet payload then' \
-  '  if hc : True then' unrepresentable
+# Since 2026-11-11 the header read-back is a theorem. Until 2026-11-23 what
+# signCompact still checked was the caller's payload (`ClaimsSet`), a field of
+# `Jws` it filled with a proof, so skipping the check was a type error (J24).
+# Since 2026-11-23 the payload is a `JwtClaims` the builder is handed, and the
+# byte entry point reads the bytes into one: there is no check left to skip.
+retire "J24 signCompact signs without checking the payload is a claims set" \
+  "made unrepresentable 2026-11-23: the payload is not checked in a builder any more. signCompactBy reads the bytes into the claims set they are (`JwtClaims.ofPayload?`) before anything is signed, and the typed builder `signClaimsBy` takes that value — its refusal type `ClaimsSignError` has no payload constructor, and `Jws` holds the `JwtClaims` rather than bytes plus a predicate. What is proved instead is the reader's exactness (`JwtClaims.ofPayload?_isSome_iff`, both directions over every byte string); J61 and J62 break the readers, J63 the byte-preserving payload writer"
+
+# 2026-11-23: the typed claims payload. J61 is the plausible
+# laxer reader — "an object with no claim is no claims set" is the shape a
+# validator takes when it wants to refuse `{}` — and the law that rules it out
+# is `ofString?_isSome_iff`'s `mpr`: a claims set with no members is one, so
+# the reader must accept it. J62 is the rule the type carries: a claims value
+# with the *pre-2026-11-19* distinctness (the claims set's own names) instead
+# of I-JSON's depth — every construction of a `JwtClaims` and `claimsSet` stop.
+# J63 is the tempting writer: print the value in the builder instead of sending
+# the text it was read from, which re-encodes a caller's payload.
+mutate "J61 the claims reader refuses a claims set with no claims (an object with no member is no claims set)" Jose/Rfc/Rfc7519/Claims.lean \
+  '  | some (.obj f) => if hd : (JsonValue.obj f).DeepDistinct then some ⟨s, f, h, hd⟩ else none' \
+  '  | some (.obj f) => if hd : (JsonValue.obj f).DeepDistinct ∧ f ≠ [] then some ⟨s, f, h, hd.1⟩ else none' breaks:ofString?_isSome_iff
+mutate "J62 a claims value carries the claims set's own names, not their depth (the pre-2026-11-19 rule)" Jose/Rfc/Rfc7519/Claims.lean \
+  '  deepDistinct : (JsonValue.obj members).DeepDistinct' \
+  '  namesDistinct : (JsonValue.obj members).names.Nodup' breaks
+mutate "J63 the payload is a re-print of the claims value, not the text it was read from" Jose/Rfc/Rfc7519/Claims.lean \
+  '@[expose] def toPayload (c : JwtClaims) : ByteArray := c.text.toUTF8' \
+  '@[expose] def toPayload (c : JwtClaims) : ByteArray := ((Rfc8259.JsonValue.print c.val).getD "null").toUTF8' breaks:toPayload_reads
 
 # RFC 7519 §2 — "any value containing a ":" character MUST be a URI"
 # (`2/string-or-uri`, the type the issuers are to adopt).
@@ -270,33 +291,65 @@ mutate "J54 (J-N2) a non-string kid is read as no kid (the selector, not the rul
     | none => throw .kidNotString' \
   '  | some k => pure k.asString?' breaks:readKid_ok
 mutate "J55 (J-N3) the JWK reader ignores key_ops (RFC 7517 §4.3 unread)" Jose/Rfc/Rfc7517.lean \
-  '  ((readJwkCandidate v).requireKidString v).requireVerifyOp v' \
-  '  (readJwkCandidate v).requireKidString v' breaks:readJwkMembers_usable
+  '  (((readJwkCandidate v).requireUseString v).requireKidString v).requireKeyOps v' \
+  '  (((readJwkCandidate v).requireUseString v).requireKidString v)' breaks:readJwkMembers_usable
 
-# 2026-11-22 (the two rules added before v0.3.0):
-# `use` and `key_ops` must agree when both are present (RFC 7517 §4.3's second
-# sentence) and a JWK's `kid` is a string (RFC 7517 §4.5). Each mutation is the
-# reader with that one comparison removed — which is exactly the Spec's
-# `counter` (`useKeyOpsBlindParseJwk` / `kidBlindParseJwk`) — and the killer is
-# the law that inverts the reader, so the Spec is refused by cascade.
+# 2026-11-22 (the two rules added before v0.3.0), 2026-11-23 (the third,
+# §4.2's `use`): `use` and `key_ops` must agree when both are present (RFC 7517
+# §4.3's second sentence), and a JWK's `kid` and `use` are strings (RFC 7517
+# §4.5, §4.2). Each mutation is the reader with that one gate not applied —
+# which is exactly the Spec's `counter` (`useKeyOpsBlindParseJwk` /
+# `kidBlindParseJwk` / `useBlindParseJwk`) — and the killer is the law that
+# inverts the reader, so the Spec is refused by cascade. The mutations are on
+# the gate's *use* rather than its body: the gate-inversion lemmas the `use`
+# rule added (`requireKidString_eq_usable` and friends) fail first when a body
+# is reduced to its identity, which would hide the named law.
 mutate "J56 the JWK reader never compares use with key_ops (RFC 7517 §4.3 unread)" Jose/Rfc/Rfc7517.lean \
   '  match v.useKeyOpsMismatch with
   | some (u, op) =>' \
   '  match (none : Option (String × String)) with
   | some (u, op) =>' breaks:parseJwk_usable_useKeyOps
 mutate "J57 a JWK kid is read by the selector, not held to §4.5" Jose/Rfc/Rfc7517.lean \
-  'def JwkReading.requireKidString (v : JsonValue) : JwkReading → JwkReading
+  '  (((readJwkCandidate v).requireUseString v).requireKidString v).requireKeyOps v' \
+  '  (((readJwkCandidate v).requireUseString v).requireKeyOps v)' breaks:parseJwk_usable_kid_string
+mutate "J59 a JWK use is read by the selector, not held to §4.2" Jose/Rfc/Rfc7517.lean \
+  '  (((readJwkCandidate v).requireUseString v).requireKidString v).requireKeyOps v' \
+  '  (((readJwkCandidate v).requireKidString v).requireKeyOps v)' breaks:parseJwk_usable_use_string
+
+# 2026-11-23: RFC 7517 §4.3's third sentence about `key_ops` —
+# "Duplicate key operation values MUST NOT be present in the array". The
+# mutation is the reader with the duplicate branch removed, which is exactly
+# the Spec's `counter` (`keyOpsDupBlindParseJwk`), and the killer is the gate's
+# own law (`requireKeyOps_usable`: a usable result proves the duplicate is
+# absent), which `keyOpsDistinctSpec`'s `satisfies` is stated through. Run by
+# hand through `fbz-service build` (an agent worktree has no run engine for
+# this driver since 2026-11-22): unsolved goals at `requireKeyOps_usable`, then
+# at `readJwkMembers_keyOpsDuplicate` and `keyOpsRepeatJwk_candidate`. J55
+# re-run for the gate whose pattern moved.
+mutate "J58 a JWK's key_ops may repeat a value (RFC 7517 §4.3 unread)" Jose/Rfc/Rfc7517.lean \
+  'def JwkReading.requireDistinctKeyOps (v : JsonValue) : JwkReading → JwkReading
   | .usable k =>
-    match v.lookup "kid" with
+    match v.keyOpsDuplicate? with
+    | some op => .refused { kid := v.strMember "kid", reason := .keyOpsDuplicate op }
     | none => .usable k
-    | some kid =>
-      match kid.asString? with
-      | some _ => .usable k
-      | none => .refused { kid := none, reason := .kidNotString }
   | other => other' \
-  'def JwkReading.requireKidString (v : JsonValue) : JwkReading → JwkReading
-  | .usable k => .usable k
-  | other => other' breaks:parseJwk_usable_kid_string
+  'def JwkReading.requireDistinctKeyOps (v : JsonValue) : JwkReading → JwkReading
+  | r => r' breaks:requireKeyOps_usable
+
+# 2026-11-23: the JSON value's equality is decided by the KERNEL.
+# `Jose.PureAll` pins two decisions with `kernel_decide` and reads the axioms
+# back; the tempting shortcut on a walk that is cheap for the kernel but
+# expensive to explain is `native_decide`, which trusts the compiled evaluator
+# and adds an axiom of its own (`<decl>._native.native_decide.ax_1_1` under Lean
+# 4.35). That is a proof the tree does not admit, and the guard says so — the
+# mutant is the second pin re-done by the shortcut. Run by hand 2026-11-23
+# (an agent worktree has no mutation engine): RED at the
+# `#guard_msgs`, the axiom named. `--check` clean.
+mutate "J60 the JSON value's equality decided by the compiler, not the kernel" Jose/PureAll.lean \
+  '    parse "{\"a\":[1,2],\"c\":true}" ≠ parse "{\"a\":[1,3],\"c\":true}" := by
+  kernel_decide' \
+  '    parse "{\"a\":[1,2],\"c\":true}" ≠ parse "{\"a\":[1,3],\"c\":true}" := by
+  native_decide' breaks
 
 mutate "N0 (negative control) a docstring-only edit" Jose/Rfc/Rfc7518.lean \
   '/-- What `base64urlUInt` writes decodes to the minimal octets of the value. -/' \

@@ -118,6 +118,29 @@ inductive Delta where
   | chunk (contentText : String) (indexNo : Nat)
   deriving Encode, Decode, LawfulCodec
 
+/-- `@[json_name]` (`Json.Attr`): **one** field's member name, for a wire key
+that is not a Lean identifier. Cloudflare names a deploy version's message
+`workers/message`; the snake_case field beside it is renamed as usual, so the
+two attributes compose and the explicit name wins over the type's renaming. -/
+@[json_snake_case]
+structure VersionAnnotations where
+  workersMessage : Option String
+  migrationTag : Option String
+
+attribute [json_name "workers/message"] VersionAnnotations.workersMessage
+deriving instance Encode, Decode, LawfulCodec for VersionAnnotations
+
+/-- An inherited `@[json_name]`: the parent's projection carries the attribute,
+and every structure that extends it writes the field under that name. -/
+structure NamedParent where
+  wireField : Nat
+
+attribute [json_name "inherited"] NamedParent.wireField
+
+structure NamedChild extends NamedParent where
+  other : Nat
+deriving instance Encode, Decode, LawfulCodec for NamedChild
+
 /-! ## Recursive, nested and mutual types
 
 Derived by well-founded recursion (`Json.Recursive`): no `partial def`, and
@@ -185,6 +208,18 @@ theorem toolMessage_wire : encode ({ toolCalls := ["f"], finishReason := some "s
 
 theorem delta_wire : encode (Delta.chunk "x" 0) =
     .obj [("chunk", .obj [("content_text", .str "x"), ("index_no", .num ⟨0, 0⟩)])] := (rfl)
+
+/-- The per-field name and the type's snake_case, in one object: the explicit
+name wins for its field, the transform applies to the others. -/
+theorem versionAnnotations_wire :
+    encode ({ workersMessage := some "formality-mono abc", migrationTag := some "v2" } :
+      VersionAnnotations) =
+    .obj [("workers/message", .str "formality-mono abc"), ("migration_tag", .str "v2")] := (rfl)
+
+/-- An inherited field keeps the wire name its parent's projection declares;
+the child's own field is written as usual. -/
+theorem namedChild_wire : encode ({ toNamedParent := ⟨1⟩, other := 2 } : NamedChild) =
+    .obj [("inherited", .num ⟨1, 0⟩), ("other", .num ⟨2, 0⟩)] := (rfl)
 
 /-- A `none` labelled with an `Option α`: absent, as every `Option` member. -/
 theorem labelled_wire : encode ({ item := 1, label := none } : Labelled Nat) =
@@ -451,7 +486,7 @@ structure Clash where
   foo_bar : Nat
 
 /--
-error: deriving Json.Encode: fields `fooBar` and `foo_bar` of `JsonTest.Refused.Clash.mk` are both the member "foo_bar" on the wire (`@[json_snake_case]` maps both to it). Rename one.
+error: deriving Json.Encode: fields `fooBar` and `foo_bar` of `JsonTest.Refused.Clash.mk` are both the member "foo_bar" on the wire (`@[json_snake_case]` or `@[json_name]` gave both that name). Rename one.
 -/
 #guard_msgs in
 deriving instance Encode for Clash
@@ -518,6 +553,36 @@ failed to synthesize instance of type class
 -/
 #guard_msgs (substring := true) in
 deriving instance Encode for FnField
+
+/-! ### `@[json_name]`, refused where it is applied -/
+
+-- The attribute on a declaration that is not a structure field's projection.
+/--
+is not a structure field's projection
+-/
+#guard_msgs (substring := true) in
+attribute [json_name "x"] notAField
+
+-- A global fact cannot be scoped to one file.
+/--
+is global
+-/
+#guard_msgs (substring := true) in
+attribute [local json_name "x"] NoDefault.x
+
+/-- Two fields given one explicit member name. -/
+structure NamedClash where
+  a : Nat
+  b : Nat
+
+attribute [json_name "same"] NamedClash.a
+attribute [json_name "same"] NamedClash.b
+
+/--
+error: deriving Json.Encode: fields `a` and `b` of `JsonTest.Refused.NamedClash.mk` are both the member "same" on the wire (`@[json_snake_case]` or `@[json_name]` gave both that name). Rename one.
+-/
+#guard_msgs in
+deriving instance Encode for NamedClash
 
 end Refused
 
@@ -586,6 +651,18 @@ def compiled : CheckM Unit := do
   checkEq "members in any order" (refusal Point "{\"y\":2,\"x\":1}") "accepted"
   checkEq "unknown members are ignored (closed-world is the schema's job)"
     (refusal Point "{\"x\":1,\"y\":2,\"z\":[]}") "accepted"
+  check "the explicit wire name is the member the decoder reads"
+    (match (decodeText "{\"workers/message\":\"m\"}" : Except ReadError VersionAnnotations) with
+      | .ok a => a.workersMessage == some "m" && a.migrationTag == none
+      | .error _ => false)
+  check "the field's Lean name is not the wire name (an unknown member, ignored)"
+    (match (decodeText "{\"workersMessage\":\"m\"}" : Except ReadError VersionAnnotations) with
+      | .ok a => a.workersMessage == none
+      | .error _ => false)
+  roundTrips "VersionAnnotations (a per-field wire name)"
+    ({ workersMessage := some "formality-mono abc", migrationTag := none } : VersionAnnotations)
+  roundTrips "NamedChild (an inherited per-field wire name)"
+    ({ toNamedParent := ⟨1⟩, other := 2 } : NamedChild)
   roundTrips "Tree" (Tree.node .leaf (.node .leaf .leaf))
   roundTrips "Rose Nat (List, Option, Array of List, nested)" rose
   roundTrips "Dir (a recursive structure, List (Option Dir))" dir
@@ -829,6 +906,9 @@ def bounded : CheckM Unit := do
       .error { reason := .tooDeep 2, .. })
   check "…and reads one within it"
     ((Json.decode (.arr [.null]) : Except DecodeError (Bounded 2)).toOption.map (·.val) == some (.arr [.null]))
+  check "Decode (Bounded d) refuses a repeated name, as Decode JsonValue does (Json.bounded_decode_ok)"
+    ((Json.decode (.obj [("a", .null), ("a", .null)]) : Except DecodeError (Bounded 3)) matches
+      .error { reason := .duplicate "a", .. })
 
 end Depth
 

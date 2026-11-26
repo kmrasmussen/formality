@@ -12,8 +12,20 @@ module
 
 public import JsonSchema2020.Vocabulary
 public import Rfc8259.Value
--- `jsonText`: `toText` prints at any depth, never `null`.
+-- `parse_print` (what `toText` writes, the reader reads back) and
+-- `print_isSome_of_depth_le` (a document within the bound prints): `toText`'s
+-- contract, stated over the round trip rather than over a depth computation.
+import Rfc8259.ValueRoundTrip
+-- `parse_depth_le_default`: the reader's bound, which a printed document is
+-- read back at.
+import Rfc8259.Depth
+-- `jsonText_eq_print`/`jsonText_eq_null_iff`: the null rule `toText_ne_null`
+-- restates for the printer.
 public import Rfc8259.JsonText
+-- The `@[csimp]` twin: `toText`'s compiled body prints through
+-- `JsonValue.Fast.print?`, which `print?_eq_fast` proves equal to `print?` —
+-- the printer the stack runs.
+import Rfc8259.ValueFastEq
 -- `import all`: `refsCoherent_of_fold` reasons about `refNames`, `refDefs` and
 -- `refsResolved`, whose bodies a client does not see.
 import all JsonSchema2020.Keywords
@@ -324,18 +336,105 @@ theorem toValue_hoists_coherent (s : Schema) :
   · exact ⟨s, by assumption, rfl⟩
   · exact ⟨s.eraseRefs, refsCoherent_eraseRefs s, rfl⟩
 
-/-- The document as text: `toValue`, printed by formality-rfc8259's printer —
-at the document's own depth when it nests deeper than the printer's default
-bound (512), never as `null` (`Rfc8259.jsonText`). Our own
-reader refuses a document that deep (`Bounds`), but it is still this schema's
-text, and `null` is not a schema (Core §4.3.1). -/
-def toText (schema : Schema) : String := Rfc8259.jsonText (toValue schema)
+/-- **The document is never `null`.** `toValue` writes an object or a boolean —
+2020-12 Core §4.3.1: a schema is an object or a boolean, and `null` is
+neither. (`toText_ne_null` states the same about the text.) -/
+theorem toValue_ne_null (s : Schema) : toValue s ≠ .null := by
+  have hcore : ∀ t : Schema, toValueCore t ≠ .null := by
+    intro t
+    unfold toValueCore
+    split
+    · simp
+    · split <;> simp
+  have hhoist : ∀ t : Schema, toValueHoisted t ≠ .null := by
+    intro t
+    simp only [toValueHoisted]
+    by_cases hd : (dedupByKey t.refDefs).isEmpty = true
+    · rw [ite_eq_left hd]; exact hcore t
+    · rw [ite_eq_right hd]
+      cases hr : t.refName with
+      | some name => simp
+      | none =>
+        cases hc : toValueCore t with
+        | obj kvs => simp
+        | arr l => simp
+        | str x => simp
+        | num n => simp
+        | bool b => simp
+        | null => exact absurd hc (hcore t)
+  unfold toValue
+  exact hhoist _
 
-/-- **Regression theorem: `toText` is the printer's text** — at
-the default bound or at the document's own depth, never a substitute. -/
-theorem toText_printed (schema : Schema) :
-    JsonValue.print? (JsonValue.depth (toValue schema)) (toValue schema) = some (toText schema) ∨
-      JsonValue.print (toValue schema) = some (toText schema) :=
-  Rfc8259.jsonText_print? _
+/-- **The document as text, when it is a text our own reader reads back**:
+`toValue`, printed by formality-rfc8259's printer at the parser's own bound
+(`Rfc8259.defaultMaxDepth`, 512). `none` exactly when the document nests past
+that bound — the printer declines a value `JsonValue.parse` would refuse, and
+writes no substitute (`JsonValue.print`, never `JsonValue.printD`'s `"null"`). What it
+writes is a text *of the document*: it parses back to `toValue schema`
+(`toText_parsed`), and it is `none` exactly when no text does
+(`toText_none_iff`, and `toText_none_iff_depth` for the bound alone).
+
+Why `Option` and not a total `String`: the type says who may hold the text. A
+caller that stores or sends a schema text must answer a refusal, and the
+refusal is the one our reader would otherwise make — the emitter's "make it
+unrepresentable", applied to the one text this package writes. -/
+def toText (schema : Schema) : Option String := JsonValue.print (toValue schema)
+
+/-- **Regression theorem: what `toText` writes, our reader reads back** — at
+the parser's default bound, as exactly `toValue schema`. This is the fact the
+depth defect broke: the text used to be `null` past the bound, which reads
+back as the null value, a text of something that is not a schema at all. -/
+theorem toText_parsed {schema : Schema} {t : String} (h : toText schema = some t) :
+    JsonValue.parse t = .ok (toValue schema) :=
+  JsonValue.parse_print h
+
+/-- **Regression theorem: `toText` refuses exactly what our reader would** —
+`none` if and only if no text at all parses to the document. So a caller who
+holds `some t` holds a text `JsonValue.parse` returns the document for, and a
+caller who holds `none` holds nothing the reader would read as it. -/
+theorem toText_none_iff (schema : Schema) :
+    toText schema = none ↔ ∀ t, JsonValue.parse t ≠ .ok (toValue schema) := by
+  constructor
+  · intro hn t ht
+    have hb : (toValue schema).depth ≤ Rfc8259.defaultMaxDepth :=
+      JsonValue.parse_depth_le_default ht
+    have hs : (JsonValue.print (toValue schema)).isSome :=
+      JsonValue.print_isSome_of_depth_le hb
+    rw [show JsonValue.print (toValue schema) = none from hn] at hs
+    simp at hs
+  · intro h
+    cases hp : toText schema with
+    | none => rfl
+    | some t => exact absurd (toText_parsed hp) (h t)
+
+/-- **…and that is exactly: the document nests past the reader's bound.** The
+operational form of `toText_none_iff` — a client decides the refusal from the
+document's depth alone, with no reference to the printer. -/
+theorem toText_none_iff_depth (schema : Schema) :
+    toText schema = none ↔ Rfc8259.defaultMaxDepth < (toValue schema).depth := by
+  constructor
+  · intro hn
+    exact Nat.lt_of_not_le (fun hb => by
+      -- `hb : depth ≤ bound` would make the document printable, contra `hn`
+      have hs : (JsonValue.print (toValue schema)).isSome :=
+        JsonValue.print_isSome_of_depth_le hb
+      rw [show JsonValue.print (toValue schema) = none from hn] at hs
+      simp at hs)
+  · intro hd
+    cases hp : toText schema with
+    | none => rfl
+    | some t =>
+      exact absurd (JsonValue.parse_depth_le_default (toText_parsed hp)) (Nat.not_le.mpr hd)
+
+/-- **Regression theorem: the text is never `"null"`.** The defect this
+package had until 2026-11-17 (`toText := printD`) wrote a schema nested past
+the printer's bound as `null`, which reads back as the null value. A printed
+text is `"null"` only for the null value (`Rfc8259.jsonText_eq_null_iff`,
+through `Rfc8259.jsonText_eq_print`), and a schema's document is never null
+(`toValue_ne_null`). -/
+theorem toText_ne_null (schema : Schema) : toText schema ≠ some "null" := by
+  intro h
+  have ht : Rfc8259.jsonText (toValue schema) = "null" := Rfc8259.jsonText_eq_print h
+  exact toValue_ne_null schema ((Rfc8259.jsonText_eq_null_iff (toValue schema)).mp ht)
 
 end Json.Schema

@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+
+# formality-tls's C, as data. The lakefile compiles and links from this file,
+# and a generated build writes its targets from it: one copy of the sources and
+# flags, so two builds cannot disagree about a source or a flag.
+
+# One object per C source, with its compile flags.
+[[object]]
+source = "c/tls.c"
+flags = ["-fPIC", "-O2", "-Wall"]
+
+# Host libraries, by nixpkgs attribute: compiled against (`.dev`'s headers),
+# linked with (`-l`, from `.out`). Under Lake the store paths are the dev
+# shell's (FORMALITY_OPENSSL_DEV/OUT); under Bazel the same paths, from the
+# root flake.lock (formality-bazel/ws/nix/packages.bzl).
+[[library]]
+nix = "openssl"
+link = ["ssl", "crypto"]

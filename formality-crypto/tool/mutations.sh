@@ -10,6 +10,16 @@
 # its exit codes (0 / 1 survived / 2 stale / 3 duplicate label) and `retire` are
 # formality-core/tool/mutation-driver.sh's.
 #
+# How to run it. The gate runs `tool/mutations.sh --check` (the preflight:
+# every pattern applies, every killer is still declared; no build). The full
+# run is `tool/mutations.sh` in a main checkout. In an agent worktree, where
+# neither `lake build` nor a local `fbz` is allowed, use
+# `tool/mutations.sh --service`: one build request per mutant through the
+# workspace's build service, whose slot builds this worktree's exact content
+# (the mutated file included) and streams the log back. It costs about a minute
+# of slot time per entry, plus the pool's queue, and judges no `suite:` entry
+# (this table has none).
+#
 # Scope: this package only. A native host, in a separate package, answers the
 # interface with C and checks it by a suite against published vectors, so
 # its mutations are C edits and a different table's business; the

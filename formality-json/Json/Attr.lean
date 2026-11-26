@@ -5,12 +5,14 @@ module
 
 public import Lean.EnvExtension
 import Lean.Attributes
-import Lean.Structure
+import Lean.Data.NameMap
+public meta import Lean.Parser.Extra
+public import Lean.Structure
 
 public section
 
 /-!
-# `@[json_snake_case]` — a type's member names on the wire, in snake_case
+# The matrix of a field's name on the wire: `@[json_snake_case]`, `@[json_name]`, `@[json_omit_default]`
 
 ```lean
 @[json_snake_case]
@@ -28,7 +30,15 @@ wire name is the *codec's* fact, and a renaming that the encoder, the decoder
 and the schema did not all read from one place is a worse defect than the one
 it fixes (a snake_case encoder paired with a camelCase decoder).
 
-**One place reads it**: `Json.Derive.fieldWireName`. Every derived encoder,
+Three attributes, each on the declaration that owns its fact:
+
+| attribute | where | what it says |
+|---|---|---|
+| `@[json_snake_case]` | the type | **every** field's member name is the field's name in snake_case |
+| `@[json_name "…"]` | a field's projection | **this** field's member name is the given string, winning over the type's renaming |
+| `@[json_omit_default]` | a field's projection | the member is absent when the value equals the field's declared default |
+
+**One place reads the first two**: `Json.Derive.fieldWireName`. Every derived encoder,
 decoder, round-trip proof (formality-json) and schema and conformance proof
 (formality-json-schema) takes a field's member name from there, so the five
 cannot disagree. Two fields that map to one wire name (`fooBar : Nat` and
@@ -36,17 +46,18 @@ cannot disagree. Two fields that map to one wire name (`fooBar : Nat` and
 are refused by the handler, naming both — the derived proof's side conditions
 would refuse them too, less legibly.
 
-**What is renamed:** every *field* of the type — a structure's fields, and the
+**What `@[json_snake_case]` renames:** every *field* of the type — a structure's fields, and the
 named fields of an inductive type's constructors. Constructor *tags* are not
 (they are Lean's `ToJson` convention, a constructor's own name).
 
-**Compile time only.** The attribute is read by the deriving handlers, never by
+**Compile time only.** The attributes are read by the deriving handlers, never by
 running code; every importer imports this module `meta` (`Json.Derive`). It is
 its own module because an `initialize` that registers an extension must be
 elaborated before the code that reads it.
 -/
 
 open Lean
+open Lean.Parser
 
 namespace Json
 
@@ -82,6 +93,110 @@ def toSnakeCase (s : String) : String :=
 #guard toSnakeCase "toolCalls" == "tool_calls"
 #guard toSnakeCase "topP" == "top_p"
 #guard toSnakeCase "maxTokens2" == "max_tokens2"
+
+/-! ## `@[json_name "…"]` — one field's member name on the wire
+
+```lean
+structure VersionAnnotations where
+  workersMessage : Option String      -- on the wire: "workers/message"
+
+attribute [json_name "workers/message"] VersionAnnotations.workersMessage
+deriving instance Json.Decode for VersionAnnotations
+```
+
+A Lean identifier cannot contain `/`, and a wire name is not always a
+mechanical function of the field's name. `@[json_snake_case]` renames every
+field of a type; `@[json_name "…"]` renames **one**, and wins over the type's
+renaming: an explicit wire name is not a transform of the field's.
+
+Like `@[json_omit_default]`, it is applied to the field's **projection**
+(`VersionAnnotations.workersMessage`), because Lean allows no attributes on
+structure fields, and it must come before the codec is derived (`deriving
+instance`, not a `deriving` clause in the `structure` command). It is global —
+the wire form is a fact about the type, which every importer's codec derives
+from — and takes exactly one string literal.
+
+**Where it is read**: the one function that names a field,
+`Json.Derive.fieldWireName` (the same contract as `@[json_snake_case]`), so the
+encoder, the decoder, the round-trip proof, the schema and its conformance
+proof rename together. Two fields that map to one wire name are refused by the
+handler, naming both.
+
+**Structures only, and stated.** A constructor's named fields are not
+projections, so Lean offers no declaration to carry the attribute; an
+inductive type's fields take their names from `@[json_snake_case]` instead. A
+structure whose field is inherited through `extends` is marked on the parent's
+projection, and every inheriting structure gets the same wire name.
+-/
+
+/-- The projections marked `@[json_name]`, with their member names. -/
+initialize jsonNameExt : SimplePersistentEnvExtension (Name × String) (NameMap String) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun m e => m.insert e.1 e.2
+    addImportedFn := fun ess =>
+      ess.foldl (fun m es => es.foldl (fun m e => m.insert e.1 e.2) m) {}
+  }
+
+/-- The member name `@[json_name]` gives this field's projection, if it has one. -/
+def jsonNameOf? {m : Type → Type} [Monad m] [MonadEnv m] (proj : Name) : m (Option String) := do
+  return jsonNameExt.getState (← getEnv) |>.find? proj
+
+/-- The attribute syntax for `@[json_name "…"]`. The general attribute parser
+takes an optional ident or priority — it cannot spell a wire name
+(`workers/message`, and every name a Lean identifier cannot hold), so
+`json_name` has its own: exactly one string literal. -/
+syntax (name := json_name) "json_name " strLit : attr
+
+/-- The string literal `@[json_name "…"]` carries. The `json_name` attribute
+syntax requires one, so this finds it in every command the parser accepts; the
+error in the registration is the message a malformed node would get, not a path
+the parser leaves open. -/
+private def jsonNameArg? (stx : Syntax) : Option String :=
+  stx.getArgs[1]?.bind (·.isStrLit?)
+
+/-- The structure and field a projection names, with the structure's parameter
+count, or why it cannot carry a JSON field attribute. `@[json_name]` and
+`@[json_omit_default]` are both applied to a field's projection — Lean allows
+no attributes on structure fields — so this is the one place that check is
+made, and its message names both attributes. -/
+def structureFieldOfProjection? (env : Environment) (decl : Name) :
+    Except String (Name × Name × Nat) := do
+  let info ←
+    match env.getProjectionFnInfo? decl with
+    | some i => pure i
+    | none =>
+      throw s!"`{decl}` is not a structure field's projection. Lean allows no attributes \
+on structure fields, so a field's JSON attribute is applied to its projection, after the \
+structure and before the codec is derived:\n  \
+attribute [json_name \"workers/message\"] VersionAnnotations.workersMessage\n  \
+attribute [json_omit_default] Config.retries\n  deriving instance Json.Encode for Config"
+  let induct ←
+    match env.find? info.ctorName with
+    | some (.ctorInfo c) => pure c.induct
+    | _ => throw s!"`{decl}`: its constructor `{info.ctorName}` is not in the environment"
+  let fields := getStructureFields env induct
+  let field ←
+    match fields[info.i]? with
+    | some f => pure f
+    | none => throw s!"`{decl}`: not field #{info.i + 1} of `{induct}`"
+  return (induct, field, info.numParams)
+
+initialize registerBuiltinAttribute {
+  name := `json_name
+  descr := "the derived JSON codec and schema name this field's member the given string \
+(e.g. `\"workers/message\"`, which is not a Lean identifier)"
+  add := fun decl stx kind => do
+    if kind != .global then
+      throwError "@[json_name] is global: the field's wire form is a fact about the type, \
+which every importer's codec derives from. Remove `local`/`scoped`."
+    let some wire := jsonNameArg? stx
+      | throwError "@[json_name] takes exactly one string literal: \
+`@[json_name \"workers/message\"]` on the field's projection."
+    let env ← getEnv
+    match structureFieldOfProjection? env decl with
+    | .ok _ => modifyEnv fun env => jsonNameExt.addEntry env (decl, wire)
+    | .error msg => throwError "{msg}"
+}
 
 /-! ## `@[json_omit_default]` — a field whose default is left off the wire
 
@@ -144,28 +259,12 @@ private def dependsOnField (env : Environment) (d : Name) (numParams : Nat) : Bo
 `@[json_omit_default]`. Checked where the attribute is applied, so a mistake is
 reported there and not deep inside a later `deriving`. -/
 def omitDefaultTarget? (env : Environment) (decl : Name) : Except String (Name × Name) := do
-  let info ←
-    match env.getProjectionFnInfo? decl with
-    | some i => pure i
-    | none =>
-      throw s!"`{decl}` is not a structure field's projection. Lean allows no attributes \
-on structure fields, so `@[json_omit_default]` is applied to the field's projection, after \
-the structure and before the codec is derived:\n  attribute [json_omit_default] Config.retries\n  \
-deriving instance Json.Encode for Config"
-  let induct ←
-    match env.find? info.ctorName with
-    | some (.ctorInfo c) => pure c.induct
-    | _ => throw s!"`{decl}`: its constructor `{info.ctorName}` is not in the environment"
-  let fields := getStructureFields env induct
-  let field ←
-    match fields[info.i]? with
-    | some f => pure f
-    | none => throw s!"`{decl}`: not field #{info.i + 1} of `{induct}`"
+  let (induct, field, numParams) ← structureFieldOfProjection? env decl
   let some d := getEffectiveDefaultFnForField? env induct field
     | throw s!"`{decl}`: field `{field}` of `{privateToUserName induct}` has no default \
 value. `@[json_omit_default]` omits the member when it equals the field's declared default, so \
 the field needs one (`{field} : … := …`)."
-  if dependsOnField env d info.numParams then
+  if dependsOnField env d numParams then
     throw s!"`{decl}`: the default value of `{field}` depends on another field \
 (`{privateToUserName induct}.{field} := … {field} …`). An omitted-default member must be a value \
 of the field's type, so that absence can be read as it without the other fields; write the \

@@ -46,7 +46,7 @@ the findings and rolls the environment back), so none reaches an interface.
 package «formality-core» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.3.0"
+  version := v!"0.4.0"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "The Formality method: Spec, the Check suite harness, #mints, #forbid_imports and ModuleView; requires only Lean"

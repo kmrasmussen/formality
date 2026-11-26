@@ -102,7 +102,8 @@ formality-parse, and formality-core (for the
 a compile-time check from formality-core that fails the build if a `Lean*`
 module enters the module's run-time closure. The deriving handler's
 `Lean.Elab` imports are `meta`, and `Json.Attr` (which registers
-`@[json_snake_case]` and imports `Lean.EnvExtension`) is imported only `meta`,
+`@[json_snake_case]`, `@[json_name]` and `@[json_omit_default]`, and imports
+`Lean.EnvExtension`) is imported only `meta`,
 so deriving costs an executable nothing at run time. The test executable
 (`lake exe jsontest`), which links derived codecs, the parser and the printer, does not
 link Lean's compiler library: its emitted C calls
@@ -115,9 +116,28 @@ which imports `Lean.Data.Json` at run time by design.
 ### Field names
 
 `@[json_snake_case]` on a type renames every field's member name to snake
-case. The member name is computed in one function, which the codec, the
-generated proof and formality-json-schema's derived schema all use, so they
-rename together. Two fields mapping to one member name are a compile error.
+case. `@[json_name "workers/message"]` on a field's projection renames **that
+one** member to the given string — for a wire key that is not a Lean
+identifier, or a name no transform of the field's name produces; it wins over
+the type's renaming. The member name is computed in one function, which the
+codec, the generated proof and formality-json-schema's derived schema all use,
+so they rename together. Two fields mapping to one member name are a compile
+error, and the string is a literal: no second reading of it exists.
+
+```lean
+structure VersionAnnotations where
+  workersMessage : Option String
+  migrationTag : Option String
+
+attribute [json_name "workers/message"] VersionAnnotations.workersMessage
+deriving instance Json.Decode for VersionAnnotations
+```
+
+A `@[json_name]` is applied to a field's **projection** (`Config.retries`) — Lean
+allows no attributes on structure fields — after the structure and before the
+codec is derived (`deriving instance`, not a `deriving` clause). A constructor's
+named fields are not projections, so they take their names from
+`@[json_snake_case]` only.
 
 ## Guarantees
 
@@ -172,11 +192,12 @@ lawful instance, and a derived type with such a field cannot derive
 **Trust surface.** The package declares no `axiom`, no `@[extern]` and no
 `partial` definition; recursion is structural or well-founded throughout
 (including `Json.LeanBridge.ofLean`, well-founded on `sizeOf` rather than
-`partial`). It has exactly two opaque constants: `Json.snakeCaseExt` and
-`Json.omitDefaultExt`, the environment extensions that `@[json_snake_case]`
-and `@[json_omit_default]` register. An `initialize` declaration is opaque by
-construction. Both are used only at compile time, by the deriving handler
-(`Json.Derive` imports `Json.Attr` `meta`), and no theorem depends on them.
+`partial`). It has exactly three opaque constants: `Json.snakeCaseExt`,
+`Json.jsonNameExt` and `Json.omitDefaultExt`, the environment extensions that
+`@[json_snake_case]`, `@[json_name]` and `@[json_omit_default]` register. An
+`initialize` declaration is opaque by construction. All three are used only at
+compile time, by the deriving handler (`Json.Derive` imports `Json.Attr`
+`meta`), and no theorem depends on them.
 
 ## What is exposed, and why
 
@@ -400,21 +421,21 @@ the package once per mutant.
 
 ## Depending on it
 
-`formality-json` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.3.0`
+`formality-json` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-json"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.3.0"
+rev = "v0.4.0"
 subDir = "formality-json"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-json» from git "https://github.com/kmrasmussen/formality" @ "v0.3.0" / "formality-json"
+require «formality-json» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-json"
 ```
 
 It requires `formality-parse`, `formality-rfc8259`, `formality-rfc6901`, `formality-core`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

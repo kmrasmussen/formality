@@ -34,8 +34,9 @@ the `none` is reachable only for values built by Lean code — and until now
 each writer that cannot afford a `none` (a line-framed transport, a response
 body) either re-checked at run time and grew an error path for a case nobody
 could name (a line-framed message transport's framer did) or substituted
-something
-(`printD`'s `"null"`, `jsonText`'s print at the value's own depth).
+something (`printD`'s `"null"`). (`jsonText` is the third answer and no
+substitute at all: it writes the value at its own depth, `jsonText_parsed`,
+and writes `null` only for the null value, `jsonText_eq_null_iff`.)
 
 `Bounded d` moves the bound into the type, so that the obligation is
 discharged where the value is *built*, at compile time:
@@ -351,6 +352,34 @@ theorem check?_none_of_not_obj {d : Nat} {j : JsonValue} (h : ∀ ms, j ≠ .obj
 theorem check?_none_of_deep {d : Nat} {ms : List (String × JsonValue)}
     (h : ¬ (JsonValue.obj ms).depth ≤ d) : check? d (.obj ms) = none := by
   simp [check?, h]
+
+/-- **Refine a bounded value to a bounded OBJECT**, checking only what the
+type did not: object-ness and the distinct-name rule. For a value whose depth
+is already proved (a tool output with `Json.EncodeDepth`), this is the whole
+obligation `structuredContent` adds — the depth is not re-examined. `@[expose]`d:
+what it builds is its meaning, as `check?`'s. -/
+@[expose] def ofBounded? {d : Nat} (b : Bounded d) : Option (BoundedObject d) :=
+  match b with
+  | ⟨.obj ms, hd⟩ =>
+    if hn : (JsonValue.obj ms).duplicateName? = none then
+      some ⟨.obj ms, hd, ⟨ms, rfl⟩, hn⟩
+    else none
+  | _ => none
+
+theorem ofBounded?_eq_some {d : Nat} {ms : List (String × JsonValue)}
+    (hd : (JsonValue.obj ms).depth ≤ d) (hn : (JsonValue.obj ms).duplicateName? = none) :
+    ofBounded? (⟨.obj ms, hd⟩ : Bounded d) = some ⟨.obj ms, hd, ⟨ms, rfl⟩, hn⟩ := by
+  simp [ofBounded?, hn]
+
+theorem ofBounded?_val {d : Nat} {b : Bounded d} {o : BoundedObject d}
+    (h : ofBounded? b = some o) : o.val = b.val := by
+  rcases b with ⟨v, hd⟩
+  cases v with
+  | obj ms =>
+    by_cases hn : (JsonValue.obj ms).duplicateName? = none
+    · simp [ofBounded?, hn] at h; subst h; rfl
+    · simp [ofBounded?, hn] at h
+  | _ => simp [ofBounded?] at h
 
 /-- **What the type can write is exactly the objects within `d` that name no
 member twice.** The object-ness and the distinct-name rule are the refinement;

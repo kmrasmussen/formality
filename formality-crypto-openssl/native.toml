@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+
+# This package's C, as data. The lakefile compiles and links from this file, and
+# the repository's Bazel build writes its targets from it: one copy of the
+# sources and flags, so the two builds cannot disagree. Format: one `[[object]]`
+# per C source, with its compile flags; one `[[library]]` per host library, by
+# nixpkgs attribute.
+
+# One object per C source, with its compile flags.
+[[object]]
+source = "c/crypto.c"
+flags = ["-fPIC", "-O2", "-Wall"]
+
+# Host libraries, by nixpkgs attribute: compiled against (`.dev`'s headers),
+# linked with (`-l`, from `.out`). Under Lake the store paths are the dev
+# shell's (FORMALITY_OPENSSL_DEV/OUT); under Bazel the same paths, from the
+# root flake.lock.
+[[library]]
+nix = "openssl"
+link = ["crypto"]

@@ -1,7 +1,7 @@
 name = "formality-rfc6901"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.3.0"
+version = "0.4.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 6901 JSON Pointer over formality-rfc8259's value: parse, print, evaluate, and the URI fragment form, proved"

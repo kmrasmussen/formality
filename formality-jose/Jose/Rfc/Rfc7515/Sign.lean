@@ -4,6 +4,9 @@
 module
 
 public import Jose.Rfc.Rfc7515.Core
+-- `JwtClaims`: the payload, as the value the relying party reads back
+-- (2026-11-23) — and the bytes-spec `ClaimsSet` the byte entry point checks.
+public import Jose.Rfc.Rfc7519.Claims
 public import Jose.Theory.Read
 public import Crypto.Sign
 import Rfc8259.ValueRoundTrip
@@ -121,12 +124,20 @@ holding the signer's key (`Jws.verify_accepts`). Two halves, both proved:
   that value (`JwsHeader.json_parse_text`, from formality-rfc8259's
   `JsonValue.parse_print`: every printed value reads back as itself), so
   `readHeader` reads `alg`, `kid`, `typ`
-  and the whole header back. Two hypotheses remain, both on the caller's
-  bytes, and both are fields of `Jws` that `signCompact` checks: the payload
-  is a JWT Claims Set (`ClaimsSet` — UTF-8, one JSON object, no repeated
-  name; checked **before** signing), and the signature is not empty (an
-  `@[extern]` signer cannot be reasoned about; RS256 and ES256 signatures
-  never are).
+  and the whole header back. What remains is one hypothesis on the caller's
+  bytes — the payload is a JWT Claims Set — and one fact about the host's
+  answer: the signature is not empty (an `@[extern]` signer cannot be
+  reasoned about; RS256 and ES256 signatures never are).
+
+Since 2026-11-23 the payload's hypothesis is **a type**:
+`Jws` holds a `JwtClaims` (`Jose.Rfc.Rfc7519.Claims`) — the claims set, its
+text, and the proof the relying party's reader read it as that object — not
+bytes beside a predicate about them. A caller with a typed claims set builds
+through `signClaimsBy`, whose refusal type has no "not a claims set" branch;
+a caller with bytes goes through `signCompactBy`, which reads them into a
+`JwtClaims` (`ofPayload?`) once and signs that. So the relying party reads
+back the *value* the signer held (`Jws.readsBackClaims`), and "is this a
+claims set" is decided where the bytes enter, never in the builder.
 
 Until 2026-11-11 the header half was a field `headerReadsBack` that
 `signCompact` earned by running `parseJwt` on the token it had built — the one
@@ -159,11 +170,14 @@ signer in scope. `Jose.All` imports it for the census and the audits.
 * **The key's public half** — `SigningKey.alg`, `verificationKey`,
   `rsaPublic`, `publicJwk`: projections, no algorithm; a publisher proves its
   document is its key's.
-* **Specifications** — `ClaimsSet`, `HeaderReadsBack`, `NamesSigner` (Props).
+* **Specifications** — `ClaimsSet`, `HeaderReadsBack`, `NamesSigner` (Props);
+  `ClaimsSignError` (the typed builder's refusal, which has no payload case).
 * **Derived decidable equality.**
 * **Hidden** — the signing procedures (`signer`, `signature`, `sign`,
-  `signCompactBy`, `signCompact`), `claimsSet?` (through its `Decidable`
-  instance's law), the Spec's counter. -/
+  `signClaimsBy`, `signClaims`, `signCompactBy`, `signCompact`), the
+  `JwtClaims` constructors (through their laws: `ofPayload?_isSome_iff`,
+  `claimsSet`), `claimsSet?` (through its `Decidable` instance's law), the
+  Spec's counter. -/
 
 namespace Jose
 
@@ -437,39 +451,6 @@ theorem parseJwt_compactOf {a : Alg} {h : JwsHeader} {payload sig : ByteArray}
   obtain ⟨rfl, -⟩ := Theory.readClaims_ok hc
   exact ⟨hsi, rfl, pStr, hu, hj⟩
 
-/-- **A JWT Claims Set, as bytes** — what `parseJwt` requires of a payload
-(RFC 7519 §7.2 steps 9–10 and §4): UTF-8, one JSON object, no claim named
-twice — at any depth (`JsonValue.DeepDistinct`, the relying party's rule since
-2026-11-19). A precondition on the caller's bytes, not a fact about our code:
-`signCompact` takes bytes, and bytes that are not a claims set are refused by
-every relying party of this stack. -/
-@[expose] def ClaimsSet (payload : ByteArray) : Prop :=
-  ∃ str f, String.fromUTF8? payload = some str ∧ Json.parse str = some (.obj f) ∧
-    (JsonValue.obj f).DeepDistinct
-
-/-- `ClaimsSet`, as the relying party's own UTF-8 and JSON readers compute it. -/
-def claimsSet? (payload : ByteArray) : Bool :=
-  match String.fromUTF8? payload with
-  | none => false
-  | some str =>
-    match Json.parse str with
-    | some (.obj f) => decide (JsonValue.obj f).DeepDistinct
-    | _ => false
-
-theorem claimsSet?_iff (payload : ByteArray) : claimsSet? payload = true ↔ ClaimsSet payload := by
-  unfold claimsSet? ClaimsSet
-  cases hu : String.fromUTF8? payload with
-  | none => simp
-  | some str =>
-    cases hj : Json.parse str with
-    | none => simp [hj]
-    | some v =>
-      cases v <;> simp [hj, decide_eq_true_eq]
-
-/-- Decided by running the relying party's own UTF-8 and JSON readers. -/
-instance (payload : ByteArray) : Decidable (ClaimsSet payload) :=
-  decidable_of_iff _ (claimsSet?_iff payload)
-
 /-- What the relying party reads from a token: `parseJwt` accepts it, and the
 header it reads names `a`, our `kid` and our `typ`. -/
 @[expose] def HeaderReadsBack (a : Alg) (h : JwsHeader) (token : String) : Prop :=
@@ -494,33 +475,27 @@ theorem toUTF8_size_pos_of_parse {s : String} {v : JsonValue} (h : Json.parse s 
   | ok _ => exact Rfc8259.JsonValue.Fast.toUTF8_size_pos_of_parse_ok hp
   | error _ => rw [hp] at h; cases h
 
-/-- What `String.fromUTF8?` decodes encodes back to the bytes it came from. -/
-theorem toUTF8_of_fromUTF8? {b : ByteArray} {s : String} (h : String.fromUTF8? b = some s) :
-    s.toUTF8 = b := by
-  unfold String.fromUTF8? at h
-  split at h
-  · cases h; rfl
-  · cases h
-
 /-- **What `parseJwt` reads from a compact serialization we write — for every
-algorithm, header and signature, and every payload that is a claims set**:
-exactly our header (`raw` is `h.value a`, every member, in order), the claims
-set the payload's bytes are, our signing input and our signature. With
-`parseJwt_compactOf` (what is read, *if* it is read) this is the existence
-half: it is read. The two hypotheses are on the caller's bytes; nothing about
-the header is assumed (until 2026-11-11 that was a run-time
-check in `signCompact`). -/
-theorem parseJwt_compactOf_ok {a : Alg} (h : JwsHeader) {payload sig : ByteArray}
-    (hc : ClaimsSet payload) (hs : 0 < sig.size) :
-    ∃ f, parseJwt (compactOf a h payload sig) = .ok
+algorithm, header, typed claims set and signature**: exactly our header
+(`raw` is `h.value a`, every member, in order), **the claims value we signed**
+(`payloadJson` is `c.val`, not merely "some object the bytes read as"), our
+signing input and our signature. With `parseJwt_compactOf` (what is read, *if*
+it is read) this is the existence half: it is read. The signature's
+nonemptiness is the one hypothesis; nothing about the header or the payload is
+assumed (until 2026-11-11 the header was a run-time check in `signCompact`,
+and until 2026-11-23 so was the payload, `ClaimsSet`). -/
+theorem parseJwt_compactOf_claims {a : Alg} (h : JwsHeader) {c : JwtClaims} {sig : ByteArray}
+    (hs : 0 < sig.size) :
+    parseJwt (compactOf a h c.toPayload sig) = .ok
       { header := { alg := a.wire, kid := h.kid, typ := h.typ, raw := h.value a },
-        payloadJson := .obj f, signingInput := signingInput a h payload, signature := sig } := by
-  obtain ⟨str, f, hu, hj, hd⟩ := hc
-  have hsplit : compactSegments (compactOf a h payload sig)
-      = [base64urlSegment (h.text a).toUTF8, base64urlSegment payload, base64urlSegment sig] :=
+        payloadJson := c.val, signingInput := signingInput a h c.toPayload, signature := sig } := by
+  have hu : String.fromUTF8? c.toPayload = some c.text := c.toPayload_reads
+  have hj : Json.parse c.text = some (.obj c.members) := c.parses
+  have hsplit : compactSegments (compactOf a h c.toPayload sig)
+      = [base64urlSegment (h.text a).toUTF8, base64urlSegment c.toPayload, base64urlSegment sig] :=
     Theory.compactSegments_three (base64urlSegment_no_dot _) (base64urlSegment_no_dot _)
       (base64urlSegment_no_dot _)
-  have hpay : 0 < payload.size := by
+  have hpay : 0 < c.toPayload.size := by
     have := toUTF8_size_pos_of_parse hj
     rwa [toUTF8_of_fromUTF8? hu] at this
   have hseg := Theory.parseSegments_of hsplit
@@ -529,14 +504,34 @@ theorem parseJwt_compactOf_ok {a : Alg} (h : JwsHeader) {payload sig : ByteArray
     (Rfc4648.decode_encodeString _ _) (Rfc4648.decode_encodeString _ _)
     (Rfc4648.decode_encodeString _ _) (Parse.fromUTF8?_toUTF8 _) hu
     (h.json_parse_text a) hj
-  refine ⟨f, ?_⟩
-  have hrc : readClaims (.obj f) = .ok (.obj f) := by
-    simp [readClaims, dite_eq_left hd, pure, Except.pure]
+  have hrc : readClaims (.obj c.members) = .ok (.obj c.members) := by
+    simp [readClaims, dite_eq_left c.deepDistinct, pure, Except.pure]
   unfold parseJwt
   rw [hseg]
   simp only [bind, Except.bind]
-  rw [show JsonValue.obj (JwsHeader.members a h) = h.value a from rfl, JwsHeader.readHeader_value, hrc]
+  rw [show JsonValue.obj (JwsHeader.members a h) = h.value a from rfl,
+    JwsHeader.readHeader_value, hrc]
   rfl
+
+/-- **What `parseJwt` reads from a compact serialization we write — for every
+payload that is a claims set, in bytes**: the corollary of
+`parseJwt_compactOf_claims` through the typed reader's exactness. Until
+2026-11-23 this was the theorem, with the payload's half proved from the
+hypothesis; now the hypothesis becomes the value (`ofPayload?`) and the value
+is what is signed. -/
+theorem parseJwt_compactOf_ok {a : Alg} (h : JwsHeader) {payload sig : ByteArray}
+    (hc : ClaimsSet payload) (hs : 0 < sig.size) :
+    ∃ f, parseJwt (compactOf a h payload sig) = .ok
+      { header := { alg := a.wire, kid := h.kid, typ := h.typ, raw := h.value a },
+        payloadJson := .obj f, signingInput := signingInput a h payload, signature := sig } := by
+  obtain ⟨str, f, hu, hj, hd⟩ := hc
+  have hsome : (JwtClaims.ofPayload? payload).isSome :=
+    (JwtClaims.ofPayload?_isSome_iff payload).mpr ⟨str, f, hu, hj, hd⟩
+  obtain ⟨c, hc'⟩ := Option.isSome_iff_exists.mp hsome
+  have hp : c.toPayload = payload := JwtClaims.ofPayload?_toPayload hc'
+  have hread := parseJwt_compactOf_claims (a := a) h (c := c) hs
+  rw [hp] at hread
+  exact ⟨c.members, by rw [JwtClaims.val_eq c] at hread; exact hread⟩
 
 /-- **The header reads back, as a theorem**: for every header, every claims-set
 payload and every nonempty signature. -/
@@ -549,21 +544,28 @@ theorem headerReadsBack_of {a : Alg} (h : JwsHeader) {payload sig : ByteArray}
 /-- **A JWS signed by `k`.** The protected header is *computed* from the
 key's index (`JwsHeader.value a`) — there is no field holding a header value
 or an `alg` — the signature is a `Signature k` over exactly the signing
-input that header and the payload make, and the payload is a claims set. So
-every fact below holds of every value of the type, however it was obtained:
-in particular the relying party's `parseJwt` reads the compact serialization
-back with our header (`Jws.headerReadsBack`, a theorem). -/
+input that header and the payload make, and the payload is a **`JwtClaims`**:
+the claims set as a value, with its text and the proof the relying party's
+reader read it as that object. So every fact below holds of every value of
+the type, however it was obtained: in particular the relying party's
+`parseJwt` reads the compact serialization back with our header
+(`Jws.headerReadsBack`) and our claims value (`Jws.readsBackClaims`).
+
+Since 2026-11-23 the payload is this one field rather than
+bytes beside a `ClaimsSet` proof. The JWS Payload bytes are `claims.toPayload`
+(`Jws.payload`), the text the claims set was read from, so a caller that
+hands the byte entry point non-canonical JSON signs those bytes still
+(`JwtClaims.ofPayload?_toPayload`) — nothing is re-printed. -/
 structure Jws (k : SigningKey M a) where
   /-- The parameters the producer chose (`typ`, `kid`). -/
   header : JwsHeader
-  /-- The JWS Payload (for a JWT, the UTF-8 of its claims set). -/
-  payload : ByteArray
-  /-- …which is a JWT Claims Set: checked by `signCompact` before it signs. -/
-  claims : ClaimsSet payload
+  /-- The claims set: the JWT Claims Set the payload is (RFC 7519 §4), as the
+  relying party's reader read it from its text. -/
+  claims : JwtClaims
   /-- …signed by `k` over the signing input, with its verification. -/
-  signature : Signature k (signingInput a header payload)
+  signature : Signature k (signingInput a header claims.toPayload)
   /-- …and not empty — an empty third segment is refused by every reader
-  (RFC 7515 §7.2 step 1's three nonempty parts). Checked by `signCompactBy`
+  (RFC 7515 §7.2 step 1's three nonempty parts). Checked by `signClaimsBy`
   (RS256 and ES256 signatures are never empty: `Crypto.Rs256.Signed.size`
   says an RS256 one has the modulus' length, and ES256's `R ‖ S` is 64
   octets — so the check never fires; making it a theorem would bring the
@@ -573,6 +575,15 @@ structure Jws (k : SigningKey M a) where
 namespace Jws
 
 variable {k : SigningKey M a}
+
+/-- The JWS Payload (RFC 7515 §5.1 step 3): the claims set's text, as bytes
+— the bytes the signature covers, never a re-print. -/
+@[expose] def payload (j : Jws k) : ByteArray := j.claims.toPayload
+
+/-- **Every `Jws`'s payload is a claims set** — by type since 2026-11-23 (it
+was the run-time check `signCompact` made until then): the payload's
+read-back is `JwtClaims.claimsSet`, a theorem about the value. -/
+theorem claimsSet (j : Jws k) : ClaimsSet j.payload := j.claims.claimsSet
 
 /-- The JWS Protected Header, as written. -/
 @[expose] def protectedHeader (j : Jws k) : JsonValue := j.header.value a
@@ -627,7 +638,10 @@ one): `parseJwt` accepts the compact serialization; the header it reads names
 the signer's algorithm, our `kid` and our `typ`; the signing input and the
 signature are ours; the claims set is what our payload's bytes read as.
 Since 2026-11-11 the header is also read back *whole*: `raw`, every member
-in order (the printer is formality-parse's, which keeps the member list). -/
+in order (the printer is formality-parse's, which keeps the member list).
+`Jws.readsBackClaims` states the payload half in the strong form the typed
+claims value allows (`jwt.payloadJson = j.claims.val`); this record keeps the
+byte-shaped statement, which is what a client of the bytes sees. -/
 structure ReadsBack (j : Jws k) (jwt : UnverifiedJwt) : Prop where
   parsed : parseJwt j.compact = .ok jwt
   raw : jwt.header.raw = j.protectedHeader
@@ -638,21 +652,32 @@ structure ReadsBack (j : Jws k) (jwt : UnverifiedJwt) : Prop where
   signature : jwt.signature = j.signature.bytes
   payload : ∃ str, String.fromUTF8? j.payload = some str ∧ Json.parse str = some jwt.payloadJson
 
-/-- **Every JWS we sign reads back** (RFC 7519 §7.1, "the JWT MUST conform
-to … [JWS]", stated through the relying party's own reader): proved from
-the fields `claims` and `signature_nonempty` (`parseJwt_compactOf_ok`, which
-it is read; `parseJwt_compactOf`, what is read). Until 2026-11-11 the header
-half was a field `signCompact` earned by running `parseJwt`. -/
-theorem readsBack (j : Jws k) : ∃ jwt, j.ReadsBack jwt := by
-  obtain ⟨f, hp⟩ := parseJwt_compactOf_ok (a := a) j.header j.claims j.signature_nonempty
+/-- **Every JWS we sign reads back — as the claims value it holds** (RFC 7519
+§7.1, "the JWT MUST conform to … [JWS]", stated through the relying party's
+own reader): `parseJwt` accepts the compact serialization, and the claims set
+it reads from the payload **is** `j.claims.val`, not merely "some object the
+payload's bytes happen to read as". Proved from the field `claims` (the
+typed claims set: `parseJwt_compactOf_claims`, which it is read;
+`parseJwt_compactOf`, what is read) and `signature_nonempty`. Until
+2026-11-11 the header half was a field `signCompact` earned by running
+`parseJwt`; until 2026-11-23 the payload's half was an existential over the
+bytes. -/
+theorem readsBackClaims (j : Jws k) :
+    ∃ jwt, j.ReadsBack jwt ∧ jwt.payloadJson = j.claims.val := by
+  have hp := parseJwt_compactOf_claims (a := a) j.header j.signature_nonempty (c := j.claims)
   obtain ⟨hsi, hsig, hpl⟩ := parseJwt_compactOf hp
-  exact ⟨_, ⟨hp, rfl, rfl, rfl, rfl, hsi, hsig, hpl⟩⟩
+  exact ⟨_, ⟨hp, rfl, rfl, rfl, rfl, hsi, hsig, hpl⟩, rfl⟩
+
+/-- **Every JWS we sign reads back.** -/
+theorem readsBack (j : Jws k) : ∃ jwt, j.ReadsBack jwt :=
+  j.readsBackClaims.imp fun _ h => h.1
 
 /-- **The relying party reads our header back** — for every JWS, a theorem
 (the run-time check it replaces was `signCompact`'s only
 unproved link in "every JWS we sign verifies"). -/
 theorem headerReadsBack (j : Jws k) : HeaderReadsBack a j.header j.compact :=
-  headerReadsBack_of j.header j.claims j.signature_nonempty
+  headerReadsBack_of (a := a) j.header (payload := j.payload) j.claims.claimsSet
+    j.signature_nonempty
 
 /-- The `kid` the relying party's reader takes from our header is the one we
 wrote. -/
@@ -717,10 +742,13 @@ theorem checkSignature_published (k : SigningKey M a) (kid : String) (j : Jws k)
 end Jws
 
 /-- **Why `signCompactBy` refused.** Never carries key material or a
-signature. -/
+signature. The typed builder's refusals are `ClaimsSignError`'s — this type
+adds exactly the one that is this entry point's: the bytes it was handed are
+not a claims set (`JwtClaims.ofPayload?`). -/
 inductive SignError where
-  /-- The payload is not a JWT Claims Set (UTF-8, one JSON object, no repeated
-  name): nothing was signed. -/
+  /-- The payload is not a JWT Claims Set (UTF-8, one JSON object, no member
+  named twice at any depth): nothing was signed. Decided by
+  `JwtClaims.ofPayload?` at this boundary, once (`ofPayload?_isSome_iff`). -/
   | notClaimsSet
   /-- The host refused to sign (it holds no such key, or its signature did not
   verify under the key's public half). -/
@@ -730,40 +758,102 @@ inductive SignError where
   deriving @[expose] DecidableEq, Repr
 
 def SignError.toString : SignError → String
-  | .notClaimsSet => "Jose.signCompact: the relying party's parseJwt does not read this JWS back \
-with its header (is the payload a JWT Claims Set: UTF-8, one JSON object, no repeated name?); refused"
+  | .notClaimsSet => "Jose.signCompact: the payload is not a JWT Claims Set (UTF-8, one JSON \
+object, no member named twice at any depth); refused"
   | .refused a => s!"Jose.SigningKey.sign: the {a.wire} signature does not verify under the key's \
 own public half; refused"
   | .empty => "Jose.signCompact: the signature is empty; refused"
 
 instance : ToString SignError := ⟨SignError.toString⟩
 
-/-- **Sign a JWS** (RFC 7515 §5.1) — the one builder, on every host. The
-header's `alg` is `k`'s index, the signing input is the one that header makes,
-and the result is a `Jws k`, so every theorem above is about what this returns
-— the relying party's read-back included, proved (`Jws.headerReadsBack`).
-Refuses (closed failure, `SignError`) when `payload` is not a JWT Claims Set
-(`ClaimsSet`, checked before anything is signed), when the host refuses to
-sign (`SigningKey.sign`), or when the signature is empty. The monad is the
-host's: natively `IO` (or `Id`, RS256 being deterministic), on a Worker the
-crypto effect's. -/
+/-- **Why a typed-claims build refused.** It has **no "not a claims set"
+constructor**: `signClaimsBy` takes a `JwtClaims`, whose type *is* the
+read-back the byte entry point used to check, so that defect has no
+inhabitant here (`JwtClaims.claimsSet`). What is left is the host's answer
+and the signature's emptiness. Never carries key material or a signature. -/
+inductive ClaimsSignError where
+  /-- The host refused to sign (it holds no such key, or its signature did not
+  verify under the key's public half). -/
+  | refused (alg : Alg)
+  /-- The signature was empty. -/
+  | empty
+  deriving @[expose] DecidableEq, Repr
+
+def ClaimsSignError.toString : ClaimsSignError → String
+  | .refused a => s!"Jose.SigningKey.sign: the {a.wire} signature does not verify under the key's \
+own public half; refused"
+  | .empty => "Jose.signCompact: the signature is empty; refused"
+
+instance : ToString ClaimsSignError := ⟨ClaimsSignError.toString⟩
+
+/-- The typed refusal as the byte entry point's: only the host's answer and
+emptiness (the payload case is the byte reader's, `JwtClaims.ofPayload?`). -/
+@[expose] def ClaimsSignError.toSignError : ClaimsSignError → SignError
+  | .refused a => .refused a
+  | .empty => .empty
+
+/-- **Sign a JWS over a typed claims set** (RFC 7515 §5.1) — the builder when
+the caller holds its claims as a `JwtClaims`. The header's `alg` is `k`'s
+index, the signing input is over `c.toPayload` (the claims set's own text,
+byte for byte), and the result is a `Jws k` that **holds `c`**, so the relying
+party's read-back of the claims is a theorem about the value the caller still
+has (`Jws.readsBackClaims`).
+
+Refuses only when the host refuses to sign (`SigningKey.sign`) or the
+signature is empty (`ClaimsSignError`) — never for the payload, which is not a
+claim being checked but a value: `c.claimsSet`. The monad is the host's:
+natively `IO` (or `Id`, RS256 being deterministic), on a Worker the crypto
+effect's. -/
+def signClaimsBy [Monad M] (k : SigningKey M a) (header : JwsHeader) (c : JwtClaims) :
+    M (Except ClaimsSignError (Jws k)) := do
+  match ← k.sign (signingInput a header c.toPayload) with
+  | none => pure (.error (.refused a))
+  | some signature =>
+    if hs : 0 < signature.bytes.size then
+      pure (.ok { header, claims := c, signature, signature_nonempty := hs })
+    else pure (.error .empty)
+
+/-- **`signClaimsBy` in `IO`, its refusal thrown** — the native form. -/
+def signClaims (k : SigningKey IO a) (header : JwsHeader) (c : JwtClaims) : IO (Jws k) := do
+  match ← signClaimsBy k header c with
+  | .ok j => pure j
+  | .error e => throw (IO.userError e.toString)
+
+/-- **Sign a JWS** (RFC 7515 §5.1) from **bytes** — the entry point a caller
+with a serialized payload uses. The bytes are read into the claims set they
+are (`JwtClaims.ofPayload?`: UTF-8, one JSON object, no member named twice at
+any depth — RFC 7519 §4) and the value is signed by `signClaimsBy`, so there
+is one builder and one notion of "a payload may be signed"
+(`JwtClaims.ofPayload?_isSome_iff`). The bytes are signed as they are, never
+re-printed (`JwtClaims.ofPayload?_toPayload`).
+
+Refuses (closed failure, `SignError`) when the bytes are not a claims set
+(`notClaimsSet` — decided at this boundary, once), when the host refuses to
+sign, or when the signature is empty. The header's `alg` is `k`'s index, and
+the result is a `Jws k`, so every theorem above is about what this returns —
+the relying party's read-back included, proved (`Jws.readsBackClaims`). The
+monad is the host's: natively `IO` (or `Id`, RS256 being deterministic), on a
+Worker the crypto effect's. -/
 def signCompactBy [Monad M] (k : SigningKey M a) (header : JwsHeader) (payload : ByteArray) :
     M (Except SignError (Jws k)) := do
-  -- RFC 7519 §7.1: what we emit must be a JWS the relying party reads back.
-  -- The header half is a theorem (`parseJwt_compactOf_ok`); what is left is
-  -- the caller's payload, checked here, before signing.
-  if hc : ClaimsSet payload then
-    match ← k.sign (signingInput a header payload) with
-    | none => pure (.error (.refused a))
-    | some signature =>
-      if hs : 0 < signature.bytes.size then
-        pure (.ok { header, payload, claims := hc, signature, signature_nonempty := hs })
-      else pure (.error .empty)
-  else pure (.error .notClaimsSet)
+  -- RFC 7519 §4: the payload's read-back, at the one boundary where bytes
+  -- enter. What is signed is the claims value it reads as.
+  match JwtClaims.ofPayload? payload with
+  | none => pure (.error .notClaimsSet)
+  | some c =>
+    match ← signClaimsBy k header c with
+    | .ok j => pure (.ok j)
+    | .error e => pure (.error e.toSignError)
 
 /-- **A host-generic signing run in `IO`, its refusal thrown** — for a native
 caller that wants the `Jws` (a test, a CLI): `orThrow (mint …)`. -/
 def orThrow {α : Type} (x : IO (Except SignError α)) : IO α := do
+  match ← x with
+  | .ok j => pure j
+  | .error e => throw (IO.userError e.toString)
+
+/-- **A typed-claims signing run in `IO`, its refusal thrown.** -/
+def orThrowClaims {α : Type} (x : IO (Except ClaimsSignError α)) : IO α := do
   match ← x with
   | .ok j => pure j
   | .error e => throw (IO.userError e.toString)
@@ -774,6 +864,23 @@ def signCompact (k : SigningKey IO a) (header : JwsHeader) (payload : ByteArray)
   match ← signCompactBy k header payload with
   | .ok j => pure j
   | .error e => throw (IO.userError e.toString)
+
+/-! ## No `Formality.Spec` for the claims reader, and why
+
+The property here is `JwtClaims.ofPayload?_isSome_iff` — the typed reader
+accepts exactly the bytes `ClaimsSet` admits. It is already stronger than a
+`Spec` can be: it quantifies over every byte string, so *any* other reader is
+refuted by a witness where the two differ, and a `Spec` would only add one
+named counterexample to a fact that has all of them. The plausible wrong
+reader is the one RFC 7519 §4 permits at the top level but I-JSON does not
+inside — object-ness and *the claims set's own* names distinct, the stack's
+rule before 2026-11-19 — and the witness against it is
+`{"cnf":{"jkt":"a","jkt":"b"}}`. Writing that witness down needs the kernel to
+decide the parse of a literal, which it does not do (the same obstacle as
+`Jose.Rfc.Rfc7519`'s read-back `Spec`, measured there: `parseJwt` "did not
+reduce"). The teeth are mutation-checked instead: J61 in `tool/mutations.sh`
+replaces the deep rule with the top-level one and the build stops at
+`ofPayload?_isSome_iff`. -/
 
 /-! ## The `Spec`: the counter writes `alg` independently of the key
 

@@ -93,6 +93,17 @@
 #   driver on a scratch package and require VACUOUS for an unknown identifier,
 #   KILLED for a refuted theorem, ELSEWHERE for a wrongly named killer, and a
 #   stale suite binary refused.
+#
+# TheoDD-comment-required: regression check added — a build tool's own label in
+#   front of a diagnostic it repeats (`fbz: first error: <Lean's line>`) is
+#   stripped before the line is located, because `ERR_LEAN_RE`'s `.+?\.lean`
+#   read the label as part of the path: the path resolved to no file, the
+#   error was `unresolved`, and its vacuity dominated every real kill in the
+#   same log. Seen failing first, on the service's own log for
+#   formality-crypto's H2 (2026-11-23): the unprefixed line alone KILLED, the
+#   log with both lines VACUOUS. CoreTest's classifier case now feeds the
+#   labelled line and requires KILLED. Not provable: text matching over a build
+#   tool's output.
 import os
 import re
 import sys
@@ -102,6 +113,15 @@ ERR_RE = re.compile(r'^error: (.+?\.lean):(\d+):(\d+): (.*)$')
 # action prints it. `warning:` and `info:` lines are not read: the driver
 # counts refusals, and a refusal is an error.
 ERR_LEAN_RE = re.compile(r'^(.+?\.lean):(\d+):(\d+): error: (.*)$')
+# a BUILD TOOL'S OWN label in front of a diagnostic it repeats. `fbz` prints
+# `fbz: first error: <the first error line, verbatim>` at the end of a failed
+# build; when that line is Lean's spelling, ERR_LEAN_RE's `.+?\.lean` reads the
+# label as part of the PATH — `fbz: first error: formality-crypto/…/X.lean` —
+# which resolves to no file, so the error is `unresolved` and its vacuity
+# dominates every real kill in the same log. Measured 2026-11-23 on
+# formality-crypto's H2 through the build service (a killed mutant reported
+# VACUOUS); the unprefixed line alone is KILLED. The label is not a path.
+FBZ_LABEL_RE = re.compile(r'^fbz: (?:first|last) error: ')
 
 PARSE_RE = re.compile(r'^(unexpected |expected |unterminated |missing end of)|; expected ', re.I)
 NAME_RE = re.compile(
@@ -289,6 +309,7 @@ def classify(build_dir, mutated, first, last, mode, killer):
     errors = []
     unlocated = None
     for raw in log.split('\n'):
+        raw = FBZ_LABEL_RE.sub('', raw)
         m = ERR_RE.match(raw) or ERR_LEAN_RE.match(raw)
         if not m:
             # What a build says that names no `FILE:LINE:COL` at all: Lake's

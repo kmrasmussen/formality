@@ -100,6 +100,27 @@ def parse (s : String) : Option JsonValue :=
 theorem parse_eq (s : String) : parse s = (Rfc8259.JsonValue.parse s).toOption := by
   unfold parse; rfl
 
+/-! ### Equality of two values is decided — by the value, not by a second function
+
+`Jose.JsonValue` has a `DecidableEq`: formality-rfc8259's `JsonValue.decEq`,
+the one instance over the one value type, `@[expose]`d there so its body is
+interface. **This package writes no equality of its own.** Until 2026-11-23
+the OAuth protocol layer's census root carried its own `jeq`/`jeqs`/`jeqm`
+with `jeq_sound` — for exactly this job, because the instance was missing and
+`deriving DecidableEq` refuses a nested inductive; its `unescapeFirstSpec` now
+`kernel_decide`s the same fact through this one.
+
+The kernel-redone decisions a client relies on — two texts differing only in a
+JSON string escape spell one value, so an equality decision on the parses is
+`true`; two texts spelling different values make it `false` — are pinned in
+**`Jose.PureAll`**, where `#print axioms` shows the standard three and not the
+compiler's own axiom (the kernel's verdict, not the compiler's). They are there
+and not here because this file is a `module`: `Json.parse`'s body is hidden to
+module importers by design (a parser is cited through its laws, not its code),
+and so is `Decimal`'s `DecidableEq` behind it, while a *plain* importer sees
+every body. The census root is the one plain file of this package — the
+arrangement `Oauth.All` uses for the same reason. -/
+
 end Json
 
 namespace JsonValue

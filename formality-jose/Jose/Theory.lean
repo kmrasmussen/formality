@@ -320,14 +320,11 @@ def anyStringReader : StringOrUriReader := some
 /-- The witness: a colon, and a space no URI may contain. -/
 def colonNotUri : String := "tenant:42 west"
 
-/-- …is not in the language of RFC 3986's `URI`: formality-rfc3986's parser,
-run by the kernel, refuses it, and its language is the rule's. -/
-theorem colonNotUri_not_uri : ¬ Rfc3986.Grammar.URI.Lang colonNotUri.toList := by
-  intro h
-  have hn : (Rfc3986.Uri.parse? colonNotUri).isNone = true := by kernel_decide
-  have hs := Rfc3986.Uri.parse?_isSome_iff.mpr h
-  rw [Option.isNone_iff_eq_none.mp hn] at hs
-  cases hs
+/-- …is not in the language of RFC 3986's `URI`: a space is not a URI
+character (formality-rfc3986's `Grammar.URI_no_space`), and its language is
+the rule's. -/
+theorem colonNotUri_not_uri : ¬ Rfc3986.Grammar.URI.Lang colonNotUri.toList :=
+  fun h => Rfc3986.Grammar.URI_no_space h (by decide)
 
 /-- **RFC 7519 §2's Spec.** `StringOrUri.ofString?` admits only StringOrURI
 values; the configured-`String` reader admits `tenant:42 west`. -/
@@ -636,6 +633,17 @@ theorem parseJwk_usable_members {v : JsonValue} {k : Jwk} (h : parseJwk v = .usa
   · cases h
   · exact h
 
+/-- **RFC 7517 §4.2, on the reader's first gate**: a usable key whose `use` is
+a string or absent passes `requireUseString` unchanged. -/
+theorem requireUseString_usable {v : JsonValue} {k : Jwk}
+    (h : ∀ u, v.lookup "use" = some u → ∃ s, u = .str s) :
+    JwkReading.requireUseString v (.usable k) = .usable k := by
+  cases hu : v.lookup "use" with
+  | none => simp [JwkReading.requireUseString, hu]
+  | some u =>
+    obtain ⟨s, hs⟩ := h u hu
+    simp [JwkReading.requireUseString, hu, JsonValue.asString?_eq_some_iff.mpr hs]
+
 /-- **RFC 7517 §4.5, on the reader's second gate**: a usable key whose `kid` is
 a string or absent passes `requireKidString` unchanged. -/
 theorem requireKidString_usable {v : JsonValue} {k : Jwk}
@@ -647,37 +655,128 @@ theorem requireKidString_usable {v : JsonValue} {k : Jwk}
     obtain ⟨s, hs⟩ := h kid hk
     simp [JwkReading.requireKidString, hk, JsonValue.asString?_eq_some_iff.mpr hs]
 
-/-- **A usable key passed the candidate rules and the `key_ops` gate**: the
-rules that decide which key is ours (`use`, `kty`, `alg`, `crv`, §4.3's
-consistency) accepted it, and its `key_ops` permits verifying (§4.3). §4.5's
-`kid` gate sits between them; its law is `parseJwk_usable_kid_string`. So the
-rules are independent, and a key that states `key_ops: ["sign"]` is never a key
-of a set this package verifies with. -/
-theorem readJwkMembers_usable {v : JsonValue} {k : Jwk}
-    (h : readJwkMembers v = .usable k) :
-    readJwkCandidate v = .usable k ∧ v.keyOpsAllowVerify = true := by
-  unfold readJwkMembers at h
-  cases hc : readJwkCandidate v with
+/-- **A reading passes §4.2's gate only by being that usable key** — the gate
+either returns its argument or refuses, so a usable output names a usable
+input (and the same key). -/
+theorem requireUseString_eq_usable {v : JsonValue} {r : JwkReading} {k : Jwk}
+    (h : JwkReading.requireUseString v r = .usable k) : r = .usable k := by
+  cases r with
   | usable k' =>
-    cases hkid : v.lookup "kid" with
+    cases hu : v.lookup "use" with
+    | none => simpa [JwkReading.requireUseString, hu] using h
+    | some u =>
+      cases hs : u.asString? with
+      | none => simp [JwkReading.requireUseString, hu, hs] at h
+      | some s => simpa [JwkReading.requireUseString, hu, hs] using h
+  | ignored => simp [JwkReading.requireUseString] at h
+  | refused r => simp [JwkReading.requireUseString] at h
+
+/-- …and §4.5's gate likewise. -/
+theorem requireKidString_eq_usable {v : JsonValue} {r : JwkReading} {k : Jwk}
+    (h : JwkReading.requireKidString v r = .usable k) : r = .usable k := by
+  cases r with
+  | usable k' =>
+    cases hk : v.lookup "kid" with
+    | none => simpa [JwkReading.requireKidString, hk] using h
+    | some kid =>
+      cases hs : kid.asString? with
+      | none => simp [JwkReading.requireKidString, hk, hs] at h
+      | some s => simpa [JwkReading.requireKidString, hk, hs] using h
+  | ignored => simp [JwkReading.requireKidString] at h
+  | refused r => simp [JwkReading.requireKidString] at h
+
+/-- …and §4.3's `key_ops` gate, which says in addition that the key's `key_ops`
+is duplicate-free and permits verifying (its only refusals). -/
+theorem requireKeyOps_eq_usable {v : JsonValue} {r : JwkReading} {k : Jwk}
+    (h : JwkReading.requireKeyOps v r = .usable k) :
+    r = .usable k ∧ v.keyOpsAllowVerify = true ∧ v.keyOpsDuplicate? = none := by
+  cases r with
+  | usable k' =>
+    unfold JwkReading.requireKeyOps JwkReading.requireDistinctKeyOps
+      JwkReading.requireVerifyOp at h
+    cases hd : v.keyOpsDuplicate? with
+    | some op => simp [hd] at h
     | none =>
       cases hko : v.keyOpsAllowVerify
-      · simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc, hkid, hko] at h
-      · simp only [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc, hkid, hko] at h
-        cases h
-        exact ⟨rfl, rfl⟩
-    | some kid =>
-      cases hks : kid.asString? with
-      | none =>
-        simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc, hkid, hks] at h
+      · simp [hd, hko] at h
+      · exact ⟨by simpa [hd, hko] using h, rfl, rfl⟩
+  | ignored =>
+    simp [JwkReading.requireKeyOps, JwkReading.requireDistinctKeyOps,
+      JwkReading.requireVerifyOp] at h
+  | refused r =>
+    simp [JwkReading.requireKeyOps, JwkReading.requireDistinctKeyOps,
+      JwkReading.requireVerifyOp] at h
+
+/-- **A usable reading survives the `key_ops` gate exactly when both of
+§4.3's rules pass**: `key_ops` repeats no value ("Duplicate key operation
+values MUST NOT be present in the array") and permits verifying. The key is
+the one that went in — the gate can only refuse. -/
+theorem requireKeyOps_usable {v : JsonValue} {k' k : Jwk}
+    (h : JwkReading.requireKeyOps v (.usable k') = .usable k) :
+    v.keyOpsAllowVerify = true ∧ v.keyOpsDuplicate? = none ∧ k = k' := by
+  unfold JwkReading.requireKeyOps JwkReading.requireDistinctKeyOps
+    JwkReading.requireVerifyOp at h
+  cases hd : v.keyOpsDuplicate? with
+  | some op => simp [hd] at h
+  | none =>
+    cases hko : v.keyOpsAllowVerify with
+    | false => simp [hd, hko] at h
+    | true =>
+      simp only [hd, hko] at h
+      cases h
+      exact ⟨rfl, rfl, rfl⟩
+
+/-- **RFC 7517 §4.2, on the gate's output**: a key that got past §4.2's gate
+states `use` as a string when it states one at all. -/
+theorem requireUseString_use_string {v : JsonValue} {r : JwkReading} {k : Jwk}
+    (h : JwkReading.requireUseString v r = .usable k) :
+    ∀ u, v.lookup "use" = some u → ∃ s, u = .str s := by
+  cases r with
+  | usable k' =>
+    cases hu : v.lookup "use" with
+    | none => intro u h'; cases h'
+    | some u =>
+      cases hs : u.asString? with
+      | none => simp [JwkReading.requireUseString, hu, hs] at h
       | some s =>
-        cases hko : v.keyOpsAllowVerify
-        · simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc, hkid, hks, hko] at h
-        · simp only [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc, hkid, hks, hko] at h
-          cases h
-          exact ⟨rfl, rfl⟩
-  | ignored => simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc] at h
-  | refused r => simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc] at h
+        intro u' h'
+        cases h'
+        exact ⟨s, JsonValue.asString?_eq_some_iff.mp hs⟩
+  | ignored => simp [JwkReading.requireUseString] at h
+  | refused r => simp [JwkReading.requireUseString] at h
+
+/-- …and §4.5's gate likewise. -/
+theorem requireKidString_use_string {v : JsonValue} {r : JwkReading} {k : Jwk}
+    (h : JwkReading.requireKidString v r = .usable k) :
+    ∀ j, v.lookup "kid" = some j → ∃ s, j = .str s := by
+  cases r with
+  | usable k' =>
+    cases hk : v.lookup "kid" with
+    | none => intro j h'; cases h'
+    | some kid =>
+      cases hs : kid.asString? with
+      | none => simp [JwkReading.requireKidString, hk, hs] at h
+      | some s =>
+        intro j h'
+        cases h'
+        exact ⟨s, JsonValue.asString?_eq_some_iff.mp hs⟩
+  | ignored => simp [JwkReading.requireKidString] at h
+  | refused r => simp [JwkReading.requireKidString] at h
+
+/-- **A usable key passed the candidate rules and the `key_ops` gate**: the
+rules that decide which key is ours (`use`, `kty`, `alg`, `crv`, §4.3's
+consistency) accepted it, and its `key_ops` names each value once and permits
+verifying (§4.3). §4.2's `use`-type and §4.5's `kid` gates sit between them;
+their laws are `parseJwk_usable_use_string` and `parseJwk_usable_kid_string`.
+So the rules are independent, and a key that states `key_ops: ["sign"]` — or
+`["verify","verify"]` — is never a key of a set this package verifies with. -/
+theorem readJwkMembers_usable {v : JsonValue} {k : Jwk}
+    (h : readJwkMembers v = .usable k) :
+    readJwkCandidate v = .usable k ∧
+      (v.keyOpsAllowVerify = true ∧ v.keyOpsDuplicate? = none) := by
+  unfold readJwkMembers at h
+  obtain ⟨h1, hko, hdup⟩ := requireKeyOps_eq_usable h
+  exact ⟨requireUseString_eq_usable (requireKidString_eq_usable h1), hko, hdup⟩
 
 /-- **RFC 7517 §4.5: a key in a set this package parses states `kid` as a
 string when it states one at all** — never read as an unnamed key. -/
@@ -685,26 +784,29 @@ theorem parseJwk_usable_kid_string {v : JsonValue} {k : Jwk} (h : parseJwk v = .
     ∀ j, v.lookup "kid" = some j → ∃ s, j = .str s := by
   have hm := parseJwk_usable_members h
   unfold readJwkMembers at hm
-  cases hc : readJwkCandidate v with
-  | usable k' =>
-    cases hkid : v.lookup "kid" with
-    | none => intro j hj; cases hj
-    | some kid =>
-      cases hks : kid.asString? with
-      | none =>
-        simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc, hkid, hks] at hm
-      | some s =>
-        intro j hj
-        cases hj
-        exact ⟨s, JsonValue.asString?_eq_some_iff.mp hks⟩
-  | ignored => simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc] at hm
-  | refused r => simp [JwkReading.requireKidString, JwkReading.requireVerifyOp, hc] at hm
+  exact requireKidString_use_string (requireKeyOps_eq_usable hm).1
+
+/-- **RFC 7517 §4.2: a key in a set this package parses states `use` as a
+string when it states one at all** — never read as no restriction, so a key
+whose `use` says nothing is not pressed into service verifying. -/
+theorem parseJwk_usable_use_string {v : JsonValue} {k : Jwk} (h : parseJwk v = .usable k) :
+    ∀ u, v.lookup "use" = some u → ∃ s, u = .str s := by
+  have hm := parseJwk_usable_members h
+  unfold readJwkMembers at hm
+  exact requireUseString_use_string (requireKidString_eq_usable (requireKeyOps_eq_usable hm).1)
 
 /-- **RFC 7517 §4.3: a key in a set this package parses states `key_ops`
-only with `verify`.** -/
+only with `verify`, and with each value once.** -/
 theorem parseJwk_usable_keyOps {v : JsonValue} {k : Jwk} (h : parseJwk v = .usable k) :
     v.keyOpsAllowVerify = true :=
-  (readJwkMembers_usable (parseJwk_usable_members h)).2
+  (readJwkMembers_usable (parseJwk_usable_members h)).2.1
+
+/-- **RFC 7517 §4.3: a key in a set this package parses names no operation
+value twice in `key_ops`** — "Duplicate key operation values MUST NOT be
+present in the array". At the set: `jwksOfKeys_keys_keyOpsDistinct`. -/
+theorem parseJwk_usable_keyOpsDistinct {v : JsonValue} {k : Jwk}
+    (h : parseJwk v = .usable k) : v.keyOpsDuplicate? = none :=
+  (readJwkMembers_usable (parseJwk_usable_members h)).2.2
 
 /-- **RFC 7517 §4.3: a key in a set this package parses has no contradiction
 between `use` and `key_ops`** — the candidate rules refuse the key before it
@@ -902,6 +1004,17 @@ theorem jwksOfKeys_keys_keyOps {items : List JsonValue} {s : JwkSet}
   exact ⟨v, hv, hp, parseJwk_usable_keyOps hp⟩
 
 /-- **RFC 7517 §4.3, at the set**: every key of a JWK Set `parseJwks` accepts
+came from an item whose `key_ops` names each value once — "Duplicate key
+operation values MUST NOT be present in the array". So no key of a set this
+package verifies with states a repeated operation value, and its `key_ops` can
+be read as a set. -/
+theorem jwksOfKeys_keys_keyOpsDistinct {items : List JsonValue} {s : JwkSet}
+    (h : jwksOfKeys items = .ok s) {k : Jwk} (hk : k ∈ s.keys) :
+    ∃ v ∈ items, parseJwk v = .usable k ∧ v.keyOpsDuplicate? = none := by
+  obtain ⟨v, hv, hp⟩ := jwksOfKeys_keeps_from h hk
+  exact ⟨v, hv, hp, parseJwk_usable_keyOpsDistinct hp⟩
+
+/-- **RFC 7517 §4.3, at the set**: every key of a JWK Set `parseJwks` accepts
 came from an item whose `use` and `key_ops` do not contradict each other. -/
 theorem jwksOfKeys_keys_useKeyOps {items : List JsonValue} {s : JwkSet}
     (h : jwksOfKeys items = .ok s) {k : Jwk} (hk : k ∈ s.keys) :
@@ -918,6 +1031,17 @@ theorem jwksOfKeys_keys_kid_string {items : List JsonValue} {s : JwkSet}
       ∀ j, v.lookup "kid" = some j → ∃ str, j = .str str := by
   obtain ⟨v, hv, hp⟩ := jwksOfKeys_keeps_from h hk
   exact ⟨v, hv, hp, parseJwk_usable_kid_string hp⟩
+
+/-- **RFC 7517 §4.2, at the set**: every key of a JWK Set `parseJwks` accepts
+came from an item whose `use`, when it states one, is a string — never read as
+no restriction, so no key a publisher may have meant for `enc` is used to
+verify. -/
+theorem jwksOfKeys_keys_use_string {items : List JsonValue} {s : JwkSet}
+    (h : jwksOfKeys items = .ok s) {k : Jwk} (hk : k ∈ s.keys) :
+    ∃ v ∈ items, parseJwk v = .usable k ∧
+      ∀ u, v.lookup "use" = some u → ∃ str, u = .str str := by
+  obtain ⟨v, hv, hp⟩ := jwksOfKeys_keeps_from h hk
+  exact ⟨v, hv, hp, parseJwk_usable_use_string hp⟩
 
 /-- Every refused candidate is **reported** in the accepted set — the
 "ignore must not mean silent" half of the decision. -/
@@ -1207,10 +1331,13 @@ theorem parseJwk_congr {v w : JsonValue} (hv : v.names.Nodup) (hw : w.names.Nodu
   have hy := e "y" (by decide)
   have hko : v.lookup "key_ops" = w.lookup "key_ops" := h "key_ops" (by decide)
   have hrawkid : v.lookup "kid" = w.lookup "kid" := h "kid" (by decide)
-  unfold parseJwk readJwkMembers readJwkCandidate JwkReading.requireKidString
-    JwkReading.requireVerifyOp JsonValue.keyOpsAllowVerify JsonValue.useKeyOpsMismatch
+  have hrawuse : v.lookup "use" = w.lookup "use" := h "use" (by decide)
+  unfold parseJwk readJwkMembers readJwkCandidate JwkReading.requireUseString
+    JwkReading.requireKidString
+    JwkReading.requireKeyOps JwkReading.requireDistinctKeyOps JwkReading.requireVerifyOp
+    JsonValue.keyOpsAllowVerify JsonValue.keyOpsDuplicate? JsonValue.useKeyOpsMismatch
     readRsaKey readEcPoint
-  simp only [hdv, hdw, hkty, huse, halg, hkid, hrawkid, hn, he, hcrv, hx, hy, hko]
+  simp only [hdv, hdw, hkty, huse, halg, hkid, hrawkid, hrawuse, hn, he, hcrv, hx, hy, hko]
 
 /-- **RFC 7517 §5's "SHOULD ignore", as the set sees it**: a key `parseJwk`
 does not use — another `kty`, a missing or out-of-range member, a repeated
@@ -1616,8 +1743,10 @@ theorem PublicJwk.reads_back_verifier (k : PublicJwk) :
     simp only [PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.publicMembers,
       VerificationKey.kty, VerificationKey.alg, List.cons_append, List.nil_append,
       List.map_cons, List.map_nil, Alg.wire] at h
-    simp [readJwkMembers, readJwkCandidate, JwkReading.requireKidString,
-      JwkReading.requireVerifyOp, JsonValue.keyOpsAllowVerify, JsonValue.useKeyOpsMismatch,
+    simp [readJwkMembers, readJwkCandidate, JwkReading.requireUseString,
+      JwkReading.requireKidString,
+      JwkReading.requireKeyOps, JwkReading.requireDistinctKeyOps, JwkReading.requireVerifyOp,
+      JsonValue.keyOpsAllowVerify, JsonValue.keyOpsDuplicate?, JsonValue.useKeyOpsMismatch,
       PublicJwk.toJsonValue, PublicJwk.members, PublicJwk.toVerifierKey,
       VerificationKey.publicMembers, VerificationKey.kty, VerificationKey.alg,
       VerificationKey.canonical,
@@ -1628,8 +1757,10 @@ theorem PublicJwk.reads_back_verifier (k : PublicJwk) :
     simp only [PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.publicMembers,
       VerificationKey.kty, VerificationKey.alg, List.cons_append, List.nil_append,
       List.map_cons, List.map_nil, Alg.wire] at h
-    simp [readJwkMembers, readJwkCandidate, JwkReading.requireKidString,
-      JwkReading.requireVerifyOp, JsonValue.keyOpsAllowVerify, JsonValue.useKeyOpsMismatch,
+    simp [readJwkMembers, readJwkCandidate, JwkReading.requireUseString,
+      JwkReading.requireKidString,
+      JwkReading.requireKeyOps, JwkReading.requireDistinctKeyOps, JwkReading.requireVerifyOp,
+      JsonValue.keyOpsAllowVerify, JsonValue.keyOpsDuplicate?, JsonValue.useKeyOpsMismatch,
       PublicJwk.toJsonValue, PublicJwk.members, PublicJwk.toVerifierKey,
       VerificationKey.publicMembers, VerificationKey.kty, VerificationKey.alg,
       VerificationKey.canonical,
@@ -1843,18 +1974,29 @@ theorem readJwkCandidate_cons_keyOps {fields : List (String × JsonValue)} {ops 
   simp [readJwkCandidate, hfields, h, readRsaKey, readEcPoint, JsonValue.strMember,
     JsonValue.lookup, JsonValue.lookup.go]
 
+/-- **The `key_ops` gate keeps a key exactly when both of RFC 7517 §4.3's
+rules pass** — the converse of `requireKeyOps_usable`, and the equation a
+reader built from the gates is computed with. -/
+theorem requireKeyOps_usable_of {v : JsonValue} {k : Jwk}
+    (hd : v.keyOpsDuplicate? = none) (h : v.keyOpsAllowVerify = true) :
+    JwkReading.requireKeyOps v (.usable k) = .usable k := by
+  simp [JwkReading.requireKeyOps, JwkReading.requireDistinctKeyOps,
+    JwkReading.requireVerifyOp, hd, h]
+
 /-- **The two halves of the JWK reader agree when neither adds a rule**: a key
-whose `key_ops` permits verifying and whose `kid` is a string or absent is
-`readJwkCandidate`'s answer unchanged — §4.5's and §4.3's gates leave it be. -/
+whose `key_ops` names each value once and permits verifying, whose `use` is a
+string or absent and whose `kid` is a string or absent, is `readJwkCandidate`'s
+answer unchanged — §4.2's, §4.5's and §4.3's gates leave it be. -/
 theorem readJwkCandidate_eq_readJwkMembers {v : JsonValue}
     (h : v.keyOpsAllowVerify = true)
-    (hk : ∀ j, v.lookup "kid" = some j → ∃ s, j = .str s) :
+    (hdup : v.keyOpsDuplicate? = none)
+    (hk : ∀ j, v.lookup "kid" = some j → ∃ s, j = .str s)
+    (hu : ∀ u, v.lookup "use" = some u → ∃ s, u = .str s) :
     readJwkCandidate v = readJwkMembers v := by
   unfold readJwkMembers
   cases hc : readJwkCandidate v with
   | usable k =>
-    rw [requireKidString_usable hk]
-    simp [JwkReading.requireVerifyOp, h]
+    rw [requireUseString_usable hu, requireKidString_usable hk, requireKeyOps_usable_of hdup h]
   | ignored => rfl
   | refused r => rfl
 
@@ -1866,6 +2008,16 @@ theorem PublicJwk.keyOpsAllowVerify_toJsonValue (k : PublicJwk) :
   obtain ⟨kid, key⟩ := k
   cases key <;>
     simp [JsonValue.keyOpsAllowVerify, JsonValue.lookup, JsonValue.lookup.go,
+      PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.publicMembers,
+      VerificationKey.kty, VerificationKey.alg, Alg.wire]
+
+/-- A published key carries no `key_ops` member, so no operation value appears
+twice: what we serve passes RFC 7517 §4.3's duplicate rule too. -/
+theorem PublicJwk.keyOpsDuplicate_toJsonValue (k : PublicJwk) :
+    k.toJsonValue.keyOpsDuplicate? = none := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [JsonValue.keyOpsDuplicate?, JsonValue.lookup, JsonValue.lookup.go,
       PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.publicMembers,
       VerificationKey.kty, VerificationKey.alg, Alg.wire]
 
@@ -1890,6 +2042,18 @@ theorem PublicJwk.kid_toJsonValue (k : PublicJwk) :
     cases key <;>
       simpa [PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.kty, VerificationKey.alg,
         Alg.wire, JsonValue.lookup, JsonValue.lookup.go] using hj.symm⟩
+
+/-- **The `use` we publish is a string** (RFC 7517 §4.2): `PublicJwk.members`
+writes `use: sig` for every key, so what we serve passes the rule our reader
+enforces. -/
+theorem PublicJwk.use_toJsonValue (k : PublicJwk) :
+    ∀ u, k.toJsonValue.lookup "use" = some u → ∃ s, u = .str s := by
+  obtain ⟨kid, key⟩ := k
+  intro u hu
+  exact ⟨"sig", by
+    cases key <;>
+      simpa [PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.kty, VerificationKey.alg,
+        Alg.wire, JsonValue.lookup, JsonValue.lookup.go] using hu.symm⟩
 
 /-- The witness's own names: `key_ops` once, then the published members' — so
 RFC 7517 §4's distinctness rule holds of it (the witness is a key a set could
@@ -1930,7 +2094,8 @@ theorem keyOpsBlindParseJwk_sign (k : PublicJwk) :
   rw [show JsonValue.obj (k.members.map fun p => (p.1, JsonValue.str p.2)) = k.toJsonValue
     from rfl]
   rw [readJwkCandidate_eq_readJwkMembers (PublicJwk.keyOpsAllowVerify_toJsonValue k)
-    (PublicJwk.kid_toJsonValue k)]
+    (PublicJwk.keyOpsDuplicate_toJsonValue k) (PublicJwk.kid_toJsonValue k)
+    (PublicJwk.use_toJsonValue k)]
   exact PublicJwk.reads_back_verifier k
 
 /-- **J-N3's Spec** (RFC 7517 §4.3; RFC 9053 §2.1 for COSE). `parseJwk` accepts
@@ -2021,7 +2186,7 @@ def useKeyOpsBlindParseJwk (v : JsonValue) : JwkReading :=
   match v.duplicateName? with
   | some n =>
     .refused { kid := if n == "kid" then none else v.strMember "kid", reason := .duplicateMember n }
-  | none => ((readJwkCandidateNoUseOps v).requireKidString v).requireVerifyOp v
+  | none => (((readJwkCandidateNoUseOps v).requireUseString v).requireKidString v).requireKeyOps v
 
 /-- The old candidate rules are today's when the pair agrees (there is nothing
 to refuse). -/
@@ -2103,6 +2268,28 @@ theorem useKeyOpsMixedJwk_kid_string (k : PublicJwk) :
         VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers,
         Alg.wire] using hj.symm⟩
 
+/-- The witness's `use` is the published `sig`, a string (§4.2). -/
+theorem useKeyOpsMixedJwk_use_string (k : PublicJwk) :
+    ∀ u, (useKeyOpsMixedJwk k).lookup "use" = some u → ∃ s, u = .str s := by
+  obtain ⟨kid, key⟩ := k
+  intro u hu
+  exact ⟨"sig", by
+    cases key <;>
+      simpa [useKeyOpsMixedJwk, JsonValue.lookup, JsonValue.lookup.go, PublicJwk.members,
+        VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers,
+        Alg.wire] using hu.symm⟩
+
+/-- The witness names each operation value once (`verify`, `encrypt`), so
+§4.3's duplicate rule leaves it alone. -/
+theorem useKeyOpsMixedJwk_keyOpsDuplicate (k : PublicJwk) :
+    (useKeyOpsMixedJwk k).keyOpsDuplicate? = none := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [useKeyOpsMixedJwk, JsonValue.keyOpsDuplicate?, JsonValue.lookup, JsonValue.lookup.go,
+      JsonValue.asString?, JsonValue.asStringArray?, keyOpVerify, Parse.firstRepeated_cons,
+      PublicJwk.members, VerificationKey.publicMembers, VerificationKey.kty,
+      VerificationKey.alg, Alg.wire]
+
 /-- **The counter accepts the witness**: with §4.3's comparison removed, the
 key is a candidate (the extra member at the front changes nothing) and it is
 what we publish. -/
@@ -2114,10 +2301,13 @@ theorem useKeyOpsBlindParseJwk_mixed (k : PublicJwk) :
   rw [readJwkCandidateNoUseOps_useKeyOpsMixed]
   rw [readJwkCandidateNoUseOps_eq (PublicJwk.useKeyOpsMismatch_toJsonValue k)]
   rw [readJwkCandidate_eq_readJwkMembers (PublicJwk.keyOpsAllowVerify_toJsonValue k)
-    (PublicJwk.kid_toJsonValue k)]
+    (PublicJwk.keyOpsDuplicate_toJsonValue k) (PublicJwk.kid_toJsonValue k)
+    (PublicJwk.use_toJsonValue k)]
   rw [PublicJwk.reads_back_verifier k]
-  simp only [requireKidString_usable (useKeyOpsMixedJwk_kid_string k)]
-  simp [JwkReading.requireVerifyOp, useKeyOpsMixedJwk_allowVerify k]
+  simp only [requireUseString_usable (useKeyOpsMixedJwk_use_string k),
+    requireKidString_usable (useKeyOpsMixedJwk_kid_string k),
+    requireKeyOps_usable_of (useKeyOpsMixedJwk_keyOpsDuplicate k)
+      (useKeyOpsMixedJwk_allowVerify k)]
 
 /-- **The §4.3 consistency Spec.** `parseJwk` accepts only keys whose `use` and
 `key_ops` agree; the reader with the comparison removed accepts a key we
@@ -2159,9 +2349,9 @@ malformation dropped in the permissive direction.
 Scope, stated: a key this package would use. A key for another purpose
 (`use: enc`, another curve) is `ignored` before its `kid` is read for
 selection, so a malformed one there is not reported (§5's "SHOULD ignore").
-`use`'s own type (§4.2) is *not* held to this: a non-string `use` is read as
-no `use`, which `JsonValue.useKeyOpsMismatch` states and this section does not
-change.
+`use`'s own type (§4.2) has its own gate on the same scope, from 2026-11-23
+(the next section): `requireKidString` reads a key that `requireUseString`
+has already found ours under a stated `use`.
 
 The counter is the reader with §4.5's gate removed — every other rule as it
 is now — and the witness is a key we publish with its `kid` a JSON number:
@@ -2179,7 +2369,7 @@ def kidBlindParseJwk (v : JsonValue) : JwkReading :=
   match v.duplicateName? with
   | some n =>
     .refused { kid := if n == "kid" then none else v.strMember "kid", reason := .duplicateMember n }
-  | none => (readJwkCandidate v).requireVerifyOp v
+  | none => (((readJwkCandidate v).requireUseString v)).requireKeyOps v
 
 /-- **The witness: a key we publish with `kid` a JSON number** (`42`) — the
 published members, which every other rule accepts, with the `kid` member's
@@ -2227,6 +2417,24 @@ theorem numKidJwk_allowVerify (k : PublicJwk) :
     simp [numKidJwk, JsonValue.keyOpsAllowVerify, JsonValue.lookup, JsonValue.lookup.go,
       VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers, Alg.wire]
 
+/-- The witness states no `key_ops`, so §4.3's duplicate rule permits it too. -/
+theorem numKidJwk_keyOpsDuplicate (k : PublicJwk) :
+    (numKidJwk k).keyOpsDuplicate? = none := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [numKidJwk, JsonValue.keyOpsDuplicate?, JsonValue.lookup, JsonValue.lookup.go,
+      VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers, Alg.wire]
+
+/-- The witness's `use` is the published `sig`, a string (§4.2). -/
+theorem numKidJwk_use_string (k : PublicJwk) :
+    ∀ u, (numKidJwk k).lookup "use" = some u → ∃ s, u = .str s := by
+  obtain ⟨kid, key⟩ := k
+  intro u hu
+  exact ⟨"sig", by
+    cases key <;>
+      simpa [numKidJwk, JsonValue.lookup, JsonValue.lookup.go, VerificationKey.kty,
+        VerificationKey.alg, VerificationKey.publicMembers, Alg.wire] using hu.symm⟩
+
 /-- The witness's key members are the published key's, so the RSA reader reads
 them as they were (`kid` is not a member it reads). -/
 theorem numKidJwk_readRsaKey (kid : String) (r : Crypto.Rs256.PublicKey) :
@@ -2273,7 +2481,8 @@ theorem kidBlindParseJwk_numKid (k : PublicJwk) :
   rw [numKidJwk_duplicateName]
   dsimp only
   rw [numKidJwk_candidate]
-  simp [JwkReading.requireVerifyOp, numKidJwk_allowVerify k]
+  rw [requireUseString_usable (numKidJwk_use_string k),
+    requireKeyOps_usable_of (numKidJwk_keyOpsDuplicate k) (numKidJwk_allowVerify k)]
 
 /-- **The §4.5 Spec.** `parseJwk` accepts only keys whose `kid`, when stated,
 is a string; the reader with the gate removed accepts a key we publish with
@@ -2301,6 +2510,406 @@ def jwkKidSpec : Formality.Spec JwkKeyReader where
       rfl
     obtain ⟨s, hs⟩ := h _ _ hacc (.num ⟨42, 0⟩) (numKidJwk_lookup_kid witnessPublicJwk)
     cases hs
+
+/-! ### RFC 7517 §4.2: a JWK's `use` is a string (2026-11-23)
+
+The same shape as §4.5's `kid`, one section earlier in the RFC and one gate
+earlier in the reader. §4.2: "The "use" value is a case-sensitive string." The
+candidate rules read `use` with `strMember` (`lookup >>= asString?`), so a
+`use` that was a number, `null`, an array or an object was read as *no* `use` —
+and an absent `use` is the widest statement of purpose a key can make
+(`offers "use" "sig"` is true). A key whose publisher may have written `enc`
+was therefore pressed into service **verifying signatures**.
+
+Scope, stated, and it is the `kid` rule's: a key this package would use. A key
+for another purpose (`kty: oct`, another curve, `alg: PS256`) is `.ignored` by
+the candidate rules before this gate, so a malformed `use` on it is not
+reported (§5's "SHOULD ignore") — and nothing is used to verify, so there is no
+attack in the ignored case. A *string* `use` is never the defect: `enc` makes
+the key not ours, and any other value is §4.2's "Other values MAY be used".
+
+The counter is the reader with §4.2's gate not applied — every other rule as it
+is now — and the witness is a key we publish with its `use` a JSON number: the
+counter accepts it as a key with no `use`, exactly the dropped malformation,
+while `parseJwk` refuses it (`JwkRefusal.useNotString`). -/
+
+/-- **The property (RFC 7517 §4.2)**: every key a reader accepts states its
+`use` as a string when it states one. -/
+@[expose] def AdmitsOnlyStringUses (r : JwkKeyReader) : Prop :=
+  ∀ v k, r v = some k → ∀ u, v.lookup "use" = some u → ∃ s, u = .str s
+
+/-- The plausible wrong one: `parseJwk` with §4.2's `use` gate not applied —
+its other rules as they are now, `use` read by the selector (`strMember`,
+which turns a non-string into "absent"). -/
+def useBlindParseJwk (v : JsonValue) : JwkReading :=
+  match v.duplicateName? with
+  | some n =>
+    .refused { kid := if n == "kid" then none else v.strMember "kid", reason := .duplicateMember n }
+  | none => ((readJwkCandidate v).requireKidString v).requireKeyOps v
+
+/-- **The witness: a key we publish with `use` a JSON number** (`42`) — the
+published members, which every other rule accepts, with the `use` member's
+value replaced. -/
+def numUseJwk (k : PublicJwk) : JsonValue :=
+  .obj ([("kty", .str k.key.kty), ("use", .num ⟨42, 0⟩), ("alg", .str k.key.alg.wire),
+      ("kid", .str k.kid)] ++
+    k.key.publicMembers.map fun p => (p.1, JsonValue.str p.2))
+
+/-- The witness's names are the algorithm's published names: `use` exactly
+once, and no repeat. -/
+theorem numUseJwk_names (k : PublicJwk) :
+    (numUseJwk k).names = publicMemberNames k.key.alg := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [numUseJwk, Rfc8259.JsonValue.names_obj, publicMemberNames, VerificationKey.kty,
+      VerificationKey.alg, VerificationKey.publicMembers, Alg.wire]
+
+theorem numUseJwk_duplicateName (k : PublicJwk) : (numUseJwk k).duplicateName? = none := by
+  rw [Rfc8259.JsonValue.duplicateName?_eq, numUseJwk_names, firstRepeated_eq_none_iff]
+  exact publicMemberNames_nodup _
+
+/-- The witness's `use` is the number. -/
+theorem numUseJwk_lookup_use (k : PublicJwk) :
+    (numUseJwk k).lookup "use" = some (.num ⟨42, 0⟩) := by
+  obtain ⟨kid₀, key⟩ := k
+  cases key <;>
+    simp [numUseJwk, JsonValue.lookup, JsonValue.lookup.go, VerificationKey.kty,
+      VerificationKey.alg, VerificationKey.publicMembers, Alg.wire]
+
+/-- The witness's pair says nothing to compare (no `key_ops` member), so
+§4.3's consistency rule leaves it alone and only §4.2 refuses it. -/
+theorem numUseJwk_mismatch (k : PublicJwk) : (numUseJwk k).useKeyOpsMismatch = none := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [numUseJwk, JsonValue.useKeyOpsMismatch, JsonValue.strMember, JsonValue.lookup,
+      JsonValue.lookup.go, JsonValue.asString?, VerificationKey.kty,
+      VerificationKey.alg, VerificationKey.publicMembers, Alg.wire]
+
+/-- The witness states no `key_ops`, so §4.3's rules permit it. -/
+theorem numUseJwk_allowVerify (k : PublicJwk) :
+    (numUseJwk k).keyOpsAllowVerify = true := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [numUseJwk, JsonValue.keyOpsAllowVerify, JsonValue.lookup, JsonValue.lookup.go,
+      VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers, Alg.wire]
+
+/-- The witness states no `key_ops`, so §4.3's duplicate rule permits it too. -/
+theorem numUseJwk_keyOpsDuplicate (k : PublicJwk) :
+    (numUseJwk k).keyOpsDuplicate? = none := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [numUseJwk, JsonValue.keyOpsDuplicate?, JsonValue.lookup, JsonValue.lookup.go,
+      VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers, Alg.wire]
+
+/-- The witness's `kid` is the published key's, a string (§4.5). -/
+theorem numUseJwk_kid_string (k : PublicJwk) :
+    ∀ j, (numUseJwk k).lookup "kid" = some j → ∃ s, j = .str s := by
+  obtain ⟨kid, key⟩ := k
+  intro j hj
+  exact ⟨kid, by
+    cases key <;>
+      simpa [numUseJwk, JsonValue.lookup, JsonValue.lookup.go, VerificationKey.kty,
+        VerificationKey.alg, VerificationKey.publicMembers, Alg.wire] using hj.symm⟩
+
+/-- The witness's `kid` member, as the reader reads it (a string, so the
+refusal can name the key). -/
+theorem numUseJwk_strMember_kid (k : PublicJwk) :
+    (numUseJwk k).strMember "kid" = some k.kid := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [numUseJwk, JsonValue.strMember, JsonValue.lookup, JsonValue.lookup.go,
+      JsonValue.asString?, VerificationKey.kty, VerificationKey.alg,
+      VerificationKey.publicMembers, Alg.wire]
+
+/-- **The candidate rules accept the witness**, reading its `use` as absent:
+its `use` is not a string, so `strMember` drops it — the shape §4.2 forbids. -/
+theorem numUseJwk_candidate (k : PublicJwk) :
+    readJwkCandidate (numUseJwk k) = .usable { kid := some k.kid, key := k.key.canonical } := by
+  obtain ⟨kid, key⟩ := k
+  cases key with
+  | rs256 r =>
+    simp [readJwkCandidate, numUseJwk, VerificationKey.kty, VerificationKey.alg,
+      VerificationKey.publicMembers, Alg.wire, VerificationKey.canonical, JsonValue.strMember,
+      JsonValue.useKeyOpsMismatch, JsonValue.lookup, JsonValue.lookup.go, JsonValue.asString?,
+      readRsaKey, decode_base64urlUInt]
+    rw [← Crypto.Rs256.PublicKey.canonical_n, ← Crypto.Rs256.PublicKey.canonical_e,
+      Crypto.Rs256.PublicKey.ofBytes_self]
+    rfl
+  | es256 p =>
+    simp [readJwkCandidate, numUseJwk, VerificationKey.kty, VerificationKey.alg,
+      VerificationKey.publicMembers, Alg.wire, VerificationKey.canonical, JsonValue.strMember,
+      JsonValue.useKeyOpsMismatch, JsonValue.lookup, JsonValue.lookup.go, JsonValue.asString?,
+      readEcPoint, decode_base64urlCoord, p256Coord?_bytes,
+      Crypto.Es256.PublicKey.ofPoint?_self, bind, pure, Except.pure]
+
+/-- **The counter accepts the witness**, reading its `use` as absent — the
+dropped malformation, with the key otherwise accepted as the one we publish. -/
+theorem useBlindParseJwk_numUse (k : PublicJwk) :
+    useBlindParseJwk (numUseJwk k) = .usable { kid := some k.kid, key := k.key.canonical } := by
+  unfold useBlindParseJwk
+  rw [numUseJwk_duplicateName]
+  dsimp only
+  rw [numUseJwk_candidate]
+  rw [requireKidString_usable (numUseJwk_kid_string k),
+    requireKeyOps_usable_of (numUseJwk_keyOpsDuplicate k) (numUseJwk_allowVerify k)]
+
+/-- …and the real reader **refuses** it, naming the key and the rule (RFC 7517
+§4.2) rather than reading the malformed `use` as no restriction. -/
+theorem parseJwk_numUse (k : PublicJwk) :
+    parseJwk (numUseJwk k) = .refused { kid := some k.kid, reason := .useNotString } := by
+  unfold parseJwk readJwkMembers
+  rw [numUseJwk_duplicateName]
+  simp only
+  rw [numUseJwk_candidate]
+  simp [JwkReading.requireUseString, JwkReading.requireKidString, JwkReading.requireKeyOps,
+    JwkReading.requireDistinctKeyOps, JwkReading.requireVerifyOp,
+    numUseJwk_lookup_use, numUseJwk_strMember_kid, JsonValue.asString?]
+
+/-- **The §4.2 Spec.** `parseJwk` accepts only keys whose `use`, when stated, is
+a string; the reader with the gate not applied accepts a key we publish with
+`use: 42` and treats it as a key with no `use` at all. -/
+def useStringSpec : Formality.Spec JwkKeyReader where
+  prop := AdmitsOnlyStringUses
+  impl := parsedJwk
+  satisfies := by
+    intro v k h
+    simp only [parsedJwk] at h
+    cases hp : parseJwk v with
+    | usable k' =>
+      simp only [hp, JwkReading.usable?, Option.some.injEq] at h
+      cases h
+      exact parseJwk_usable_use_string hp
+    | ignored => simp [hp, JwkReading.usable?] at h
+    | refused r => simp [hp, JwkReading.usable?] at h
+  counter := fun v => (useBlindParseJwk v).usable?
+  rejects := by
+    intro h
+    have hacc : (fun v => (useBlindParseJwk v).usable?) (numUseJwk witnessPublicJwk)
+        = some { kid := some witnessPublicJwk.kid, key := witnessPublicJwk.key.canonical } := by
+      dsimp only
+      rw [useBlindParseJwk_numUse]
+      rfl
+    obtain ⟨s, hs⟩ := h _ _ hacc (.num ⟨42, 0⟩) (numUseJwk_lookup_use witnessPublicJwk)
+    cases hs
+
+/-! ## RFC 7517 §4.3: a repeated `key_ops` value is refused (2026-11-23)
+
+§4.3 has a third sentence about the member, beside "must include `verify`"
+(J-N3) and "`use` and `key_ops` must be consistent": "Duplicate key operation
+values MUST NOT be present in the array." A key stating
+`key_ops: ["verify","verify"]` was **accepted** until 2026-11-23 — it names
+`verify`, so J-N3's rule stopped there, and the duplication §4.3 forbids was
+dropped.
+
+**What the rule buys, since a repeated `verify` changes nothing the reader
+decides on** (the question the previous branch left open): §4.3's MUST NOT is a
+conformance statement about the member, and a reader that accepts a malformed
+`key_ops` accepts a document §4.3 forbids — the same correctness class as the
+consistency rule, refused the same way: the key is dropped and reported, so the
+rest of the set stands and the operator sees the publisher's defect (RFC 7517
+§5's per-key "SHOULD ignore", the decision at `jwksOfKeys`). It costs no
+interoperability — no conforming publisher writes a duplicate, and jwcrypto
+refuses it ("Duplicate values in \"key_ops\""), so the rule moves us *toward*
+the reference. And it makes the accepted member a set:
+`parseJwk_usable_keyOpsDistinct` gives every key of an accepted set a `Nodup`
+`key_ops`, which is the shape §4.3's further "Multiple unrelated key operations
+SHOULD NOT be specified for a key" would be stated over.
+
+**Scope, stated.** A duplicated `key_ops` does not make the key's purpose
+undecidable — `use`, `kty` and `alg` still say what it is — so the rule sits in
+the `key_ops` gate, after the candidate rules have decided the key is ours: a
+duplicated list on a key for another purpose is `ignored`, not reported (§5).
+That is where it differs from the repeated-member and consistency rules, which
+are reported whatever the key claims. It is applied before the `verify` rule, so
+a `["sign","sign"]` key is reported as the malformed member rather than as a
+key marked for signing.
+
+The counter is the reader before 2026-11-23 — `requireVerifyOp` alone, which is
+`readJwkMembers` with the duplicate gate removed — and the witness is **a key we
+publish ourselves** with `key_ops: ["verify","verify"]` prepended: a candidate
+by every other rule, whose key_ops permits verifying, and whose publisher named
+`verify` twice. -/
+
+/-- **The property (RFC 7517 §4.3)**: every key a reader accepts states
+`key_ops` with each value once. -/
+@[expose] def AdmitsOnlyDistinctKeyOps (r : JwkKeyReader) : Prop :=
+  ∀ v k, r v = some k → v.keyOpsDuplicate? = none
+
+/-- The plausible wrong one: `parseJwk` with the duplicate rule unread — the
+reader until 2026-11-23, every other rule as it is now. -/
+def keyOpsDupBlindParseJwk (v : JsonValue) : JwkReading :=
+  match v.duplicateName? with
+  | some n =>
+    .refused { kid := if n == "kid" then none else v.strMember "kid", reason := .duplicateMember n }
+  | none => (((readJwkCandidate v).requireUseString v).requireKidString v).requireVerifyOp v
+
+/-- **The witness: a key we publish with `key_ops: ["verify","verify"]`** — a
+candidate by every rule, whose `key_ops` permits verifying, twice. -/
+def keyOpsRepeatJwk (k : PublicJwk) : JsonValue :=
+  .obj (("key_ops", .arr [.str keyOpVerify, .str keyOpVerify]) ::
+    k.members.map fun p => (p.1, JsonValue.str p.2))
+
+/-- The witness's own names: `key_ops` once, then the published members' — so
+RFC 7517 §4's distinctness rule holds of it (the witness is a key a set could
+legitimately carry). -/
+theorem keyOpsRepeatJwk_duplicateName (k : PublicJwk) :
+    (keyOpsRepeatJwk k).duplicateName? = none := by
+  rw [Rfc8259.JsonValue.duplicateName?_eq]
+  have hnames : (keyOpsRepeatJwk k).names = "key_ops" :: publicMemberNames k.key.alg := by
+    have hm : k.members.map Prod.fst = publicMemberNames k.key.alg := PublicJwk.member_names k
+    simp only [keyOpsRepeatJwk, Rfc8259.JsonValue.names_obj, List.map_cons, List.map_map,
+      Function.comp_def, hm]
+  rw [hnames]
+  cases h : k.key.alg <;>
+    simp [publicMemberNames, Parse.firstRepeated_cons]
+
+/-- The witness's `use: sig` beside two `verify` values **agrees** (§4.3: both
+name the signature use), so it is not the consistency rule that refuses it. -/
+theorem keyOpsRepeatJwk_mismatch (k : PublicJwk) :
+    (keyOpsRepeatJwk k).useKeyOpsMismatch = none := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [keyOpsRepeatJwk, JsonValue.useKeyOpsMismatch, JsonValue.strMember, JsonValue.lookup,
+      JsonValue.lookup.go, JsonValue.asString?, JsonValue.asStringArray?, keyOpUse, keyOpVerify,
+      PublicJwk.members, VerificationKey.publicMembers, VerificationKey.kty,
+      VerificationKey.alg, Alg.wire]
+
+/-- …and its `key_ops` permits verifying, so J-N3's rule lets it through. -/
+theorem keyOpsRepeatJwk_allowVerify (k : PublicJwk) :
+    (keyOpsRepeatJwk k).keyOpsAllowVerify = true := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [keyOpsRepeatJwk, JsonValue.keyOpsAllowVerify, JsonValue.lookup, JsonValue.lookup.go,
+      JsonValue.asString?, JsonValue.asStringArray?, keyOpVerify, PublicJwk.members,
+      VerificationKey.publicMembers, VerificationKey.kty, VerificationKey.alg, Alg.wire]
+
+/-- …and it names `verify` twice — the fact §4.3's MUST NOT is about. -/
+theorem keyOpsRepeatJwk_duplicateOp (k : PublicJwk) :
+    (keyOpsRepeatJwk k).keyOpsDuplicate? = some keyOpVerify := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [keyOpsRepeatJwk, JsonValue.keyOpsDuplicate?, JsonValue.lookup, JsonValue.lookup.go,
+      JsonValue.asString?, JsonValue.asStringArray?, keyOpVerify, Parse.firstRepeated_cons]
+
+/-- The witness's `kid` is the published key's, a string (§4.5). -/
+theorem keyOpsRepeatJwk_kid_string (k : PublicJwk) :
+    ∀ j, (keyOpsRepeatJwk k).lookup "kid" = some j → ∃ s, j = .str s := by
+  obtain ⟨kid, key⟩ := k
+  intro j hj
+  exact ⟨kid, by
+    cases key <;>
+      simpa [keyOpsRepeatJwk, JsonValue.lookup, JsonValue.lookup.go, PublicJwk.members,
+        VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers,
+        Alg.wire] using hj.symm⟩
+
+/-- The witness's `use` is the published `sig`, a string (§4.2). -/
+theorem keyOpsRepeatJwk_use_string (k : PublicJwk) :
+    ∀ u, (keyOpsRepeatJwk k).lookup "use" = some u → ∃ s, u = .str s := by
+  obtain ⟨kid, key⟩ := k
+  intro u hu
+  exact ⟨"sig", by
+    cases key <;>
+      simpa [keyOpsRepeatJwk, JsonValue.lookup, JsonValue.lookup.go, PublicJwk.members,
+        VerificationKey.kty, VerificationKey.alg, VerificationKey.publicMembers,
+        Alg.wire] using hu.symm⟩
+
+/-- …and the reader's own reading of it (`strMember`) is that string — what a
+refusal reports. -/
+theorem keyOpsRepeatJwk_strMember_kid (k : PublicJwk) :
+    (keyOpsRepeatJwk k).strMember "kid" = some k.kid := by
+  obtain ⟨kid, key⟩ := k
+  cases key <;>
+    simp [keyOpsRepeatJwk, JsonValue.strMember, JsonValue.lookup, JsonValue.lookup.go,
+      JsonValue.asString?, PublicJwk.members, VerificationKey.publicMembers,
+      VerificationKey.kty, VerificationKey.alg, Alg.wire]
+
+/-- **The candidate rules accept the witness**: the extra `key_ops` member
+changes nothing about which key is ours (it agrees with `use: sig`), so
+`readJwkCandidate` reads it as the key we publish. -/
+theorem keyOpsRepeatJwk_candidate (k : PublicJwk) :
+    readJwkCandidate (keyOpsRepeatJwk k) = .usable k.toVerifierKey := by
+  simp only [keyOpsRepeatJwk]
+  rw [readJwkCandidate_cons_keyOps (PublicJwk.useKeyOpsMismatch_toJsonValue k)
+    (keyOpsRepeatJwk_mismatch k)]
+  rw [show JsonValue.obj (k.members.map fun p => (p.1, JsonValue.str p.2)) = k.toJsonValue
+    from rfl]
+  exact (readJwkCandidate_eq_readJwkMembers (PublicJwk.keyOpsAllowVerify_toJsonValue k)
+    (PublicJwk.keyOpsDuplicate_toJsonValue k) (PublicJwk.kid_toJsonValue k)
+    (PublicJwk.use_toJsonValue k)).trans
+    (PublicJwk.reads_back_verifier k)
+
+/-- **The counter accepts the witness**: with the duplicate rule unread, the key
+is a candidate by every other rule and its `key_ops` permits verifying, so it
+is read as the key we publish. -/
+theorem keyOpsDupBlindParseJwk_repeat (k : PublicJwk) :
+    keyOpsDupBlindParseJwk (keyOpsRepeatJwk k) = .usable k.toVerifierKey := by
+  unfold keyOpsDupBlindParseJwk
+  rw [keyOpsRepeatJwk_duplicateName]
+  dsimp only
+  rw [keyOpsRepeatJwk_candidate]
+  simp only [requireUseString_usable (keyOpsRepeatJwk_use_string k),
+    requireKidString_usable (keyOpsRepeatJwk_kid_string k)]
+  simp [JwkReading.requireVerifyOp, keyOpsRepeatJwk_allowVerify k]
+
+/-- **RFC 7517 §4.3: a key this package would use, whose `key_ops` repeats a
+value, is dropped and reported**, naming the value — never used, and never
+merely ignored. -/
+theorem readJwkMembers_keyOpsDuplicate {v : JsonValue} {k : Jwk} {op : String}
+    (hc : readJwkCandidate v = .usable k)
+    (hu : ∀ u, v.lookup "use" = some u → ∃ s, u = .str s)
+    (hk : ∀ j, v.lookup "kid" = some j → ∃ s, j = .str s)
+    (hd : v.keyOpsDuplicate? = some op) :
+    readJwkMembers v =
+      .refused { kid := v.strMember "kid", reason := .keyOpsDuplicate op } := by
+  unfold readJwkMembers
+  rw [hc, requireUseString_usable hu, requireKidString_usable hk]
+  simp [JwkReading.requireKeyOps, JwkReading.requireDistinctKeyOps,
+    JwkReading.requireVerifyOp, hd]
+
+/-- **The real reader refuses the witness**: `parseJwk` on our own published key
+carrying `key_ops: ["verify","verify"]` reports the repeated value, with the
+key's `kid` — it does not read the key as usable. -/
+theorem parseJwk_keyOpsRepeatJwk (k : PublicJwk) :
+    parseJwk (keyOpsRepeatJwk k) =
+      .refused { kid := some k.kid, reason := .keyOpsDuplicate keyOpVerify } := by
+  have hname : (keyOpsRepeatJwk k).duplicateName? = none := keyOpsRepeatJwk_duplicateName k
+  have hc : readJwkCandidate (keyOpsRepeatJwk k) = .usable k.toVerifierKey :=
+    keyOpsRepeatJwk_candidate k
+  unfold parseJwk
+  rw [hname]
+  dsimp only
+  rw [readJwkMembers_keyOpsDuplicate hc (keyOpsRepeatJwk_use_string k)
+    (keyOpsRepeatJwk_kid_string k) (keyOpsRepeatJwk_duplicateOp k),
+    keyOpsRepeatJwk_strMember_kid]
+
+/-- **J-N5's Spec** (RFC 7517 §4.3: "Duplicate key operation values MUST NOT be
+present in the array"). `parseJwk` accepts only keys whose `key_ops` names each
+value once; the reader before 2026-11-23 accepts a key we publish ourselves
+carrying `key_ops: ["verify","verify"]`. -/
+def keyOpsDistinctSpec : Formality.Spec JwkKeyReader where
+  prop := AdmitsOnlyDistinctKeyOps
+  impl := parsedJwk
+  satisfies := by
+    intro v k h
+    simp only [parsedJwk] at h
+    cases hp : parseJwk v with
+    | usable k' =>
+      simp only [hp, JwkReading.usable?, Option.some.injEq] at h
+      cases h
+      exact parseJwk_usable_keyOpsDistinct hp
+    | ignored => simp [hp, JwkReading.usable?] at h
+    | refused r => simp [hp, JwkReading.usable?] at h
+  counter := fun v => (keyOpsDupBlindParseJwk v).usable?
+  rejects := by
+    intro h
+    have hacc : (fun v => (keyOpsDupBlindParseJwk v).usable?) (keyOpsRepeatJwk witnessPublicJwk)
+        = some witnessPublicJwk.toVerifierKey := by
+      dsimp only
+      rw [keyOpsDupBlindParseJwk_repeat]
+      rfl
+    have := h _ _ hacc
+    rw [keyOpsRepeatJwk_duplicateOp] at this
+    cases this
 
 /-- **RFC 7517 §2's Spec.** `PublicJwk.members` publishes minimal `n` and `e`
 for every key; the two's-complement writer publishes the witness key's modulus
@@ -2488,12 +3097,21 @@ theorem PublishedJwks.alg_not_none (s : PublishedJwks) :
 #print axioms readJwkMembers_usable
 #print axioms parseJwk_usable_keyOps
 #print axioms requireKidString_usable
+#print axioms requireUseString_usable
+#print axioms requireUseString_eq_usable
+#print axioms requireKidString_eq_usable
+#print axioms requireKeyOps_eq_usable
+#print axioms requireUseString_use_string
+#print axioms requireKidString_use_string
 #print axioms parseJwk_usable_kid_string
+#print axioms parseJwk_usable_use_string
 #print axioms parseJwk_usable_useKeyOps
 #print axioms jwksOfKeys_keeps_from
 #print axioms jwksOfKeys_keys_keyOps
 #print axioms jwksOfKeys_keys_useKeyOps
 #print axioms jwksOfKeys_keys_kid_string
+#print axioms jwksOfKeys_keys_use_string
+#print axioms PublicJwk.use_toJsonValue
 #print axioms keyOpsBlindParseJwk_sign
 #print axioms keyOpsSignJwk_mismatch
 #print axioms keyOpsSpec
@@ -2519,6 +3137,31 @@ theorem PublishedJwks.alg_not_none (s : PublishedJwks) :
 #print axioms numKidJwk_candidate
 #print axioms kidBlindParseJwk_numKid
 #print axioms jwkKidSpec
+#print axioms useKeyOpsMixedJwk_use_string
+#print axioms useKeyOpsMixedJwk_keyOpsDuplicate
+#print axioms numKidJwk_keyOpsDuplicate
+#print axioms numKidJwk_use_string
+#print axioms keyOpsRepeatJwk_use_string
+#print axioms numUseJwk_duplicateName
+#print axioms numUseJwk_lookup_use
+#print axioms numUseJwk_mismatch
+#print axioms numUseJwk_allowVerify
+#print axioms numUseJwk_keyOpsDuplicate
+#print axioms numUseJwk_kid_string
+#print axioms numUseJwk_candidate
+#print axioms useBlindParseJwk_numUse
+#print axioms parseJwk_numUse
+#print axioms useStringSpec
+#print axioms requireKeyOps_usable
+#print axioms requireKeyOps_usable_of
+#print axioms parseJwk_usable_keyOpsDistinct
+#print axioms jwksOfKeys_keys_keyOpsDistinct
+#print axioms PublicJwk.keyOpsDuplicate_toJsonValue
+#print axioms readJwkMembers_keyOpsDuplicate
+#print axioms keyOpsRepeatJwk_candidate
+#print axioms parseJwk_keyOpsRepeatJwk
+#print axioms keyOpsDupBlindParseJwk_repeat
+#print axioms keyOpsDistinctSpec
 #print axioms jwksOfKeys_keeps_usable
 #print axioms jwksOfKeys_reports_refused
 #print axioms jwksOfKeys_ok_of_usable

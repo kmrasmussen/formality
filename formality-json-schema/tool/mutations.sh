@@ -280,6 +280,18 @@ mutate "D4 enum/const do not refuse (the 2026-11-16 constrainsObjects alone): no
 mutate "OP1 opened leaves additionalProperties as it was (the framework's P4)" JsonSchema2020/Opened.lean \
   "    additionalProperties := s.additionalProperties.map fun _ => {}" \
   "    additionalProperties := s.additionalProperties" breaks:opened_open
+# --- The depth defect (2026-11-23): the emitter wrote a schema nested past the
+# printer's bound as `null`, which reads back as the null value; then it wrote
+# such a document at its own depth (`Rfc8259.jsonText`), a text our own reader
+# refuses. `toText` is now `JsonValue.print`, declining (`none`) exactly the
+# documents the reader would refuse, and its theorems below refuse both old
+# implementations.
+mutate "E3 toText substitutes null past the bound (the printer before 2026-11-17)" JsonSchema2020/Emit.lean \
+  'def toText (schema : Schema) : Option String := JsonValue.print (toValue schema)' \
+  'def toText (schema : Schema) : Option String := some (JsonValue.printD (toValue schema))' breaks:toText_ne_null
+mutate "E4 toText stays total (jsonText), writing a text our own reader refuses — the defect this narrowing removes" JsonSchema2020/Emit.lean \
+  'def toText (schema : Schema) : Option String := JsonValue.print (toValue schema)' \
+  'def toText (schema : Schema) : Option String := some (Rfc8259.jsonText (toValue schema))' breaks:toText_parsed
 }
 . "$(dirname "$0")/../../formality-core/tool/mutation-driver.sh"
 mutation_main "$@"

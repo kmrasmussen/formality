@@ -333,15 +333,16 @@ URI [RFC3986]." The registered claims that are StringOrURIs are `iss`
 (§4.1.1), `sub` (§4.1.2) and `aud` (§4.1.3).
 
 Until 2026-11-11 nothing on the stack had this type: the issuers' `iss` and
-`aud` are configured `String`s (`Oauth.AccessToken.AccessClaims`,
-`OidcOp.IdClaims`), URLs by deployment rather than by type, so a value such as
-`tenant:42 west` — a colon, and not a URI — was a claim the stack could
-write (RFC7519-MATRIX `2/string-or-uri`). `StringOrUri` is the value the
-issuers are meant to hold instead (adoption is theirs: the OAuth layer,
-an OpenID Provider). It is §2 exactly, neither stricter nor looser
-(`ofString?_isSome_iff`): a value without `:` is any string, a value with one
-is accepted exactly when it is in the language of RFC 3986's `URI` rule — an
-absolute URI, fragment allowed, not a relative reference. -/
+`sub`/`aud` were configured `String`s, URLs by deployment rather than by type,
+so a value such as `tenant:42 west` — a colon, and not a URI — was a claim the
+stack could write (RFC7519-MATRIX `2/string-or-uri`). The adopters since:
+`Oauth.Subject` holds one (2026-11-23), `Oauth.Issuer.toClaim` and
+`OidcOp.IdClaims.iss`/`.sub` are ones, and every `aud` the OAuth layer *reads*
+is validated against §2 (`Oauth.Audience.ofWire?`). It is §2 exactly, neither
+stricter nor looser (`ofString?_isSome_iff`): a value without `:` is any
+string, a value with one is accepted exactly when it is in the language of
+RFC 3986's `URI` rule — an absolute URI, fragment allowed, not a relative
+reference. -/
 
 /-- **A StringOrURI value** (RFC 7519 §2): a string which, if it contains
 `:`, is a URI. The constructor is public: the second field is the rule, so
@@ -367,6 +368,34 @@ def ofString? (s : String) : Option StringOrUri :=
 /-- A URI is a StringOrURI — the issuer identifier case (`iss` is an `https`
 URL by RFC 8414 §2 and OIDC Discovery §3). -/
 @[expose] def ofUri (u : Rfc3986.Uri) : StringOrUri := ⟨u.toString, fun _ => Rfc3986.Uri.lang_toString u⟩
+
+/-- **A string with no `:` is a StringOrURI** — §2 constrains only values
+*containing* `:` ("any value containing a \":\" character MUST be a URI").
+The constructor for an identifier source that is ours and whose spelling is
+known colon-free: a decimal account id (`Authz.tenantSubject`), a fixed
+fixture. -/
+@[expose] def ofNoColon (s : String) (h : ':' ∉ s.toList) : StringOrUri :=
+  ⟨s, fun hc => absurd hc h⟩
+
+/-- `ofNoColon` keeps the string it was given. -/
+theorem ofNoColon_value (s : String) (h : ':' ∉ s.toList) : (ofNoColon s h).value = s := rfl
+
+/-- The equality the protocol compares is equality of the strings
+(`Oauth.AccessToken.AccessClaims` derives `DecidableEq`): the proof field is a
+`Prop`, so proof irrelevance makes equal values equal. Exposed so that a
+dependent package's `decide` can reduce it — a claims fixture whose `sub` is a
+`StringOrUri` is checked by `decide`. -/
+theorem eq_iff_value {a b : StringOrUri} : a = b ↔ a.value = b.value :=
+  ⟨fun e => congrArg StringOrUri.value e, fun h => by cases a; cases b; simp_all⟩
+
+@[expose] instance : DecidableEq StringOrUri := fun a b =>
+  match decEq a.value b.value with
+  | isTrue h => isTrue (eq_iff_value.mpr h)
+  | isFalse h => isFalse (fun e => h (eq_iff_value.mp e))
+
+instance : Hashable StringOrUri := ⟨fun v => hash v.value⟩
+instance : Repr StringOrUri := ⟨fun v _ => repr v.value⟩
+instance : ToString StringOrUri := ⟨value⟩
 
 /-- The claim value, as JSON: a string (§2, "A JSON string value"). -/
 @[expose] def toJson (v : StringOrUri) : JsonValue := .str v.value
@@ -399,6 +428,23 @@ theorem ofString?_value {s : String} {v : StringOrUri} (h : ofString? s = some v
 
 /-- `ofUri` writes the URI's own text. -/
 theorem ofUri_value (u : Rfc3986.Uri) : (ofUri u).value = u.toString := rfl
+
+/-- **A StringOrURI written in code**, its parse decided by the kernel — the
+claim-side twin of `Oauth.Issuer.ofLiteral`. -/
+def ofLiteral (s : String) (h : (ofString? s).isSome = true := by decide) : StringOrUri :=
+  match e : ofString? s with
+  | some v => v
+  | none => absurd h (by simp [e])
+
+/-- **A literal StringOrURI is the string written** — without evaluating the
+parser (`ofString?_value`), so a statement about a fixture costs no kernel run
+of RFC 3986. -/
+@[simp] theorem ofLiteral_value (s : String) (h : (ofString? s).isSome = true) :
+    (ofLiteral s h).value = s := by
+  unfold ofLiteral
+  split
+  · rename_i v e; exact ofString?_value e
+  · exfalso; simp_all
 
 end StringOrUri
 

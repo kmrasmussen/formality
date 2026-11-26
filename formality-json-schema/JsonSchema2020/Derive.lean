@@ -39,7 +39,7 @@ structure Point where
 
 It describes exactly formality-json's derived wire form, and takes every name
 from formality-json's own `Json.Derive.fieldWireName` (fields, `@[json_snake_case]`
-included) and `Json.Derive.tagName` (constructor tags), so a property and the member
+and `@[json_name]` included) and `Json.Derive.tagName` (constructor tags), so a property and the member
 it describes cannot be spelt differently:
 
 * **A structure** is `Schema.object` (closed; `Schema.openObject` under

@@ -360,9 +360,10 @@ theorem and not a comment:
   (everything) and the type, the depth is the whole gap;
 * `bounded_schema_incomplete` — and the gap is real, for every `d`: a value
   one level too deep validates and is no `Bounded d`'s encoding;
-* `bounded_decode_ok`, `bounded_decode_of` — the reading side closes the
-  gap: formality-json's decoder accepts exactly the values within `d` (that
-  name no member twice, as for `JsonValue`). -/
+* `Json.bounded_decode_ok`, `Json.bounded_decode_of` — the reading side
+  closes the gap, stated where the decoder is (formality-json's
+  `Json/Depth.lean`, beside the instance that owes them): it accepts exactly
+  the values within `d` that name no member twice, as for `JsonValue`. -/
 
 open Rfc8259.JsonValue (Bounded) in
 /-- **`Bounded d`'s schema is `{}`** — every JSON value
@@ -420,7 +421,7 @@ private theorem depth_nestedArrays (n : Nat) : (nestedArrays n).depth = n + 1 :=
 nested `d + 1` deep validates against it and is no `Bounded d`'s encoding.
 What a consumer must not assume away: that a value which validates against a
 published schema containing `Bounded d` fits the type. The bound is the
-type's, and the reader checks it (`bounded_decode_ok`), not the schema. -/
+type's, and the reader checks it (`Json.bounded_decode_ok`), not the schema. -/
 theorem bounded_schema_incomplete (d : Nat) :
     ∃ v : JsonValue, validateJson (schemaOf (Bounded d)) v = .ok () ∧
       ∀ b : Bounded d, encode b ≠ v := by
@@ -428,48 +429,6 @@ theorem bounded_schema_incomplete (d : Nat) :
   have := bounded_encodes_iff.mp ⟨b, hb⟩
   rw [depth_nestedArrays] at this
   omega
-
-/-- **What the decoder reads as `Bounded d` is within `d`**, names no member
-twice (`Decode JsonValue`'s refusal), and is the value itself. -/
-theorem bounded_decode_ok {d : Nat} {v : JsonValue} {b : Bounded d}
-    (h : decode v = .ok b) : b.val = v ∧ v.depth ≤ d ∧ repeatIn v = none := by
-  change (do
-    let w ← decode (α := JsonValue) v
-    match Bounded.check? d w with
-    | some b => (.ok b : Except DecodeError (Bounded d))
-    | none => .error (.here (.tooDeep d))) = .ok b at h
-  cases hw : decode (α := JsonValue) v with
-  | error e => rw [hw] at h; cases h
-  | ok w =>
-    obtain ⟨hr, hwv⟩ := decode_jsonValue_ok hw
-    subst hwv
-    rw [hw] at h
-    change (match Bounded.check? d w with
-      | some b => (.ok b : Except DecodeError (Bounded d))
-      | none => .error (.here (.tooDeep d))) = .ok b at h
-    by_cases hd : w.depth ≤ d
-    · rw [Bounded.check?_eq_some hd] at h
-      cases h
-      exact ⟨rfl, hd, hr⟩
-    · rw [(Bounded.check?_eq_none_iff.mpr (by omega) : Bounded.check? d w = none)] at h
-      cases h
-
-/-- **…and it reads every such value**: within `d` and naming no member
-twice, `decode` returns it with its bound. With `bounded_decode_ok`, the
-decoder accepts exactly the refinement the schema `{}` leaves out. -/
-theorem bounded_decode_of {d : Nat} {v : JsonValue} (hr : repeatIn v = none)
-    (hd : v.depth ≤ d) : decode (α := Bounded d) v = .ok ⟨v, hd⟩ := by
-  have hv : decode (α := JsonValue) v = .ok v := decode_encode_jsonValue hr
-  change (do
-    let w ← decode (α := JsonValue) v
-    match Bounded.check? d w with
-    | some b => (.ok b : Except DecodeError (Bounded d))
-    | none => .error (.here (.tooDeep d))) = _
-  rw [hv]
-  change (match Bounded.check? d v with
-    | some b => (.ok b : Except DecodeError (Bounded d))
-    | none => .error (.here (.tooDeep d))) = _
-  rw [Bounded.check?_eq_some hd]
 
 /-! ## `JsonValue.BoundedObject d`: a bounded object
 

@@ -180,26 +180,81 @@ non-colon segment"* -/
 /-- `absolute-URI = scheme ":" hier-part [ "?" query ]` -/
 @[expose] def absoluteURI : Abnf := scheme ⊹ ch ':' ⊹ hierPart ⊹ opt (ch '?' ⊹ query)
 
-/-! ## Every rule is decidable by the recognizer -/
+/-! ## Every rule is decidable by the recognizer
 
-theorem URIreference_wf : URIreference.WF = true := by decide
-theorem absoluteURI_wf : absoluteURI.WF = true := by decide
-theorem scheme_wf : scheme.WF = true := by decide
-theorem userinfo_wf : userinfo.WF = true := by decide
-theorem host_wf : host.WF = true := by decide
-theorem port_wf : port.WF = true := by decide
-theorem authority_wf : authority.WF = true := by decide
-theorem path_wf : path.WF = true := by decide
+Each rule above has its own WF theorem here — **every** one, so that a client
+which needs "the recognizer decides this rule's language" (`Abnf.accepts_iff`
+takes the rule's `WF`) cites the owner's fact instead of deciding the grammar's
+body in its own proofs.
+
+**Every rule, since 2026-11-23.** The list held nineteen of the grammar's
+forty rules, so a client that needed one of the others computed it itself —
+in its own package, over this grammar's body. The missing twenty-one are here
+now: the three RFC 5234 core rules, `reserved` and its two halves,
+`unreserved`, `pctEncoded`, `pchar`, `segmentNz`/`segmentNzNc`, `decOctet`,
+`h16`/`h16c`/`ls32`, `IPv6address`, `IPvFuture`, `hierPart`, `relativePart`,
+`URI` and `relativeRef`. Completeness of a list is not a theorem; what holds
+it is the consumer — a client that cites a fact here fails to build if the
+fact is removed. -/
+
+theorem ALPHA_wf : ALPHA.WF = true := by decide
+theorem DIGIT_wf : DIGIT.WF = true := by decide
+theorem HEXDIG_wf : HEXDIG.WF = true := by decide
+theorem subDelims_wf : subDelims.WF = true := by decide
+theorem genDelims_wf : genDelims.WF = true := by decide
+theorem reserved_wf : reserved.WF = true := by decide
+theorem unreserved_wf : unreserved.WF = true := by decide
+theorem pctEncoded_wf : pctEncoded.WF = true := by decide
+theorem pchar_wf : pchar.WF = true := by decide
+theorem query_wf : query.WF = true := by decide
+theorem fragment_wf : fragment.WF = true := by decide
+theorem segment_wf : segment.WF = true := by decide
+theorem segmentNz_wf : segmentNz.WF = true := by decide
+theorem segmentNzNc_wf : segmentNzNc.WF = true := by decide
 theorem pathAbempty_wf : pathAbempty.WF = true := by decide
 theorem pathAbsolute_wf : pathAbsolute.WF = true := by decide
 theorem pathNoscheme_wf : pathNoscheme.WF = true := by decide
 theorem pathRootless_wf : pathRootless.WF = true := by decide
 theorem pathEmpty_wf : pathEmpty.WF = true := by decide
-theorem query_wf : query.WF = true := by decide
-theorem fragment_wf : fragment.WF = true := by decide
-theorem segment_wf : segment.WF = true := by decide
+theorem path_wf : path.WF = true := by decide
+theorem decOctet_wf : decOctet.WF = true := by decide
 theorem IPv4address_wf : IPv4address.WF = true := by decide
+theorem h16_wf : h16.WF = true := by decide
+theorem ls32_wf : ls32.WF = true := by decide
+theorem h16c_wf : h16c.WF = true := by decide
+theorem IPv6address_wf : IPv6address.WF = true := by decide
+theorem IPvFuture_wf : IPvFuture.WF = true := by decide
 theorem IPliteral_wf : IPliteral.WF = true := by decide
 theorem regName_wf : regName.WF = true := by decide
+theorem host_wf : host.WF = true := by decide
+theorem port_wf : port.WF = true := by decide
+theorem userinfo_wf : userinfo.WF = true := by decide
+theorem authority_wf : authority.WF = true := by decide
+theorem scheme_wf : scheme.WF = true := by decide
+theorem hierPart_wf : hierPart.WF = true := by decide
+theorem relativePart_wf : relativePart.WF = true := by decide
+theorem URI_wf : URI.WF = true := by decide
+theorem relativeRef_wf : relativeRef.WF = true := by decide
+theorem URIreference_wf : URIreference.WF = true := by decide
+theorem absoluteURI_wf : absoluteURI.WF = true := by decide
+
+/-! ## A character no URI can contain
+
+RFC 3986 §2: a URI is made of unreserved and reserved characters and
+percent-encoded octets — the space is none of them, which is why it is written
+`%20`. `URI_no_space` states that at the language level, over `Lang` and the
+grammar's own character over-approximation, so a client proving "this text is
+not a URI" cites it instead of running the recognizer on the text in the
+kernel: a parser's evaluation order is not interface, its language is.
+`URI_lang_http` pins the other half of what makes such a citation mean
+something — that the language is not empty. -/
+
+theorem URI_no_space {s : List Char} (h : URI.Lang s) : ' ' ∉ s :=
+  Lang.not_mem h (by decide)
+
+/-- …and the language is not empty, so `URI_no_space` says something: `"http:"`
+is a URI (its hier-part is `path-empty`, which `hier-part` allows). -/
+theorem URI_lang_http : URI.Lang "http:".toList :=
+  (accepts_iff URI_wf).mp (by decide)
 
 end Rfc3986.Grammar

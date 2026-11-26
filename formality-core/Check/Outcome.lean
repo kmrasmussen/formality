@@ -54,11 +54,39 @@ harness appends to an event stream (`$FL_EVENTS`):
 
 ## The rule: `judge`
 
-A suite run is accepted only if it **exited 0 and reported at least one check
-passed and none failed**. `judge_ok_iff` states that exactly, and `judgeSpec`
-exhibits the rule the gate used before — "exit 0 is a pass" — and proves the
-property rejects it. The gate and its viewer both call `judge`; neither has its own copy of the
-rule to drift.
+A suite run is accepted only if it **exited 0, reported no failures, skipped
+nothing, and ran at least `floor` checks** — where `floor` is the suite's
+declared floor (the gate's `Facts.floors`): a manifest row, so the suite's
+own source cannot lower it. `judge_ok_iff` states that exactly,
+and the two `Spec`s below exhibit the two rules the gate has used before and
+prove the property rejects each: `exitCodeSpec` ("exit 0 is a pass", the rule
+until 2026-10-11) and `floorSpec` ("no failures is a pass", the rule that
+accepts a suite which skipped every check it declares).
+
+## Why a floor and a skip count
+
+On 2026-10-16 `main`'s suite reported `618 passed, 0 failed` and four `SKIP`s.
+It was green, and the reader who planted a bug in the REF_DELTA reader had
+demonstrated it: the fixture the two batteries needed was not on the machine,
+the suites printed `SKIP` and counted nothing, and the gate — exit 0, no
+failures — said the tree was fine. Two numbers make that
+unstateable:
+
+* **`skipped`** — checks the suite says it did not run. A pass requires zero:
+  a suite that could not run a check has not established what it claims.
+* **`floor`** — the number of checks the suite's manifest row declares it must
+  run. A pass requires the count at or above it. Declaring a floor is the
+  ratchet: a deleted test takes the count below the floor and the gate stops,
+  and lowering a floor is an edit to a manifest row in the same commit.
+
+Neither is set by the suite: `skipped` is the suite's own honest report (a
+skip it did not report is a skip the gate cannot see — the honest wall), and
+`floor` comes from outside it, where a reviewer sees it in the diff.
+
+**The floor is not what makes a floor honest.** That a declared floor matches
+what the suite really ought to check is a human judgement; the ratchet is what
+keeps the number from drifting — the same arrangement the audit's census floor
+has (`BuildGraph.Floors.measuredOn`).
 -/
 
 public section
@@ -71,6 +99,11 @@ structure Outcome where
   passed : Nat
   /-- Assertions that did not. -/
   failed : Nat
+  /-- Assertions the suite **did not run**, and said so (`Check.skip`). A
+  suite that reports a skip has not established what it claims, and `judge`
+  refuses it. The default is what a suite with no skip notion reports, and it
+  is a claim: "I skipped nothing". -/
+  skipped : Nat := 0
 -- `@[expose]`: a module importer decides equalities of rows that carry an
 -- `Outcome` by kernel reduction (a CI viewer's proofs, `by decide` over a
 -- reduced event stream). The derived
@@ -85,13 +118,15 @@ between the two is not silent: every suite would then report nothing, and
 `judge` refuses every one of them. -/
 def envVar : String := "FL_SUITE_RESULT"
 
-/-- First line of every result file. The `/1` is a format version: a reader
-that meets another version refuses it rather than guessing. -/
-def magic : String := "formality-suite-outcome/1"
+/-- First line of every result file. The `/2` is a format version: a reader
+that meets another version refuses it rather than guessing. `/1` had no
+`skipped` field, and reading its absence as "skipped nothing" would be exactly
+the permissive default this version exists to remove. -/
+def magic : String := "formality-suite-outcome/2"
 
 /-- The result file, as lines. -/
 def fields (o : Outcome) : List String :=
-  [magic, Nat.repr o.passed, Nat.repr o.failed]
+  [magic, Nat.repr o.passed, Nat.repr o.failed, Nat.repr o.skipped]
 
 /-- The one serialisation: `fields`, newline-separated, no trailing newline. -/
 def print (o : Outcome) : String :=
@@ -107,11 +142,11 @@ def natField (s : String) : Option Nat :=
 
 /-- The inverse of `fields`. -/
 def ofFields : List String → Option Outcome
-  | [m, p, f] =>
+  | [m, p, f, s] =>
     if m == magic then
-      match natField p, natField f with
-      | some p, some f => some { passed := p, failed := f }
-      | _, _ => none
+      match natField p, natField f, natField s with
+      | some p, some f, some s => some { passed := p, failed := f, skipped := s }
+      | _, _, _ => none
     else none
   | _ => none
 
@@ -136,8 +171,9 @@ theorem newline_not_in_fields (o : Outcome) : ∀ s ∈ o.fields, '\n' ∉ s.toL
     rw [Nat.toList_repr] at h
     have := Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
     revert this; decide
-  rcases hs with rfl | rfl | rfl
+  rcases hs with rfl | rfl | rfl | rfl
   · decide
+  · exact digits _
   · exact digits _
   · exact digits _
 
@@ -183,7 +219,8 @@ end Reported
 
 /-- The gate's verdict on one suite run. Only `passed` is a pass. -/
 inductive Judgement where
-  /-- Exited 0, reported `n ≥ 1` checks passed and none failed. -/
+  /-- Exited 0, reported `n ≥ 1` checks passed, none failed, none skipped, and
+  `n` at or above the suite's declared floor. -/
   | passed (n : Nat)
   /-- Exited non-zero. The exit code is the verdict, whatever was reported. -/
   | exited (exitCode : Nat)
@@ -193,6 +230,12 @@ inductive Judgement where
   /-- Exited 0 and reported zero checks. A suite that checked nothing is not a
   suite that passed; this is the vacuous gate. -/
   | empty
+  /-- Exited 0, no failures, and reported checks it did **not** run. A suite
+  that skipped some of what it declares has not established that those hold. -/
+  | skippedChecks (o : Outcome)
+  /-- Exited 0 and ran fewer checks than its manifest row declares. The count
+  is what the suite reported; the floor is what the row demands. -/
+  | belowFloor (floor : Nat) (o : Outcome)
   /-- Exited 0 without reporting a count. -/
   | silent
   /-- Exited 0 and wrote something that is not an `Outcome`. -/
@@ -201,12 +244,18 @@ deriving DecidableEq, Repr, Inhabited
 
 /-- **The rule.**
 
+`floor` is the suite's declared floor — the number of checks its manifest row
+says it runs (the gate's `Facts.floors`). It is a parameter and not a field of
+`Reported` because it is the **gate's** fact, not the suite's:
+a suite that could lower its own floor would be judging itself. `1` is the
+weakest floor there is, and a gate with no declaration applies it.
+
 `@[expose]`: this body IS the gate's rule, and downstream proofs compute with
 it — a CI viewer's specs reject their counters by evaluating concrete
 runs through `judge` (`by decide`, via `Row.isGreen`). An edit here is a change
 of the rule, so every proof that relies on it is right to be re-checked. Proofs
 that only need what the rule means use `judge_ok_iff`. -/
-@[expose] def judge (exitCode : Nat) : Reported → Judgement
+@[expose] def judge (floor : Nat) (exitCode : Nat) : Reported → Judgement
   | r =>
     if exitCode != 0 then .exited exitCode
     else match r with
@@ -215,6 +264,8 @@ that only need what the rule means use `judge_ok_iff`. -/
       | .outcome o =>
         if o.failed != 0 then .reportedFailures o
         else if o.passed == 0 then .empty
+        else if o.skipped != 0 then .skippedChecks o
+        else if o.passed < floor then .belowFloor floor o
         else .passed o.passed
 
 namespace Judgement
@@ -230,14 +281,20 @@ def describe : Judgement → String
   | .exited rc => s!"exit {rc}"
   | .reportedFailures o => s!"exit 0 but reported {o.failed} failed ({o.passed} passed)"
   | .empty => "exit 0 but ran ZERO checks"
+  | .skippedChecks o =>
+    s!"exit 0 but SKIPPED {o.skipped} check(s) ({o.passed} passed, {o.skipped + o.passed} declared)"
+  | .belowFloor f o => s!"exit 0 but ran {o.passed} checks, below the declared floor of {f}"
   | .silent => "exit 0 but reported no count (not on the Check channel)"
   | .unreadable => "exit 0 but its result file is unreadable"
 
 end Judgement
 
-/-- `judge` accepts exactly a clean exit with a non-empty, failure-free count. -/
-theorem judge_ok_iff (rc : Nat) (r : Reported) :
-    (judge rc r).ok = true ↔ rc = 0 ∧ ∃ o, r = .outcome o ∧ o.failed = 0 ∧ 0 < o.passed := by
+/-- `judge` accepts exactly a clean exit with a non-empty, failure-free,
+skip-free count at or above the floor. -/
+theorem judge_ok_iff (floor rc : Nat) (r : Reported) :
+    (judge floor rc r).ok = true ↔
+      rc = 0 ∧ ∃ o, r = .outcome o ∧ o.failed = 0 ∧ o.skipped = 0 ∧ 0 < o.passed
+        ∧ floor ≤ o.passed := by
   unfold judge
   by_cases h : rc = 0
   · subst h
@@ -247,30 +304,104 @@ theorem judge_ok_iff (rc : Nat) (r : Reported) :
     | outcome o =>
       simp only [bne_iff_ne, ne_eq, beq_iff_eq]
       by_cases hf : o.failed = 0 <;> by_cases hp : o.passed = 0 <;>
-        simp [hf, hp, Judgement.ok, Nat.pos_iff_ne_zero]
+        by_cases hs : o.skipped = 0 <;> by_cases hfl : o.passed < floor <;>
+        simp [hf, hp, hs, hfl, Judgement.ok, Nat.pos_iff_ne_zero] <;> omega
   · simp [h, Judgement.ok]
 
-/-! ## The spec: an empty or silent suite is not a pass -/
+/-- **Raising the floor only refuses more.** A suite that passes at a floor
+passes at every lower one, so declaring a floor cannot make a gate accept
+something a weaker declaration would refuse — the ratchet is one-way. -/
+theorem judge_ok_of_le {f₁ f₂ : Nat} (h : f₁ ≤ f₂) {rc : Nat} {r : Reported}
+    (hok : (judge f₂ rc r).ok = true) : (judge f₁ rc r).ok = true := by
+  obtain ⟨hrc, o, ho, hf, hs, hp, hfl⟩ := (judge_ok_iff f₂ rc r).1 hok
+  exact (judge_ok_iff f₁ rc r).2 ⟨hrc, o, ho, hf, hs, hp, Nat.le_trans h hfl⟩
+
+/-- **A suite that skipped a check is not a pass**, whatever it ran and
+whatever the floor. `Check.skip` is how a suite says so; this is what the gate
+does with it (the `SKIP` lines of 2026-10-16 counted nothing). -/
+theorem skipped_refused (floor rc : Nat) (o : Outcome) (h : o.skipped ≠ 0) :
+    (judge floor rc (.outcome o)).ok = false := by
+  cases hok : (judge floor rc (.outcome o)).ok with
+  | false => rfl
+  | true =>
+    obtain ⟨_, p, hp, _, hskip, _, _⟩ := (judge_ok_iff floor rc (.outcome o)).1 hok
+    cases hp
+    exact absurd hskip h
+
+/-- **A run below its declared floor is not a pass.** The regression theorem
+for the 2026-10-16 defect: the corpus batteries printed four `SKIP`s and
+reported a count under the floor the suite exists to meet, and the gate said
+green. -/
+theorem belowFloor_refused (floor rc : Nat) (o : Outcome) (h : o.passed < floor) :
+    (judge floor rc (.outcome o)).ok = false := by
+  cases hok : (judge floor rc (.outcome o)).ok with
+  | false => rfl
+  | true =>
+    obtain ⟨_, p, hp, _, _, _, hfl⟩ := (judge_ok_iff floor rc (.outcome o)).1 hok
+    cases hp
+    omega
+
+/-! ## The specs: the two rules this one replaced, each rejected
+
+Each `Formality.Spec` bundles the property with an implementation the property
+rejects, so the property cannot be vacuous: the counter is the rule a person
+would actually write — the one that was in the tree — not a strawman. -/
 
 /-- The property a suite judge must have: accepting a run means a count of at
-least one check was reported, with no failures, by a process that exited 0. -/
-def CountWitnessed (j : Nat → Reported → Judgement) : Prop :=
-  ∀ rc r, (j rc r).ok = true → rc = 0 ∧ ∃ o, r = .outcome o ∧ o.failed = 0 ∧ 0 < o.passed
+least one check was reported, with no failures and no skips, by a process that
+exited 0, at or above the declared floor. -/
+def FloorWitnessed (j : Nat → Nat → Reported → Judgement) : Prop :=
+  ∀ floor rc r, (j floor rc r).ok = true →
+    rc = 0 ∧ ∃ o, r = .outcome o ∧ o.failed = 0 ∧ o.skipped = 0 ∧ 0 < o.passed
+      ∧ floor ≤ o.passed
 
-/-- **Counter:** the rule the gate actually used until 2026-10-11 — exit 0 is
-a pass, and the count, if any, is decoration. -/
-def judgeByExitCode (rc : Nat) (r : Reported) : Judgement :=
+/-- **Counter 1:** the rule the gate used until 2026-10-11 — exit 0 is a pass,
+and the count, if any, is decoration. -/
+def judgeByExitCode (_floor rc : Nat) (r : Reported) : Judgement :=
   if rc == 0 then .passed (match r with | .outcome o => o.passed | _ => 0) else .exited rc
 
-def judgeSpec : Formality.Spec (Nat → Reported → Judgement) where
-  prop := CountWitnessed
+def exitCodeSpec : Formality.Spec (Nat → Nat → Reported → Judgement) where
+  prop := FloorWitnessed
   impl := judge
-  satisfies := fun rc r h => (judge_ok_iff rc r).1 h
+  satisfies := fun floor rc r h => (judge_ok_iff floor rc r).1 h
   counter := judgeByExitCode
   rejects := by
     intro h
     -- A suite that exits 0 and never reports: green under the old rule.
-    obtain ⟨_, o, ho, _⟩ := h 0 .silent (by decide)
+    obtain ⟨_, o, ho, _⟩ := h 1 0 .silent (by decide)
     cases ho
+
+/-- **Counter 2:** "no failures is a pass" — the rule a gate keeps when the
+count is *read* but only the failure count is compared. It accepts a suite
+that failed nothing because it skipped everything, and a suite whose count fell
+below what it declares. Both are what that run's green looked like. -/
+def judgeByNoFailures (_floor rc : Nat) (r : Reported) : Judgement :=
+  if rc == 0 then
+    match r with
+    | .outcome o => if o.failed == 0 then .passed o.passed else .reportedFailures o
+    | _ => .empty
+  else .exited rc
+
+/-- The suite of 2026-10-16, as a value: four checks skipped, two run, and a
+floor of ten — the shape of `618 passed, 0 failed, 4 SKIP` against the count
+the batteries exist to reach. -/
+def skippedWitness : Outcome := { passed := 2, failed := 0, skipped := 4 }
+def skippedWitnessFloor : Nat := 10
+
+/-- The old rule calls the witness green, which is what `main` did. -/
+theorem noFailures_accepts_skipped :
+    (judgeByNoFailures skippedWitnessFloor 0 (.outcome skippedWitness)).ok = true := by
+  decide
+
+def floorSpec : Formality.Spec (Nat → Nat → Reported → Judgement) where
+  prop := FloorWitnessed
+  impl := judge
+  satisfies := fun floor rc r h => (judge_ok_iff floor rc r).1 h
+  counter := judgeByNoFailures
+  rejects := by
+    intro h
+    obtain ⟨_, o, ho, _, hs, _, _⟩ := h skippedWitnessFloor 0 (.outcome skippedWitness) (by decide)
+    cases ho
+    exact absurd hs (by decide)
 
 end Check

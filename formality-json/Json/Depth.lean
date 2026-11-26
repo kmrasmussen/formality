@@ -238,7 +238,10 @@ instance {α : Type u} {β : Type v} [Encode α] [Encode β] {d e : Nat} [Encode
 The escape hatch for a field whose depth no type knows: hold the value with
 its bound. It encodes as itself. Decoding checks the bound (a value parsed at
 a larger budget may exceed it) and, as `Decode JsonValue` does, refuses a
-repeated member name; so, like `JsonValue`, it has no `LawfulCodec`. -/
+repeated member name; so, like `JsonValue`, it has no `LawfulCodec`.
+`bounded_decode_ok` and `bounded_decode_of` say the decoder accepts **exactly**
+the values within `d` that name no member twice — the two directions, stated
+beside the instance that owes them. -/
 
 instance {d : Nat} : Encode (Bounded d) := ⟨Bounded.val⟩
 instance {d : Nat} : EncodeDepth (Bounded d) d := ⟨Bounded.depth_le⟩
@@ -247,6 +250,51 @@ instance {d : Nat} : Decode (Bounded d) := ⟨fun v => do
   match Bounded.check? d w with
   | some b => .ok b
   | none => .error (.here (.tooDeep d))⟩
+
+/-- **What `Decode (Bounded d)` reads is within `d`**, names no member twice
+(`Decode JsonValue`'s refusal), and is the value itself. The decoder is
+`Decode JsonValue` followed by `Bounded.check?`, so all three are facts about
+what it can return — what a consumer holding a `Bounded d` may take from it. -/
+theorem bounded_decode_ok {d : Nat} {v : JsonValue} {b : Bounded d}
+    (h : decode v = .ok b) : b.val = v ∧ v.depth ≤ d ∧ repeatIn v = none := by
+  change (do
+    let w ← decode (α := JsonValue) v
+    match Bounded.check? d w with
+    | some b => (.ok b : Except DecodeError (Bounded d))
+    | none => .error (.here (.tooDeep d))) = .ok b at h
+  cases hw : decode (α := JsonValue) v with
+  | error e => rw [hw] at h; cases h
+  | ok w =>
+    obtain ⟨hr, hwv⟩ := decode_jsonValue_ok hw
+    subst hwv
+    rw [hw] at h
+    change (match Bounded.check? d w with
+      | some b => (.ok b : Except DecodeError (Bounded d))
+      | none => .error (.here (.tooDeep d))) = .ok b at h
+    by_cases hd : w.depth ≤ d
+    · rw [Bounded.check?_eq_some hd] at h
+      cases h
+      exact ⟨rfl, hd, hr⟩
+    · rw [(Bounded.check?_eq_none_iff.mpr (by omega) : Bounded.check? d w = none)] at h
+      cases h
+
+/-- **…and it reads every such value**: within `d` and naming no member
+twice, `decode` returns it with its bound. With `bounded_decode_ok`, the
+decoder accepts exactly the refinement the bound states — nothing wider, and
+nothing narrower. -/
+theorem bounded_decode_of {d : Nat} {v : JsonValue} (hr : repeatIn v = none)
+    (hd : v.depth ≤ d) : decode (α := Bounded d) v = .ok ⟨v, hd⟩ := by
+  have hv : decode (α := JsonValue) v = .ok v := decode_encode_jsonValue hr
+  change (do
+    let w ← decode (α := JsonValue) v
+    match Bounded.check? d w with
+    | some b => (.ok b : Except DecodeError (Bounded d))
+    | none => .error (.here (.tooDeep d))) = _
+  rw [hv]
+  change (match Bounded.check? d v with
+    | some b => (.ok b : Except DecodeError (Bounded d))
+    | none => .error (.here (.tooDeep d))) = _
+  rw [Bounded.check?_eq_some hd]
 
 /-! ## `BoundedObject d`: a bounded value that is an object
 

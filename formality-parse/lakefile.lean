@@ -12,7 +12,7 @@ package with an `extern_lib` needs. A release adds the package's `version`,
 package «formality-parse» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.3.0"
+  version := v!"0.4.0"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "Total, proof-carrying parser combinators: the parser type indexed by consumption, its theory, round-trip laws"

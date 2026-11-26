@@ -1,7 +1,7 @@
 name = "formality-rfc9110"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.3.0"
+version = "0.4.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 9110 HTTP semantics: tokens, field values, methods, status codes, ranges and HTTP-date, decided and proved"

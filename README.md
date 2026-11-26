@@ -1,4 +1,4 @@
-# The Formality Project — v0.3.0
+# The Formality Project — v0.4.0
 
 Lean 4 libraries where the guarantees are theorems: total parsers, standards
 implemented clause by clause with the clauses as kernel-checked statements,
@@ -27,11 +27,14 @@ the axioms they rest on, and — as plainly — what is not proved.
 | [`formality-event-stream`](formality-event-stream/README.md) | Server-Sent Events (WHATWG HTML §9.2): an encoder no payload can forge an event through, the decoder as the standard's algorithm, the injection theorem and the round trip. | `eventstreamtest` |
 | [`formality-crypto`](formality-crypto/README.md) | The crypto interface and its specifications in pure Lean, linking no C: the operations a host answers, SHA-256 and HMAC as definitions, HKDF, purpose-bound keys, the formats of sealed tokens and AEAD, RSA and P-256 key types. | `cryptopuretest` |
 | [`formality-jose`](formality-jose/README.md) | JWS, JWK Sets and JWTs (RFC 7515, 7517, 7518, 7519, 7638) in pure Lean: the algorithm comes from the key, never the token; a `VerifiedJwt` is minted only by the verifier, over a signature evaluator it is handed. |  |
+| [`formality-crypto-openssl`](formality-crypto-openssl/README.md) | The OpenSSL host of the crypto interface: HMAC-SHA256, SHA-256, HKDF, constant-time comparison, AEAD, RS256 and ES256 over `@[extern]` bindings, each tied to its specification by a named axiom, with the published vectors that check the answers. | `cryptotest` |
+| [`formality-jose-openssl`](formality-jose-openssl/README.md) | The OpenSSL host of JOSE: RS256 and ES256 signature checks answered by OpenSSL, the verification of a JWS under the key its own header carries, the native signer, and the published ES256 vectors run through the JWS path. | `josetest` |
+| [`formality-tls`](formality-tls/README.md) | A TLS client over OpenSSL: a connection you read and write, peer verification by default and unskippable without a test-only capability, the policy and the read model as pure Lean with their theorems, and the one stated assumption about OpenSSL named for `#print axioms`. | `hostcheck`, `policyaudit`, `plaincheck` |
 
 ## Using a package
 
 Require it with Lake's `git` source and the package's directory as `subDir`,
-at the tag `v0.3.0`; each package's README has the exact lines. The packages
+at the tag `v0.4.0`; each package's README has the exact lines. The packages
 require one another by relative path inside this repository, so a tag pins
 all of them together. Requiring several, give every `require` the same tag.
 
@@ -49,7 +52,7 @@ everything at once:
 [[require]]
 name = "formality"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.3.0"
+rev = "v0.4.0"
 ```
 
 and `import Formality`. Requiring one package by `subDir` is the
@@ -91,7 +94,7 @@ the MIT licence (`formality-json-schema/LICENSE-MIT`); those files are
 ## Provenance
 
 This tree is exported from the Formality Project's workspace (revision
-`b75d238cd00d6cec7061d563b967fb264b1dad4b`) by its release tool, which copies exactly the files an
+`0dd9bd4680b52cfacca022178e848c677fd3e0bf`) by its release tool, which copies exactly the files an
 explicit allow-list names, adds the licence material above, and refuses to
 write the tree if a scan for secrets, host names, personal paths or addresses
 finds anything. Contributions are welcome as issues and pull requests here;
