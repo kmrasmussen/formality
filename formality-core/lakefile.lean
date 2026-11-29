@@ -46,7 +46,7 @@ the findings and rolls the environment back), so none reaches an interface.
 package «formality-core» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.4.0"
+  version := v!"0.5.0"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "The Formality method: Spec, the Check suite harness, #mints, #forbid_imports and ModuleView; requires only Lean"
@@ -121,6 +121,15 @@ Globbed so this package's own build produces it, not only an importer's. -/
 @[default_target]
 lean_lib Spec where
   globs := #[.andSubmodules `Spec]
+
+/-- `Formality.BoundedId tag`: a `Nat` below 2^53, the id type every layer
+encodes exactly (SQLite INTEGER, I-JSON number, JavaScript Number); its three
+boundary decoders refuse rather than wrap or clamp. `declare_id X` and `id% n`.
+Globbed so the self-test, which pins the literal limit and the kinds not
+unifying, is built. -/
+@[default_target]
+lean_lib BoundedId where
+  globs := #[.andSubmodules `BoundedId]
 
 /-- `kernel_decide`: `decide +kernel` without the elaborator-side failure
 diagnosis, which is unbounded in memory (Lean 4.35). Used where a kernel

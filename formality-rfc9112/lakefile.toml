@@ -1,7 +1,7 @@
 name = "formality-rfc9112"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.4.0"
+version = "0.5.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 9112 HTTP/1.1 framing on formality-parse: heads, one framing that refuses every ambiguity, chunked, trailers"

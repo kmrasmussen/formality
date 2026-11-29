@@ -1,7 +1,7 @@
 name = "formality-jose"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.4.0"
+version = "0.5.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "JWS, JWK Sets and JWTs (RFC 7515/7517/7518/7519/7638); a VerifiedJwt carries proof its signature checked; links no C"

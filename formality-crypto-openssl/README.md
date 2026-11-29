@@ -91,23 +91,67 @@ lake exe cryptotest      # runs the vectors; exits non-zero on any failure
 ```
 
 The C is compiled with the Lean toolchain's own `leanc`, so no system `cc` is
-needed. OpenSSL and glibc are discovered at configure time: with the two
-environment variables set, their paths are used directly —
+needed. Dependents inherit the link arguments through the `opensslLink`
+response file, so they need no link flags of their own.
+
+## Finding OpenSSL
+
+The lakefile discovers OpenSSL at elaboration, taking the first of these that
+answers:
+
+1. `OPENSSL_DIR` — a prefix with `include/` and `lib/` (or `lib64/`) under it.
+2. `FORMALITY_OPENSSL_DEV` / `FORMALITY_OPENSSL_OUT` — what this tree's flake
+   dev shell exports. They are pinned by `flake.lock` and outrank pkg-config,
+   so a `PKG_CONFIG_PATH` entry cannot quietly name a different OpenSSL than the
+   one the tree is tested against.
+3. `pkg-config openssl` — the distribution's development package, or whatever
+   `PKG_CONFIG_PATH` names.
+4. `nix-build '<nixpkgs>' -A openssl.{dev,out}`, with a GC root per store path
+   under `.nix-gcroots/`.
+
+Whichever answers is printed, once, with the version its headers declare. **The
+floor is OpenSSL 3.5 (LTS)**, and a lower one is refused by name of the version
+found: the bindings themselves need only the 3.0 provider API (`EVP_PKEY_fromdata`),
+so 3.5 is a deliberate restriction to the line this tree states its OpenSSL
+facts over.
+
+### Building without Nix
+
+`libssl-dev` (or `openssl-devel`) and `pkg-config` are enough — the
+distribution's OpenSSL is found by pkg-config, no environment variable needed:
 
 ```
-FORMALITY_OPENSSL_DEV=/path/to/openssl/include-prefix \
-FORMALITY_OPENSSL_OUT=/path/to/openssl/prefix \
+apt install build-essential pkg-config libssl-dev
+pkg-config --modversion openssl     # 3.5.0 or later, or see below
 lake build
+lake exe cryptotest
 ```
 
-— and otherwise `nix-build '<nixpkgs>' -A openssl.dev` (and `openssl.out`,
-`glibc.dev`) is run, with a GC root per store path under `.nix-gcroots/`. So a
-build needs either Nix with a nixpkgs channel or the two variables. Dependents
-inherit the link arguments through the `opensslLink` response file, so they
-need no link flags of their own.
+Debian 12 (bookworm) and Ubuntu 24.04 ship OpenSSL 3.0.x, which the floor
+refuses. There, build 3.5 or newer into a prefix and name it (in an OpenSSL
+source tree):
 
-OpenSSL 3.x is required (the bindings use `EVP_PKEY_fromdata` and the provider
-API, not the 1.1 low-level interfaces).
+```
+./Configure --prefix=/opt/openssl-3.6 --libdir=lib shared
+make -j && make install_sw
+OPENSSL_DIR=/opt/openssl-3.6 lake build
+```
+
+`OPENSSL_DIR` set but unusable is an error, never a silent fallback — the same
+holds for a half-set `FORMALITY_OPENSSL_DEV`/`_OUT` pair.
+
+On a distribution no `nix-build` is run and no glibc include directory is added:
+the compiler's own defaults are right there. If the toolchain's `leanc` cannot
+see them, `FORMALITY_GLIBC_DEV` names one or more include directories or
+prefixes (colon-separated) to pass as `-isystem`.
+
+The discovery is exercised by `bin/discovery-selftest` — seven cases, each
+asserted in both directions, including the empty-`OPENSSL_DIR` refusal and the
+3.5 floor. It is not a gate suite, but the gate does reach this code: the
+generator loads every lakefile through Lake, so regenerating the workspace
+elaborates them and runs the discovery. What neither runs is the C object and
+link jobs, which build this package's C from `native.toml` against the build's
+own OpenSSL repositories. Run the selftest inside `nix develop`.
 
 ## Test data
 
@@ -119,21 +163,21 @@ an empty corpus is a failure, not a skip.
 
 ## Depending on it
 
-`formality-crypto-openssl` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
+`formality-crypto-openssl` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-crypto-openssl"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.4.0"
+rev = "v0.5.0"
 subDir = "formality-crypto-openssl"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-crypto-openssl» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-crypto-openssl"
+require «formality-crypto-openssl» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-crypto-openssl"
 ```
 
 It requires `formality-core`, `formality-crypto`, `formality-rfc4648`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

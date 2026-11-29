@@ -24,21 +24,21 @@ The library itself requires nothing; the `formality-core` requirement is for the
 
 ## Depending on it
 
-`formality-rfc8949` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
+`formality-rfc8949` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-rfc8949"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.4.0"
+rev = "v0.5.0"
 subDir = "formality-rfc8949"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-rfc8949» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-rfc8949"
+require «formality-rfc8949» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-rfc8949"
 ```
 
 It requires `formality-core`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

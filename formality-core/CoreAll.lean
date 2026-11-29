@@ -3,6 +3,7 @@
 
 import Spec
 import Spec.Yields
+import BoundedId
 import Check
 import Check.Race
 import Check.Invocation
@@ -55,6 +56,9 @@ pinned like `Spec` and `Check`; `DiscardedWait` (the command) carries
 
 /-- info: run-time import closure of Spec.Yields clear of [Lean, Lake] -/
 #guard_msgs in #forbid_runtime_imports from Spec.Yields : Lean Lake
+
+/-- info: run-time import closure of BoundedId clear of [Lean, Lake] -/
+#guard_msgs in #forbid_runtime_imports from BoundedId : Lean Lake
 
 /-- info: run-time import closure of Check clear of [Lean, Lake] -/
 #guard_msgs in #forbid_runtime_imports from Check : Lean Lake

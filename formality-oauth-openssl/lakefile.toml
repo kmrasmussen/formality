@@ -1,0 +1,68 @@
+name = "formality-oauth-openssl"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.5.0"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "The OpenSSL host of formality-oauth: the native token checks and certificate mints, and their suite"
+# formality-oauth-openssl — the native host of the OAuth 2.x layer.
+#
+# formality-oauth is C-free: its certificates are stated over
+# `Jose.VerifiedJwt` (which only `Jose.verifyBy` mints, over any crypto host)
+# and its hashes and comparisons take formality-crypto's backends. What
+# remains OpenSSL-specific is one step — `Jose.verify`, the in-process
+# evaluator — and every function that names it: the token-string checks, the
+# DPoP header-key check, the native certificate mints, and the suite that
+# exercises them against real RS256 tokens.
+#
+# The host's modules are `OauthOpenssl.*`, a root of their own: Lean resolves
+# a module's root component to ONE `LEAN_PATH` entry, so two packages cannot
+# share a root. Namespaces did not change — `Oauth.DPoP.verify` is still in
+# `namespace Oauth.DPoP`, declared by `OauthOpenssl.Rfc.Rfc9449`.
+#
+# The OpenID Connect layer's native checks need the same one step, and are a
+# package of their own: the two layers' declarations live in `Oauth.*` and
+# `Oidc.*`, and a package has one module root.
+defaultTargets = ["OauthOpenssl", "authtest"]
+
+[leanOptions]
+autoImplicit = false
+# Warnings are errors, so a build can never persist a lint entry. Lean records
+# every linter warning in the module's .olean with the ABSOLUTE source path
+# Lake passed on the command line (`Lean.Linter.lintLogExt`, carrying
+# `m.fileName`), so one warning makes the .olean — and every importer's cache
+# key — a function of the directory it was built in. A warning-free package
+# has no such entry, so its outputs do not depend on where it was built.
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-oauth"
+path = "../formality-oauth"
+
+[[require]]
+name = "formality-jose-openssl"
+path = "../formality-jose-openssl"
+
+[[require]]
+name = "formality-crypto-openssl"
+path = "../formality-crypto-openssl"
+
+[[require]]
+name = "formality-rfc4648"
+path = "../formality-rfc4648"
+
+[[lean_lib]]
+name = "OauthOpenssl"
+roots = ["OauthOpenssl"]
+globs = ["OauthOpenssl", "OauthOpenssl.+"]
+
+# The OAuth suite. It exercises the native checks against real RS256, ES256
+# and HS256 material, so it lives here rather than in the C-free package.
+[[lean_exe]]
+name = "authtest"
+root = "OauthTest"
+srcDir = "test/oauth"

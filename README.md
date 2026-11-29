@@ -1,4 +1,4 @@
-# The Formality Project — v0.4.0
+# The Formality Project — v0.5.0
 
 Lean 4 libraries where the guarantees are theorems: total parsers, standards
 implemented clause by clause with the clauses as kernel-checked statements,
@@ -30,11 +30,14 @@ the axioms they rest on, and — as plainly — what is not proved.
 | [`formality-crypto-openssl`](formality-crypto-openssl/README.md) | The OpenSSL host of the crypto interface: HMAC-SHA256, SHA-256, HKDF, constant-time comparison, AEAD, RS256 and ES256 over `@[extern]` bindings, each tied to its specification by a named axiom, with the published vectors that check the answers. | `cryptotest` |
 | [`formality-jose-openssl`](formality-jose-openssl/README.md) | The OpenSSL host of JOSE: RS256 and ES256 signature checks answered by OpenSSL, the verification of a JWS under the key its own header carries, the native signer, and the published ES256 vectors run through the JWS path. | `josetest` |
 | [`formality-tls`](formality-tls/README.md) | A TLS client over OpenSSL: a connection you read and write, peer verification by default and unskippable without a test-only capability, the policy and the read model as pure Lean with their theorems, and the one stated assumption about OpenSSL named for `#print axioms`. | `hostcheck`, `policyaudit`, `plaincheck` |
+| [`formality-oauth`](formality-oauth/README.md) | OAuth 2.x, one module per RFC: the client's authorization-code flow (RFC 6749), PKCE (RFC 7636), authorization-server and protected-resource metadata (RFC 8414, RFC 9728), the iss parameter (RFC 9207), JWT access tokens (RFC 9068), introspection (RFC 7662), JWT client assertions (RFC 7523) and DPoP (RFC 9449), as pure functions over typed values. |  |
+| [`formality-oauth-rs`](formality-oauth-rs/README.md) | The OAuth resource-server role, pure: the RFC 9728 document, the RFC 6750 bearer decision and its challenge, the RFC 9068 and RFC 7662 judges, and the certificate a request is admitted under. |  |
+| [`formality-oauth-openssl`](formality-oauth-openssl/README.md) | The OpenSSL host of the OAuth 2.x layer: the native token checks and certificate mints (RFC 9068, 7662, 7523 and 9449), verification under the authorization server's published keys, and the suite that exercises them against real RS256, ES256 and HS256 material. | `authtest` |
 
 ## Using a package
 
 Require it with Lake's `git` source and the package's directory as `subDir`,
-at the tag `v0.4.0`; each package's README has the exact lines. The packages
+at the tag `v0.5.0`; each package's README has the exact lines. The packages
 require one another by relative path inside this repository, so a tag pins
 all of them together. Requiring several, give every `require` the same tag.
 
@@ -52,7 +55,7 @@ everything at once:
 [[require]]
 name = "formality"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.4.0"
+rev = "v0.5.0"
 ```
 
 and `import Formality`. Requiring one package by `subDir` is the
@@ -94,7 +97,7 @@ the MIT licence (`formality-json-schema/LICENSE-MIT`); those files are
 ## Provenance
 
 This tree is exported from the Formality Project's workspace (revision
-`0dd9bd4680b52cfacca022178e848c677fd3e0bf`) by its release tool, which copies exactly the files an
+`302829eb19e046c2343e4833228c6a82ea4f63e4`) by its release tool, which copies exactly the files an
 explicit allow-list names, adds the licence material above, and refuses to
 write the tree if a scan for secrets, host names, personal paths or addresses
 finds anything. Contributions are welcome as issues and pull requests here;

@@ -37,7 +37,24 @@ Not done: no bound on a call's total duration (timeouts are per operation), no A
 
 ## Building and using
 
-The lakefile discovers OpenSSL at elaboration. Inside a Nix shell that sets `FORMALITY_OPENSSL_DEV` and `FORMALITY_OPENSSL_OUT` it takes them; otherwise it asks `nix-build '<nixpkgs>' -A openssl.{dev,out}`, which also writes GC roots under `.nix-gcroots/`. The C is compiled with the Lean toolchain's own `leanc`, so no system `cc` is needed.
+The lakefile discovers OpenSSL at elaboration, taking the first of these that
+answers: `OPENSSL_DIR` (a prefix with `include/` and `lib/`), the dev shell's
+`FORMALITY_OPENSSL_DEV`/`FORMALITY_OPENSSL_OUT` pair (pinned by `flake.lock`,
+and ahead of pkg-config so a stray `PKG_CONFIG_PATH` cannot pick a different
+OpenSSL), `pkg-config openssl`, and last `nix-build '<nixpkgs>' -A
+openssl.{dev,out}`, which writes GC roots under `.nix-gcroots/`. Whichever
+answers is printed once with the version its headers declare; **the floor is
+OpenSSL 3.5 (LTS)** and an older one is refused by name of the version found.
+The C is compiled with the Lean toolchain's own `leanc`, so no system `cc` is
+needed.
+
+**Building without Nix.** `pkg-config` plus the distribution's `libssl-dev` (or
+`openssl-devel`) is enough — no `nix-build` runs and the compiler's own glibc
+headers are used. Debian 12 and Ubuntu 24.04 ship OpenSSL 3.0.x, which is below
+the floor: build 3.5 into a prefix and set `OPENSSL_DIR=/path/to/prefix`.
+`formality-crypto-openssl/README.md` has the full recipe, and
+`formality-crypto-openssl/bin/discovery-selftest` runs the discovery's seven
+cases against both packages' lakefiles.
 
 ```
 lake build                 # every library, and the policy audit
@@ -56,21 +73,21 @@ An executable that imports this package links the OpenSSL it was built against: 
 
 ## Depending on it
 
-`formality-tls` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.4.0`
+`formality-tls` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-tls"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.4.0"
+rev = "v0.5.0"
 subDir = "formality-tls"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-tls» from git "https://github.com/kmrasmussen/formality" @ "v0.4.0" / "formality-tls"
+require «formality-tls» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-tls"
 ```
 
 It requires `formality-core`, `formality-rfc3986`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

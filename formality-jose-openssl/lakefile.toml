@@ -1,7 +1,7 @@
 name = "formality-jose-openssl"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.4.0"
+version = "0.5.0"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "JOSE verification and signing answered by OpenSSL: Jose.verify, header-jwk verification, suite"
