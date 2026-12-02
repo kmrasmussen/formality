@@ -1,0 +1,33 @@
+name = "formality-graph"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Finite directed graphs, and DAGs whose acyclicity is a field carried by a rank certificate"
+defaultTargets = ["Graph", "graphtest"]
+
+# formality-graph — finite directed graphs, and DAGs whose acyclicity is a
+# field rather than a hope.
+#
+# Pure Lean: no FFI, no C. The one dependency is formality-core, for the
+# `Formality.Spec` structure and the `Check` harness the test suite reports
+# through. It is deliberately the LOWEST sensible layer: nothing here knows
+# about git, migrations, web routes or flashcards, so every package in the tree
+# that keeps a DAG can depend on it without pulling anything else in.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[lean_lib]]
+name = "Graph"
+
+# The suite's root is `Graph.Test.Main`, not `Test` — several packages in this
+# workspace already declare a root named `Test`, and on a shared `LEAN_PATH`
+# one shadows another.
+[[lean_exe]]
+name = "graphtest"
+root = "Graph.Test.Main"

@@ -1,0 +1,39 @@
+name = "formality-effects-doc"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "The effects document a listing publishes: one Effects.Doc and one JSON projection, for HTTP and MCP alike"
+# formality-effects-doc — `Effects.Doc`, what a server says about what a handler or
+# tool may do, and its single JSON projection. Above formality-effects
+# (which has no JSON: its wire is CBOR) and formality-rfc8259 (the JSON value); below
+# every protocol that publishes a footprint (Ndugueo's `x-formality-effects`, MCP's
+# `_meta`). Pure Lean, no C.
+defaultTargets = ["EffectsDoc", "effectsdoctest"]
+
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-effects"
+path = "../formality-effects"
+
+[[require]]
+name = "formality-rfc8259"
+path = "../formality-rfc8259"
+
+# Module root `EffectsDoc`, namespace `Effects` (a package cannot share a module
+# root with formality-effects' `Effects`).
+[[lean_lib]]
+name = "EffectsDoc"
+roots = ["EffectsDoc", "EffectsDoc.All"]
+
+[[lean_exe]]
+name = "effectsdoctest"
+root = "EffectsDocTest"
+srcDir = "test"

@@ -1,7 +1,7 @@
 name = "formality-rfc4648"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.5.0"
+version = "0.6.1"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 4648 base16, base32 and base64: one encoder and one strict, canonical decoder, proved; imports only Lean core"

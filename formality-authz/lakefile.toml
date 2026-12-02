@@ -1,0 +1,70 @@
+name = "formality-authz"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Authorization model: RAR grants, typed consent, a PEP under a verified token, budgets, delegation that only narrows"
+# C-free by design: the protocol packages run on Workers, so this one links no C.
+# The model requires no database and no OpenSSL host: the SQL binding (`Authz.Sql`,
+# family revocation, the differential oracle, the race test) is a separate package's,
+# which requires this one.
+# `AuthzExample` is a default target ON PURPOSE: it holds the `#guard_msgs`
+# compile-time refusals and the pinned `#print axioms` audit. Without it here,
+# `lake build` would never elaborate them.
+defaultTargets = ["Authz", "AuthzExample", "authztest"]
+
+# `Check` and `Formality.Spec`.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# Since 2026-10-14 the PEP's runner takes
+# `Oauth.AccessToken.VerifiedAccess`, the certificate a resource server's token
+# check produces, instead of a bare `Grant`; and grant rows are decoded through
+# the registry, which reads `Jose.JsonValue` (`Oauth.JsonValue` until the
+# JOSE/OIDC split, 2026-10-15). So the model sits above the protocol layer --
+# and, since the OAuth/JOSE host split, above its C-free half only: the
+# native token check is the host package's. It sits on OAuth and
+# JOSE ONLY, never on OIDC or the sign-in glue (a recorded design decision);
+# `#forbid_imports` in `Authz.lean` holds it to that.
+[[require]]
+name = "formality-oauth"
+path = "../formality-oauth"
+
+[[require]]
+name = "formality-jose"
+path = "../formality-jose"
+
+# `Effects.Footprint`: the set algebra (`Subsumes`, union) of an operation's
+# effect-kind index is the effects package's — one order theory for OS
+# capabilities and application effect kinds alike (2026-10-18).
+[[require]]
+name = "formality-effects"
+path = "../formality-effects"
+
+# `Graph.Digraph.reaches`: an application's scope hierarchy (`Authz.ScopeOrder`)
+# is the reflexive-transitive closure of its declared generators, decided by
+# the graph layer's reachability — complete on every finite digraph, cycles
+# included (2026-10-20).
+[[require]]
+name = "formality-graph"
+path = "../formality-graph"
+
+[[lean_lib]]
+name = "Authz"
+# `Authz.All` is the plain audit root (`#forbid_imports`) and the
+# gate's census root; `Authz` itself is a module.
+roots = ["Authz", "Authz.All"]
+
+[[lean_lib]]
+name = "AuthzExample"
+
+# Root is `Authz.Test.Main`, not `Test`: several packages in this tree declare
+# a root literally named `Test` and one shadows another on a shared LEAN_PATH.
+[[lean_exe]]
+name = "authztest"
+root = "Authz.Test.Main"

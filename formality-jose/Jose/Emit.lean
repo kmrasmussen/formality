@@ -123,7 +123,7 @@ theorem asIntegralNat?_eq_some_iff {v : JsonValue} {n : Nat} :
       simpa using hcast
     have hbeq : (((n : Int) * (10 : Int) ^ e) % (10 : Int) ^ e == 0) = true := by
       simp [hmod]
-    simp only [asIntegralNat?, hbeq, ite_true, hdiv, if_pos hb', Int.toNat_natCast]
+    simp only [asIntegralNat?, hbeq, ite_true, hdiv, ite_eq_left hb', Int.toNat_natCast]
 
 /-- **The integer reader reads back what an emitter wrote** — `asNat?`'s
 read-back, for the by-value reader. -/

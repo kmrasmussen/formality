@@ -388,7 +388,7 @@ dependent package's `decide` can reduce it — a claims fixture whose `sub` is a
 theorem eq_iff_value {a b : StringOrUri} : a = b ↔ a.value = b.value :=
   ⟨fun e => congrArg StringOrUri.value e, fun h => by cases a; cases b; simp_all⟩
 
-@[expose] instance : DecidableEq StringOrUri := fun a b =>
+instance : DecidableEq StringOrUri := fun a b =>
   match decEq a.value b.value with
   | isTrue h => isTrue (eq_iff_value.mpr h)
   | isFalse h => isFalse (fun e => h (eq_iff_value.mp e))

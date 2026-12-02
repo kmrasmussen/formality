@@ -48,7 +48,7 @@ error: Tactic `decide` proved that the proposition
 is false
 -/
 #guard_msgs in
-def tOver : TenantId := id% 9007199254740992
+example /- tOver -/ : TenantId := id% 9007199254740992
 
 /- The measured Lean 4.35 limit: a bare numeral does not elaborate. If this
 pin breaks because it now does, check that the instance that made it is not a
@@ -63,7 +63,7 @@ due to the absence of the instance above
 Hint: Type class instance resolution failures can be inspected with the `set_option trace.Meta.synthInstance true` command.
 -/
 #guard_msgs in
-def tBare : TenantId := (5 : TenantId)
+example /- tBare -/ : TenantId := (5 : TenantId)
 
 /-! ## Two id kinds do not unify -/
 

@@ -1,4 +1,4 @@
-# The Formality Project — v0.5.0
+# The Formality Project — v0.6.1
 
 Lean 4 libraries where the guarantees are theorems: total parsers, standards
 implemented clause by clause with the clauses as kernel-checked statements,
@@ -33,11 +33,28 @@ the axioms they rest on, and — as plainly — what is not proved.
 | [`formality-oauth`](formality-oauth/README.md) | OAuth 2.x, one module per RFC: the client's authorization-code flow (RFC 6749), PKCE (RFC 7636), authorization-server and protected-resource metadata (RFC 8414, RFC 9728), the iss parameter (RFC 9207), JWT access tokens (RFC 9068), introspection (RFC 7662), JWT client assertions (RFC 7523) and DPoP (RFC 9449), as pure functions over typed values. |  |
 | [`formality-oauth-rs`](formality-oauth-rs/README.md) | The OAuth resource-server role, pure: the RFC 9728 document, the RFC 6750 bearer decision and its challenge, the RFC 9068 and RFC 7662 judges, and the certificate a request is admitted under. |  |
 | [`formality-oauth-openssl`](formality-oauth-openssl/README.md) | The OpenSSL host of the OAuth 2.x layer: the native token checks and certificate mints (RFC 9068, 7662, 7523 and 9449), verification under the authorization server's published keys, and the suite that exercises them against real RS256, ES256 and HS256 material. | `authtest` |
+| [`formality-api-compat`](formality-api-compat/README.md) | When an old peer of a JSON API still talks to a new one: the wire-shape model, a checker proved sound (an empty problem list means no old value is refused), adapters for a breaking edge with every loss stated, and the publication rule — requests as validated, responses open. |  |
+| [`formality-effects`](formality-effects/README.md) | Typed effect disciplines: a capability-indexed wrapper over `IO` with confinement proved against a world model, and a program as data over a signature, with its interpreters, the CBOR wire across a host boundary, and a proof that every interleaving of one-store-operation requests is some sequential run. | `effectstest`, `steptest` |
+| [`formality-effects-doc`](formality-effects-doc/README.md) | The effects document a listing publishes: what a handler or tool may do, as one `Effects.Doc` with one JSON projection, shared by HTTP and MCP descriptions. | `effectsdoctest` |
+| [`formality-graph`](formality-graph/README.md) | Finite directed graphs, and DAGs whose acyclicity is a field: reachability, the edge decision with its rank certificate, bounded searches proved complete under the rank, and graphs queried one node at a time. | `graphtest` |
+| [`formality-authz`](formality-authz/README.md) | The authorization model: rich authorization details as a grant, consent as typed clauses, a policy enforcement point whose writes run only under a verified access token, budgets in an append-only ledger, and delegation that only narrows. | `authztest` |
+| [`formality-html`](formality-html/README.md) | The stack's HTML renderer: a document type whose text is escaped by construction, a URL type with no dangerous scheme, a DSL whose tag and attribute names the elaborator checks, and a typed form builder, with the guarantees stated as theorems. | `htmltest` |
+| [`formality-http-client`](formality-http-client/README.md) | Outbound HTTP: endpoints by provenance, credentials bound to an audience, every request bounded in bytes and in time, the exchange as an effect program, and an HTTP/1.1 client over TLS that never dials without verifying. | `httpclienttest`, `clientcheck` |
+| [`formality-oauth-rs-openssl`](formality-oauth-rs-openssl/README.md) | The OAuth resource server's native host: the OpenSSL bearer check proved to be the pure judge, the RFC 7662 introspection client, and the admission between local verification and introspection. |  |
+| [`formality-orm`](formality-orm/README.md) | Compile-time-typed SQL, with no C: a table's column list as one Lean value from which the CREATE TABLE text, the SELECT text, the row's type and the row decoder's access pattern are all computed, with the decoder/projection agreement, the transaction semantics and the drift rules stated as theorems; backends are separate packages. |  |
+| [`ndugueo`](ndugueo/README.md) | The web framework's app layer: typed routes whose JSON codecs, schema and OpenAPI entry come from one type, a dispatcher that is a value, declared header and cookie reads, configuration with no defaults, and the dispatcher's rules as theorems. | `apitest`, `stringly` |
+| [`ndugueo-native`](ndugueo-native/README.md) | The native host of an Ndugueo app: the app served over Lean's own HTTP/1.1 server on libuv's TCP, the theorems about the handler's own output, wire suites that check the bytes on a real socket. | `methodtest`, `statustest`, `streamtest` |
+| [`formality-orm-sqlite`](formality-orm-sqlite/README.md) | formality-orm on SQLite: the row decoder over a leansqlite statement, a locked connection with transactions, retry and metering, the async bridge, and the boot-time drift check against a real file. | `txnrace` |
+| [`formality-authz-sqlite`](formality-authz-sqlite/README.md) | The authorization model on SQLite: the policy enforcement point bound to one transaction (grant row, ledger and decision together), family revocation, and a differential oracle that runs the model and the database on the same plans. | `authzsqlitetest`, `authzrace`, `authzdiff` |
+| [`ndugueo-sqlite`](ndugueo-sqlite/README.md) | Ndugueo on SQLite: the database wrapper over leansqlite, an app's effect capabilities from formality-orm connections, the notes app's handlers and their test. | `dbtest` |
+| [`formality-rfc9396`](formality-rfc9396/README.md) | RFC 9396 Rich Authorization Requests: authorization_details as typed values, a registry of types with dispatch by type, the attenuation preorder and the stored-decoding rule, proved. |  |
+| [`formality-mcp`](formality-mcp/README.md) | The Model Context Protocol, revision 2026-07-28: the protocol core (messages, tools, dispatcher, streamable HTTP and stdio), its client, the delegated-write contract, the authorization core, the tool surface in the API-compatibility model, and an HTTP/TLS client. | `mcptest` |
+| [`ndugueo-mcp`](ndugueo-mcp/README.md) | The Model Context Protocol on the web framework: the Streamable HTTP endpoint as a typed route, the endpoint as a program, the per-tool policy-enforcement point and its native host, the resource-server role's Ndugueo half, and the demo and conformance servers. | `mcpndugueotest`, `rstest` |
 
 ## Using a package
 
 Require it with Lake's `git` source and the package's directory as `subDir`,
-at the tag `v0.5.0`; each package's README has the exact lines. The packages
+at the tag `v0.6.1`; each package's README has the exact lines. The packages
 require one another by relative path inside this repository, so a tag pins
 all of them together. Requiring several, give every `require` the same tag.
 
@@ -55,7 +72,7 @@ everything at once:
 [[require]]
 name = "formality"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.5.0"
+rev = "v0.6.1"
 ```
 
 and `import Formality`. Requiring one package by `subDir` is the
@@ -97,7 +114,7 @@ the MIT licence (`formality-json-schema/LICENSE-MIT`); those files are
 ## Provenance
 
 This tree is exported from the Formality Project's workspace (revision
-`302829eb19e046c2343e4833228c6a82ea4f63e4`) by its release tool, which copies exactly the files an
+`94edceaa89e296cf6b8e3f64345772950a9dbeb6`) by its release tool, which copies exactly the files an
 explicit allow-list names, adds the licence material above, and refuses to
 write the tree if a scan for secrets, host names, personal paths or addresses
 finds anything. Contributions are welcome as issues and pull requests here;

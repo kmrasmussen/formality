@@ -69,13 +69,22 @@ every algorithm, `typ` and `kid`: what `printD` of `leanJson` wrote until
 2026-11-11. `mkObj` sorts the members and `members` is in sorted order
 (`alg`, `kid`, `typ`), so the two printers write one string. This is why
 tokens did not change (an authorization server's `signingInput_legacy` rests on
-it). -/
-theorem JwsHeader.text_eq_printD (a : Alg) (h : JwsHeader) :
+it).
+
+**Only for a header without `jwk`** (`hj`): every header the `Lean.Json`
+emitter wrote had none, and for one that has it the two printers DISAGREE —
+`mkObj` would sort the key's own members (`crv`, `kid`, …), while a JWK is
+written in `PublicJwk.members`' order, the order a JWK Set carries. A DPoP
+proof (2026-11-29) is the first header with a `jwk`; it has no legacy bytes
+to match. -/
+theorem JwsHeader.text_eq_printD (a : Alg) (h : JwsHeader) (hj : h.jwk = none) :
     h.text a = Rfc8259.printD (h.leanJson a) := by
   have hp : Rfc8259.JsonValue.print (h.value a) = some (Rfc8259.printD (h.leanJson a)) := by
-    obtain ⟨typ, kid⟩ := h
+    obtain ⟨typ, kid, jwk⟩ := h
+    simp only at hj
+    subst hj
     cases typ <;> cases kid <;>
-      simp only [JwsHeader.value, JwsHeader.members, JwsHeader.opt, JwsHeader.leanJson,
+      simp only [JwsHeader.value, JwsHeader.members, JwsHeader.opt, JwsHeader.optJwk, JwsHeader.leanJson,
         JwsHeader.leanOpt, Rfc8259.mkObj_eq_obj,
         List.nil_append, List.cons_append,
         Rfc8259.printD_eq, Rfc8259.print_eq, Rfc8259.JsonValue.print_eq,

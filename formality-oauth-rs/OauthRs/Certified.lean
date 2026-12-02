@@ -118,6 +118,51 @@ def expiresAt : Certified t → Nat
   | .verified v => v.claims.exp
   | .introspected i => i.claims.exp
 
+/-- **The instant the token was judged at** (Unix seconds): the instant a
+local verification read (`verifiedAt`, the request's time when the route's
+guard minted it), or the instant the resource server asked the authorization
+server (`askedAt`). Every certificate records it, so a consumer can ask WHEN
+the caller was admitted, not only who. -/
+def checkedAt : Certified t → Nat
+  | .verified v => v.verifiedAt
+  | .introspected i => i.askedAt
+
+/-- **What was left of the token when it was judged** (seconds): `exp` minus
+the instant of the check. What a consumer that holds the caller's authority
+for a while — a stream — may hold it for, and no longer. Zero for a locally
+verified token admitted inside the verifier's leeway past `exp`. -/
+def remaining (c : Certified t) : Nat := c.expiresAt - c.checkedAt
+
+/-- **The certificate was checked for a request at `now`, not before it**:
+its check happened at or after the request's instant. A locally verified
+token is checked AT the request's instant (the guard reads the dispatcher's
+one reading); an introspection answer is asked for after the request arrived,
+so its `askedAt` is that instant or later. A certificate checked for an
+EARLIER request — cached, kept in an environment, carried over to the next
+call — has `checkedAt < now` and fails it.
+
+Why `≤` and not `=`: an introspection round trip takes time, and its
+`askedAt` is the resource server's own reading when it asked; demanding
+equality with the request's instant would refuse a correct admission whenever
+the round trip crossed a second boundary. How long an answer may be acted on
+after it was asked is a separate rule, the deployment's `AnswerWindow`
+(`Oauth.Introspection.Fresh`), checked by the PEP at the instant it acts. -/
+def CheckedSince (c : Certified t) (now : Nat) : Prop := now ≤ c.checkedAt
+
+instance (c : Certified t) (now : Nat) : Decidable (c.CheckedSince now) :=
+  inferInstanceAs (Decidable (now ≤ c.checkedAt))
+
+/-- **An introspected token had time left when the resource server asked**:
+the answer is refused at or after `exp` (`IntrospectedAccess.fresh`), so its
+`remaining` is positive. A locally verified one may have none (its check
+admits a leeway past `exp`, `VerifiedAccess.fresh`). -/
+theorem remaining_pos_introspected {identity : RsIdentity} {keys : Jose.JwkSet} {window : AnswerWindow}
+    (i : IntrospectedAccess keys identity dec) :
+    0 < (Certified.introspected (window := window) i).remaining := by
+  have := i.fresh
+  simp only [remaining, expiresAt, checkedAt]
+  omega
+
 end Certified
 
 end Oauth.ResourceServer

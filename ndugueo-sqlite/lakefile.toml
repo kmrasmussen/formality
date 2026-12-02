@@ -1,0 +1,87 @@
+name = "ndugueo-sqlite"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Ndugueo on SQLite: the Db wrapper and effect capabilities from formality-orm connections, over leansqlite"
+# ndugueo-sqlite — the native database half of Ndugueo.
+#
+# The framework core links no C. Before the split
+# `ndugueo` itself required `leansqlite` and `formality-orm-sqlite` and kept SQLite
+# OUT of its builds only through the import graph — so a host whose wasm
+# module has no use for SQLite still resolved and linked C through its
+# dependency on `ndugueo`. What needs a database is this
+# package, and it requires the core, never the other way round; another storage
+# backend plugs in BESIDE it.
+#
+# Modules are `NdugueoSqlite.*` (one root of their own: Lean resolves a module's
+# first component to ONE `LEAN_PATH` entry, so two packages cannot share
+# `Ndugueo`), and `NotesApp.*`, a library of note handlers that needs
+# `Ndugueo.Db`. Namespaces did not change — `Ndugueo.Db`,
+# `Ndugueo.EffectDb.caps`, `Ndugueo.EffectDb.sqliteSerializableWrites` are the
+# names they always were — so no theorem was renamed.
+defaultTargets = ["NdugueoSqlite", "NotesApp", "dbtest"]
+
+# The SQLite binding. A direct require: lake links a package's `extern_lib` into
+# the executables of its direct dependents only reliably when it is required
+# directly (lean4#15798).
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "leansqlite"
+git = "https://github.com/leanprover/leansqlite"
+rev = "v4.35.0"
+
+# The framework core: `Ndugueo.Effect`, `.EffectHost`, `.Async`, `.Error`,
+# `.Deriving`. It does not require this package.
+[[require]]
+name = "ndugueo"
+path = "../ndugueo"
+
+# `Check` (the suite's typed outcome) and `ImportGuard`.
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# `Effects.Outside` and `Effects.World`, which the one axiom is stated over.
+[[require]]
+name = "formality-effects"
+path = "../formality-effects"
+
+# `Orm.Reads`, `Orm.Txn`: the operations a capability runs.
+[[require]]
+name = "formality-orm"
+path = "../formality-orm"
+
+# The native backend: `Orm.Conn`, which `Reader`/`Writer` are built from.
+[[require]]
+name = "formality-orm-sqlite"
+path = "../formality-orm-sqlite"
+
+# `NdugueoSqlite.All` is a root and `NdugueoSqlite` a default target, so every
+# build runs its `#forbid_runtime_imports` pins.
+[[lean_lib]]
+name = "NdugueoSqlite"
+roots = ["NdugueoSqlite", "NdugueoSqlite.All"]
+
+# The notes app's handlers (the app layer), as a library: `examples`' `notes`
+# executable serves them, and the TypeScript client's generator and suite use them
+# as their app fixture. The root is named because there is no `NotesApp.lean`.
+[[lean_lib]]
+name = "NotesApp"
+roots = ["NotesApp.Notes"]
+
+[[lean_exe]]
+name = "dbtest"
+root = "DbTest"
+srcDir = "test"
+
+# **No demo executable.** `notes` (the notes app served natively) moved to the
+# `examples` package, and with it the
+# `ndugueo-native` require this package carried for that one executable — so a
+# library of note handlers no longer drags the native host, and its server, into
+# every dependent. `NotesApp.Notes` STAYS: it is a library the TypeScript client
+# imports as its app fixture, and a module two packages import is a library
+# whatever the demo that first needed it was.

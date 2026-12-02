@@ -1,0 +1,56 @@
+name = "formality-oauth-rs-openssl"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "The OAuth resource server's native host: the OpenSSL bearer check and the RFC 7662 introspection client"
+# formality-oauth-rs-openssl — what the pure resource-server role
+# (formality-oauth-rs) leaves to a host (2026-11-22):
+# the bearer check under OpenSSL, proved to be the pure judge over `Jose.verify`
+# (`verifyPublishedBearer_judge`); the introspection client that dials the
+# authorization server (`HttpClient.Live`); and the admission choosing between
+# them (`Admission`, `Pending.establish`). No web framework: the Ndugueo guard
+# is ndugueo-mcp's. Module root `OauthRsOpenssl` (two packages cannot share a
+# root); namespace `Oauth.ResourceServer`, as the pure package's.
+defaultTargets = ["OauthRsOpenssl"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# The pure role this hosts.
+[[require]]
+name = "formality-oauth-rs"
+path = "../formality-oauth-rs"
+
+[[require]]
+name = "formality-oauth"
+path = "../formality-oauth"
+
+# `VerifiedAccess.verifyPublishedBearer`, `Jose.verify` under the AS's keys.
+[[require]]
+name = "formality-oauth-openssl"
+path = "../formality-oauth-openssl"
+
+# `Crypto.unixNow` (the introspection client's `askedAt`).
+[[require]]
+name = "formality-crypto-openssl"
+path = "../formality-crypto-openssl"
+
+# The introspection client's transport: `Tls.Peer`, dialled by `HttpClient.Live`.
+[[require]]
+name = "formality-tls"
+path = "../formality-tls"
+
+[[require]]
+name = "formality-http-client"
+path = "../formality-http-client"
+
+[[lean_lib]]
+name = "OauthRsOpenssl"
+roots = ["OauthRsOpenssl", "OauthRsOpenssl.All"]

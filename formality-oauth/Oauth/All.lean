@@ -191,6 +191,24 @@ info: run-time import closure of Oauth.Rfc.Rfc9449 clear of [CryptoOpenssl.Sha25
 #guard_msgs in
 #forbid_runtime_imports from Oauth.Rfc.Rfc9449 : CryptoOpenssl.Sha256.Openssl CryptoOpenssl.Hmac CryptoOpenssl.Prim.Openssl
 
+/-! **The client's proof builder** (`Oauth.Rfc.Rfc9449.Proof`, W5, 2026-11-29)
+links no OpenSSL host and not `Crypto.Hmac`: its agreement theorem is in
+`Oauth.Rfc.Rfc9449.ProofTheory`, a module no run-time path imports, so a
+client that makes proofs does not link what that proof's lemmas do (the HMAC
+chain described below). Its closure does hold `Jose.Theory.Read` (the JWS
+signer's own reader lemmas, through `Jose.Rfc.Rfc7515.Sign`), so the pin names
+`Crypto.Hmac` rather than the whole `Jose.Theory` root — a first version named
+the root and the pin refused the signer itself (seen failing 2026-11-29). -/
+
+/--
+info: run-time import closure of Oauth.Rfc.Rfc9449.Proof clear of [CryptoOpenssl.Sha256.Openssl,
+ CryptoOpenssl.Hmac,
+ CryptoOpenssl.Prim.Openssl,
+ Crypto.Hmac]
+-/
+#guard_msgs in
+#forbid_runtime_imports from Oauth.Rfc.Rfc9449.Proof : CryptoOpenssl.Sha256.Openssl CryptoOpenssl.Hmac CryptoOpenssl.Prim.Openssl Crypto.Hmac
+
 /-! `Oauth.Rfc.Rfc9449.Resource` does reach `Crypto.Hmac`, but not for SHA-256:
 `→ Oauth.Rfc.Rfc9449.Theory → Jose.Theory.HeaderJwk → Jose.Theory →
 Crypto.Hmac`, a proof-only import chain (Jose.Theory's HS256 forgery

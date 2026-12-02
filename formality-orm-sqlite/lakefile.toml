@@ -1,0 +1,90 @@
+name = "formality-orm-sqlite"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "formality-orm on SQLite: the native backend over leansqlite, the connection, the async bridge and the drift check"
+# formality-orm-sqlite — the native half of formality-orm.
+#
+# formality-orm is C-free: table declarations, `Statement`/`Row`/`Decode`-free
+# `Txn`, the backend interface and every theorem about them name no database
+# (split out on 2026-11-22). What needs leansqlite — reading a row
+# through a `Stmt`, executing a statement, `Conn`, the async bridge, the drift
+# check against a real file — is this package, and it requires the core, never
+# the other way round. A Cloudflare Worker's storage backend plugs in BESIDE
+# this one (a Worker backend runs `Orm.transact` over a Durable
+# Object's SQLite) and requires the core alone.
+#
+# The modules are `OrmSqlite.*`, a root of their own: Lean resolves a module's
+# root component to ONE `LEAN_PATH` entry, so two packages cannot share `Orm`.
+# Namespaces did not change — `Orm.Conn` is still in `namespace Orm`, declared
+# by `OrmSqlite.Run`.
+#
+# `OrmSqliteExample` is a default target ON PURPOSE: it contains the `#guard_msgs`
+# negative tests (the compile-error assertions), which are the project's key
+# deliverable. Without it here, `lake build` would build only what an
+# executable's imports reach and the compile-error assertions are never checked.
+#
+# The three demo/check executables that were here — `ormsqlite-demo`,
+# `ormsqlite-async`, `driftwrite` — are the `examples` package's since
+# 2026-11-22. `txnrace` stays: it reproduces the
+# library's own races against a real file and has nothing to show.
+defaultTargets = ["OrmSqlite", "OrmSqliteExample", "txnrace"]
+
+# The SQLite binding. A direct require, and the only one: the core has none.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "leansqlite"
+git = "https://github.com/leanprover/leansqlite"
+rev = "v4.35.0"
+
+# `Check`, `Check.Race` and `Formality.Spec`.
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-orm"
+path = "../formality-orm"
+
+# `OrmSqlite.All` is a root, and `OrmSqlite` a default target, so the build runs
+# its `#forbid_runtime_imports` pin: no module imports it.
+[[lean_lib]]
+name = "OrmSqlite"
+roots = ["OrmSqlite", "OrmSqlite.All"]
+
+[[lean_lib]]
+name = "OrmSqliteExample"
+
+# **No demo or check executable.** `ormsqlite-demo` (the nine drift cases
+# asserted, the CRUD walk printed), `ormsqlite-async` (the `ContextAsync`
+# bridge demonstrated) and `driftwrite` (the boot-gate write check) moved to the
+# `examples` package on 2026-11-23, where they are
+# default targets and `ormsqlite-demo`/`driftwrite` are its gate suites — so
+# each still runs on every gate, and this library no longer ships a program.
+#
+# The rule `driftwrite` checks is `OrmSqlite.Drift`'s, and it stays here; only
+# the executable that drives it against a real file moved.
+
+# The two race reproductions (a photo cap, one conversation per pair), before
+# and after, against a real file. A default target so it cannot rot unbuilt; RUN
+# by the build's mutation pass because "does the lock
+# hold under concurrency" is the runtime's behaviour, not a theorem.
+[[lean_exe]]
+name = "txnrace"
+root = "TxnRace"
+srcDir = "test"
+
+# The SQLite measurements behind `Orm/Txn.lean` and `Orm/Constraint.lean`. NOT a
+# default target: it opens databases under /tmp and prints numbers. Re-run it by
+# hand when a claim it supports is questioned. Its committed `txn-probe.out` was
+# deleted on 2026-11-23: a run OUTPUT is reproduced by running the
+# program, and the numbers it once held were old enough to mislead a reader who
+# took them for current.
+[[lean_exe]]
+name = "txnprobe"
+root = "TxnProbe"
+srcDir = "research"

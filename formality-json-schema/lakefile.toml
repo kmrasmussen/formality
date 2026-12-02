@@ -1,7 +1,7 @@
 name = "formality-json-schema"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.5.0"
+version = "0.6.1"
 license = "Apache-2.0 AND MIT"
 licenseFiles = ["LICENSE", "LICENSE-MIT", "NOTICE"]
 description = "JSON Schema 2020-12 over JsonValue: a verified validator, and derived schemas every encoding conforms to"
@@ -22,6 +22,7 @@ description = "JSON Schema 2020-12 over JsonValue: a verified validator, and der
 defaultTargets = ["FormalityJsonSchema", "jsonschematest", "JsonSchemaEvaluated"]
 
 [leanOptions]
+warningAsError = true
 autoImplicit = false
 
 [[require]]

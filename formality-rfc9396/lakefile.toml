@@ -1,0 +1,50 @@
+name = "formality-rfc9396"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "RFC 9396 Rich Authorization Requests: authorization_details as typed values, the registry, the §5 refusal, proved"
+# formality-rfc9396 — RFC 9396, OAuth 2.0 Rich Authorization Requests: the
+# `authorization_details` envelope (§2, §5), a party's registry of types and
+# the dispatch by `type` (§2, §10), the attenuation preorder (§6.1), and the
+# stored-decoding rule of §7/§9.2. README.md is the account.
+#
+# Created by the extension split (step 4 of
+# `formality-oauth/EXTENSIONS-DESIGN.md`): the RFC half of
+# `formality-authz`'s `Authz.Rar`, copied with its theorem statements
+# unchanged, so the oracle for the move is `git diff` on the extracted lines.
+# It sits ON TOP of the OAuth base, which knows none of it: the require below
+# is the layering, and `formality-oauth` does not require this package.
+defaultTargets = ["Rfc9396"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+
+# The proof-side harness (`Formality.Spec`, `#forbid_imports`). The standards
+# packages may import formality-core's proof vocabulary: a declared exception
+# decided with the parse split's design.
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# The duplicate-preserving JSON value. RFC 9396 is about JSON, and this
+# package's own module root is below OAuth's: no `Oauth.*` import yet — the
+# binding (`Rfc9396.Oauth`) lands once the base's remaining slots do.
+[[require]]
+name = "formality-jose"
+path = "../formality-jose"
+
+# The base whose extension this is. Required, not imported: the direction is
+# the point (an `import Rfc9396` in formality-oauth does not resolve), and a
+# require with no import is exactly that statement.
+[[require]]
+name = "formality-oauth"
+path = "../formality-oauth"
+
+# `Rfc9396` is the umbrella library; `Rfc9396.All` the census root, which also
+# runs the layering guards a `module` cannot.
+[[lean_lib]]
+name = "Rfc9396"
+roots = ["Rfc9396", "Rfc9396.All"]

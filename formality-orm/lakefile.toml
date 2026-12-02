@@ -1,0 +1,43 @@
+name = "formality-orm"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Compile-time-typed SQL: the SQL text and the row decoder are computed from one table declaration; C-free"
+# formality-orm — the pure core.
+#
+# It links NO C. A table's declaration, `Statement`/`Row`/`Txn`, the backend
+# interface (`Orm.Backend`, the wire form `Statement.toWire`) and every theorem
+# about them name no database, so a Cloudflare Worker build — which runs
+# `Orm.transact` over a Durable Object's SQLite through a JS driver — requires
+# this package alone. The native backend over leansqlite (the `Stmt` decoder,
+# `Conn`, the async bridge, the boot-time drift check, the demos and the race
+# test) is formality-orm-sqlite, which requires this package and never the other
+# way round.
+#
+# `OrmExample` is a default target ON PURPOSE: it holds the transaction bodies
+# `OrmExample.Txn`, the pure example the native package's negative tests build
+# on. (The `#guard_msgs` compile-error assertions for `Conn` and the row decoder
+# moved to formality-orm-sqlite's `OrmSqliteExample` with the `Conn` they test.)
+defaultTargets = ["Orm", "OrmExample"]
+
+# `Formality.Spec` — the proof-side counterpart to `Check`: a property bundled
+# with evidence that it rules something out. Used by `Orm.Theory` to state the
+# decoder/projection agreement as a property over DECODERS, with a plausible
+# wrong decoder as the required counterexample.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# `Orm.All` is a root, and `Orm` a default target, so the build runs
+# its `#forbid_runtime_imports` / `#forbid_imports` pins: no module imports it.
+[[lean_lib]]
+name = "Orm"
+roots = ["Orm", "Orm.All"]
+
+[[lean_lib]]
+name = "OrmExample"

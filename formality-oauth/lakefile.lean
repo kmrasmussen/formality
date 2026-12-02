@@ -47,7 +47,7 @@ require «formality-json» from ".." / "formality-json"
 package «formality-oauth» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.5.0"
+  version := v!"0.6.1"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "OAuth 2.x in Lean 4, one module per RFC: 6749, PKCE, metadata, JWT access tokens, introspection, DPoP"

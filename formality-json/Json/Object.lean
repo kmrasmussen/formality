@@ -377,9 +377,9 @@ theorem fieldDefault {α : Type u} [Encode α] [Decode α] [LawfulCodec α] [Dec
     simp only [Reader.fieldDefault, hk]
     by_cases h : a = d
     · subst h
-      rw [if_pos rfl]
+      rw [ite_eq_left rfl]
       rfl
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       simp only [decodeFieldDefault, LawfulCodec.decode_encode]
       rfl
 

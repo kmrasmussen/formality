@@ -1,0 +1,80 @@
+name = "ndugueo-native"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Serves an Ndugueo app over Lean's own HTTP/1.1 server (Std.Http): the native host, its theorems and wire suites"
+# ndugueo-native — an Ndugueo app served by Lean's own HTTP server (`Std.Http`).
+#
+# Ndugueo is the app layer; serving is secondary, so each way of serving is
+# its own package depending on it, and this is the one over `Std.Http`'s TCP
+# server. An app that serves natively requires this package and writes
+# `import NdugueoNative`; its `main` then calls `Ndugueo.runReady` (or
+# `serveWithPreconditions`, or `run`).
+#
+# Default targets: the library (whose `NdugueoNative.All` runs the layering
+# checks), the wire suites — `methodtest` and `statustest` are `module` files,
+# and a `module` file no default target builds is never elaborated by a plain
+# `lake build`, so a suite-only module would go unchecked (ndugueo's lakefile,
+# 2026-11-07). The two demos (`acceptance`, and `notes` before it) are no
+# longer here: a host serves an app; it does not ship one. They are the
+# separate demos package since 2026-11-22.
+defaultTargets = ["NdugueoNative", "methodtest", "statustest"]
+
+# The app layer: the dispatcher as a value (`Ndugueo.Dispatch`), the `App`,
+# routes, the planned responses. Everything here interprets it.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "ndugueo"
+path = "../ndugueo"
+
+# `Check`, the suites' harness, and `ImportGuard` (`#forbid_runtime_imports`).
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# `NdugueoNative` is the package root an app imports; `NdugueoNative.All` is
+# the plain audit root (the census root, and the `#forbid_runtime_imports`
+# checks, which refuse inside a `module`).
+[[lean_lib]]
+name = "NdugueoNative"
+roots = ["NdugueoNative", "NdugueoNative.All"]
+
+# **No executable of another package's app.** `acceptance` (the demo served
+# natively) moved to a package of teaching demos on
+# 2026-11-23, as `notes` moved to the SQLite package
+# on 2026-11-22: a host serves an app, it does not ship one. This package is
+# now the library and its own wire suites, and nothing here names another
+# package's route table.
+
+# Streaming responses against a real server on an ephemeral loopback port
+# (Ndugueo.Stream): framing, heartbeats, the budget's 503, client-gone cleanup,
+# backpressure, the deadline. Offline; a few seconds.
+[[lean_exe]]
+name = "streamtest"
+root = "StreamTest"
+srcDir = "test"
+
+# What each method is answered with, on the wire: HEAD as GET without content,
+# 405 with Allow, 501 for a method Ndugueo does not implement. Offline; < 1 s.
+[[lean_exe]]
+name = "methodtest"
+root = "MethodTest"
+srcDir = "test"
+
+# What the dispatcher sends for a route's status (`Ndugueo.Status`), on the
+# wire: a 1xx final status refused as 500, a 205 without content.
+[[lean_exe]]
+name = "statustest"
+root = "StatusTest"
+srcDir = "test"
+
+# The measurements behind Ndugueo.Stream's limits (Std.Http's idle cut, the
+# heartbeat). Not a suite: ~70 s by construction.
+[[lean_exe]]
+name = "streamprobe"
+root = "StreamProbe"
+srcDir = "test"

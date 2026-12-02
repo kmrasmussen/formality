@@ -313,10 +313,12 @@ def glibcArgs : Array String := run_io do
 package «formality-crypto-openssl» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.5.0"
+  version := v!"0.6.1"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "Cryptographic primitives over OpenSSL FFI: HMAC, SHA-256, HKDF, AEAD, RS256, ES256, MAC'd and sealed tokens"
+  -- Warnings are errors (a released package; Release.Plan.warnsAsError).
+  leanOptions := #[⟨`warningAsError, true⟩]
   -- NOT `moreLinkArgs`: Lake applies those to this package's own executables
   -- only, so every dependent that linked `crypto.c` resolved `-lcrypto` against
   -- the Lean toolchain's bundled static OpenSSL 3.6.0. The

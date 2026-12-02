@@ -4,6 +4,7 @@
 import Jose.Pure
 import Jose.Rfc.Rfc7515.Sign
 import Jose.Rfc.Rfc7515.SignLeanJson
+import Jose.Rfc.Rfc7515.SignHeaderJwk
 import Jose.LeanJson
 import KernelDecide
 import Mints

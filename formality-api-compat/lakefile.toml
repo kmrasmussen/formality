@@ -1,0 +1,65 @@
+name = "formality-api-compat"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "When an old peer of a JSON API still talks to a new one: wire shapes, a sound checker, adapters, schema publication"
+# formality-api-compat — the model an API-compatibility gate is proved against,
+# for any framework: `Shape` (a value's wire shape, and which reader refuses an
+# undeclared key), `Accept`/`Emits`, the checker `problems` and its soundness
+# (`problems_sound`), adapters for a breaking edge old clients still cross
+# (`adapted_sound`), the translation from a published `Json.Schema`
+# (`ofSchema`), a surface entry's `Wire`, and the publication rule — requests as
+# validated, responses open (`Direction.publish`). README.md is
+# the account.
+#
+# Split out of the web framework on 2026-11-19: it was that framework's
+# `Api.*` modules, neutral in content, and a library that needed the model (a
+# tool protocol's core) had to depend on the framework. NOTHING HERE MAY
+# REQUIRE A WEB FRAMEWORK: the framework depends on this package, never the
+# reverse. This lakefile states the first half of that (no `require` of it),
+# the released modules state it in words, and the compiled pin that names the
+# framework is the framework's own (`Ndugueo.All`): only there is its name one
+# a reader can follow.
+defaultTargets = ["ApiCompat"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+
+# `Json.Schema` (the schema a type publishes), `Json.Schema.opened` (the
+# publication of an outbound schema) and the emitter.
+[[require]]
+name = "formality-json-schema"
+path = "../formality-json-schema"
+
+# The codec instances the model's examples and readers name (`Json.Instances`).
+[[require]]
+name = "formality-json"
+path = "../formality-json"
+
+# `Rfc8259.JsonValue`, the value every shape is about, and its printer.
+[[require]]
+name = "formality-rfc8259"
+path = "../formality-rfc8259"
+
+# `Parse.firstRepeated`: an object names each member once.
+[[require]]
+name = "formality-parse"
+path = "../formality-parse"
+
+# `Formality.Spec` (the teeth of `compatible` and of publication).
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# `ApiCompat` is the library and `ApiCompat.All` its census root; the glob
+# builds every module under `ApiCompat/`, imported by a root or not. Every glob
+# here names a directory the release ships: Lake reads a glob's directory off
+# disk and STOPS on a missing one (`Workspace.+`, until 2026-12-02, stopped the
+# v0.6.0 clean clone), which the release now refuses (`Release.LakeGlob`).
+[[lean_lib]]
+name = "ApiCompat"
+roots = ["ApiCompat", "ApiCompat.All"]
+globs = ["ApiCompat.*"]

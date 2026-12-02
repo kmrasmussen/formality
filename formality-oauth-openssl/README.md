@@ -90,21 +90,21 @@ host packages it requires.
 
 ## Depending on it
 
-`formality-oauth-openssl` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
+`formality-oauth-openssl` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.6.1`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-oauth-openssl"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.5.0"
+rev = "v0.6.1"
 subDir = "formality-oauth-openssl"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-oauth-openssl» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-oauth-openssl"
+require «formality-oauth-openssl» from git "https://github.com/kmrasmussen/formality" @ "v0.6.1" / "formality-oauth-openssl"
 ```
 
 It requires `formality-core`, `formality-oauth`, `formality-jose-openssl`, `formality-crypto-openssl`, `formality-rfc4648`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

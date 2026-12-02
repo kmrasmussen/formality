@@ -1,0 +1,104 @@
+name = "formality-authz-sqlite"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "The authorization model's PEP on SQLite: the generic SQL binding, family revocation, and the differential oracle"
+# formality-authz-sqlite — the SQL half of formality-authz.
+#
+# formality-authz is C-free: its PEP, its grants, its delegation and its
+# introspection certificate name no database and no OpenSSL host, so a protocol
+# server runs on a Worker (decided 2026-11-22: the protocol release links
+# no C). What needs SQLite is the binding of that PEP to `Orm.Txn` — the grant
+# row, the ledger and the decision in ONE transaction — and the tests that run
+# it against a real file. That is this package, and it requires the model, never
+# the other way round.
+#
+# The modules are `AuthzSqlite.*`, a root of their own: Lean resolves a module's
+# root component to ONE `LEAN_PATH` entry, so two packages cannot share `Authz`.
+# Namespaces did not change — `Authz.Sql.sendTxn_trace` is still in
+# `namespace Authz.Sql`, declared by `AuthzSqlite.Sql`.
+#
+# `AuthzSqliteExample` is a default target ON PURPOSE: it holds the pinned
+# `#print axioms` audit of the SQL theorems; without it `lake build` would never
+# elaborate them.
+defaultTargets = ["AuthzSqlite", "AuthzSqliteExample", "authzsqlitetest", "authzrace", "authzdiff"]
+
+
+# `Check`, `Check.Race` and `Formality.Spec`.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+[[require]]
+name = "formality-authz"
+path = "../formality-authz"
+
+[[require]]
+name = "formality-oauth"
+path = "../formality-oauth"
+
+[[require]]
+name = "formality-jose"
+path = "../formality-jose"
+
+# The SQL path (`Authz.Sql`): the grant row, the ledger and the PEP's decision
+# in ONE `Orm.Txn` (forks F5/F6/F12).
+[[require]]
+name = "formality-orm"
+path = "../formality-orm"
+
+# The native backend: `Orm.Conn`, the row decoder, the drift check.
+# formality-orm itself links no C.
+[[require]]
+name = "formality-orm-sqlite"
+path = "../formality-orm-sqlite"
+
+# The native hosts, for the race test alone: it mints real RS256 tokens and
+# verifies them through the native check (`VerifiedAccess.verify`).
+[[require]]
+name = "formality-oauth-openssl"
+path = "../formality-oauth-openssl"
+
+[[require]]
+name = "formality-jose-openssl"
+path = "../formality-jose-openssl"
+
+[[require]]
+name = "formality-crypto-openssl"
+path = "../formality-crypto-openssl"
+
+[[lean_lib]]
+name = "AuthzSqlite"
+# `AuthzSqlite.All` is the plain audit root (`#forbid_imports`) and the
+# gate's census root; `AuthzSqlite` itself is a module.
+roots = ["AuthzSqlite", "AuthzSqlite.All"]
+
+[[lean_lib]]
+name = "AuthzSqliteExample"
+
+# The grant row's columns. Offline, no file.
+[[lean_exe]]
+name = "authzsqlitetest"
+root = "AuthzSqliteTest"
+srcDir = "test"
+
+# Concurrency against a real SQLite file in /tmp: the budget under 8 concurrent
+# sends (naive version asserted to overspend first), revocation racing sends,
+# and the append-only ledger. Offline and gate-safe, like formality-orm's txnrace.
+[[lean_exe]]
+name = "authzrace"
+root = "AuthzRace"
+srcDir = "test"
+
+# The differential oracle behind `Authz.Sql.SqlBinding`'s refinement theorems:
+# the model PEP and SQLite run the same plans; their tables must agree after
+# each (`AuthzSqlite.SqlDiff`). Offline and gate-safe, like `authzrace`.
+[[lean_exe]]
+name = "authzdiff"
+root = "AuthzDiff"
+srcDir = "test"

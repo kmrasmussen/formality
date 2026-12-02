@@ -235,21 +235,21 @@ External needs of `coretest`:
 
 ## Depending on it
 
-`formality-core` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
+`formality-core` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.6.1`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-core"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.5.0"
+rev = "v0.6.1"
 subDir = "formality-core"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-core» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-core"
+require «formality-core» from git "https://github.com/kmrasmussen/formality" @ "v0.6.1" / "formality-core"
 ```
 
 It requires nothing but Lean core. Requiring several packages from the mirror, give every `require` the same

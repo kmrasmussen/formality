@@ -2955,6 +2955,87 @@ theorem headerBlock_runs (fs : List (ByteArray × ByteArray))
       omega
 
 
+/-- **A header block with more field lines than the fuel is refused with
+`.tooManyHeaders`**: the converse of `headerBlock_runs`. Where the block still
+holds a field line (the first octet of a name is a token character, never CR),
+fuel `0` has no empty line to stop at, so the reader refuses it whole — never
+the first `fuel` fields with the rest dropped (rfc9110-5.4-2). The same
+induction as `headerBlock_runs`, on the fields; it replaces the closed
+evaluation of a 101-line head, whose kernel evaluation needed more than 8 GiB. -/
+theorem headerBlock_tooMany (fs : List (ByteArray × ByteArray))
+    (hfs : ∀ f ∈ fs, NameTok f.1 ∧ ValueOk f.2) :
+    ∀ (fuel : Nat) (acc : Headers) (c : Cursor), fuel < fs.length →
+      Sees c (fieldsBytes fs ++ crlfB) →
+      c.pos + (fieldsBytes fs ++ crlfB).size ≤ c.input.size →
+        headerBlockAux fuel acc c = .error .tooManyHeaders := by
+  induction fs with
+  | nil => intro fuel acc c hlen; simp at hlen
+  | cons f fs ih =>
+    intro fuel acc c hlen hs h
+    obtain ⟨n, v⟩ := f
+    obtain ⟨hn, hv⟩ : NameTok n ∧ ValueOk v := hfs (n, v) (by simp)
+    have hfs' : ∀ f ∈ fs, NameTok f.1 ∧ ValueOk f.2 := fun f hf => hfs f (by simp [hf])
+    rw [fieldsBytes_cons] at hs
+    have hn0 := size_pos_of_ne_nil hn.1
+    have hfb0 : 0 < (fieldBytes n v).size := by
+      simp only [fieldBytes, ByteArray.size_append]; omega
+    have hle : c.pos + (fieldBytes n v ++ (crlfB ++ (fieldsBytes fs ++ crlfB))).size
+        ≤ c.input.size := by
+      rw [← fieldsBytes_cons]; exact h
+    have hb0 : 0 < (fieldBytes n v ++ (crlfB ++ (fieldsBytes fs ++ crlfB))).size := by
+      simp only [ByteArray.size_append] at hfb0 ⊢; omega
+    have hfirst : (fieldBytes n v ++ (crlfB ++ (fieldsBytes fs ++ crlfB)))[0] = n[0] := by
+      have h1 : (fieldBytes n v ++ (crlfB ++ (fieldsBytes fs ++ crlfB)))[0]? = n[0]? := by
+        rw [head_append hfb0]; simp only [fieldBytes]; rw [head_append hn0]
+      rw [show n[0]? = some n[0] by simp [hn0]] at h1
+      exact Option.some.inj (by rw [← h1]; simp)
+    have htc : isTChar n[0] = true := hn.2 _ (Array.getElem_mem_toList (xs := n.data) hn0)
+    have hline := tchar_not_line n[0]
+    simp only [htc, Bool.not_true, Bool.false_or, Bool.and_eq_true, bne_iff_ne, ne_eq,
+      Bool.not_eq_true'] at hline
+    obtain ⟨⟨hncr, hnlf⟩, hnows⟩ := hline
+    obtain ⟨e, he⟩ := crlf_fails hs hb0 hle (by rw [hfirst]; exact hncr)
+    cases fuel with
+    | zero => simp [headerBlockAux, he]
+    | succ k =>
+    have hlen' : k < fs.length := by simp at hlen; omega
+    obtain ⟨hn', hcur⟩ := curr_of_sees hs hb0 hle
+    rw [hfirst] at hcur
+    have hfbs : Sees c (fieldBytes n v) := sees_prefix hs
+    have hfble : c.pos + (fieldBytes n v).size ≤ c.input.size := by
+      simp only [ByteArray.size_append] at hle; omega
+    have hnext : ∀ x, c.input[c.pos + (fieldBytes n v).size]? = some x →
+        isFieldVCharOrOWS x = false := by
+      intro x hx
+      have := hs (fieldBytes n v).size (by simp only [ByteArray.size_append]; have : crlfB.size = 2 := rfl; omega)
+      rw [this, show (fieldBytes n v).size = (fieldBytes n v).size + 0 by rfl,
+        ba_getElem?_append_right _ _ 0 (by simp only [ByteArray.size_append]; have : crlfB.size = 2 := rfl; omega),
+        head_append (by decide)] at hx
+      cases hx; decide
+    have hhl := headerLine_runs n v hn hv c hfbs hfble hnext
+    have hs2 := sees_suffix hs hle
+    have hc1le : (advCur c (fieldBytes n v).size hfble).pos + (crlfB ++ (fieldsBytes fs ++ crlfB)).size
+        ≤ (advCur c (fieldBytes n v).size hfble).input.size := by
+      simp only [advCur_pos, advCur_input, ByteArray.size_append] at hle ⊢; omega
+    have hcrlf := crlf_runs (advCur c (fieldBytes n v).size hfble) (sees_prefix hs2)
+      (by simp only [advCur_pos, advCur_input, ByteArray.size_append] at hc1le ⊢; omega)
+    have hs3 := sees_suffix hs2 hc1le
+    have hc2le : (advCur (advCur c (fieldBytes n v).size hfble) crlfB.size
+        (by simp only [advCur_pos, advCur_input, ByteArray.size_append] at hc1le ⊢; omega)).pos
+        + (fieldsBytes fs ++ crlfB).size
+        ≤ (advCur (advCur c (fieldBytes n v).size hfble) crlfB.size
+        (by simp only [advCur_pos, advCur_input, ByteArray.size_append] at hc1le ⊢; omega)).input.size := by
+      simp only [advCur_pos, advCur_input, ByteArray.size_append] at hle ⊢; omega
+    have hrec := ih hfs' k (acc.push (toHeaderL (n, v))) _ hlen' hs3 hc2le
+    rw [headerBlockAux, he]
+    simp only [hn', dite_true, hcur, hnows]
+    rw [ite_eq_right (by simp), ite_eq_right (by simpa using hnlf), hhl]
+    simp only []
+    rw [hcrlf]
+    simp only []
+    exact hrec
+
+
 /-! ### A whole request head -/
 
 /-- The first octet of a request line is the method's first octet. -/

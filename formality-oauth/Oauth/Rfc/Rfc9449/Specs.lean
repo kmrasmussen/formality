@@ -23,6 +23,7 @@ concrete proof that the counter accepts, evaluated by the kernel.
 |---|---|---|
 | `typSpec` | no `typ` check: any JWT signed by any key is a proof | an ID token's `typ: JWT` |
 | `htuQuerySpec` | `htu` compared after stripping its query | `htu` `…/token?x=1` |
+| `htuTargetSpec` | `htu` compared by path only (a proof for another host accepted) | `htu` `https://evil.example/token` at `https://as.example/token` |
 | `athSpec` | `ath` not checked | an access token presented, no `ath` |
 | `replaySpec` | the store is consulted but the `jti` never recorded | the same proof, twice |
 | `Jose.Theory.HeaderJwk.symmetricAlgSpec` | `HS256` with the `jwk`'s `k` | a MAC under a secret the forger chose |
@@ -196,6 +197,72 @@ def htuQuerySpec : Formality.Spec ClaimsChecker where
     simp only [Option.map_some, Option.some.injEq] at this
     rw [hq] at this
     cases this
+
+/-! ## §4.3 step 9: `htu` is THIS request's URI (a proof for another URL) -/
+
+/-- **The property: an accepted proof names the request's own target** — its
+`htu`, read as a URI, has the comparison key of the URI the server
+reconstructed (§4.3 step 9). Written 2026-11-29 (v0.6.1) for the slip
+`htuQuerySpec` does not catch: a proof made for ANOTHER URL. -/
+def HtuIsTarget (chk : ClaimsChecker) : Prop :=
+  ∀ p r now log h cl c l, chk p r now log h cl = .ok (c, l) →
+    ∃ u, readHtu c.htu = .ok u ∧ htuKey u = htuKey r.target.toComponents
+
+/-- The slip: compare the PATH only — what a server behind a proxy that
+rewrites the host, or one that reads the request line and not its own
+configuration, is tempted to write. A proof captured at
+`https://evil.example/token` is then accepted at `https://as.example/token`:
+§4.3 step 9's binding of the proof to the server it was made for is gone. -/
+def checkHtuPathOnly (r : Request) (c : ProofClaims) : Except DPoPError Unit :=
+  match Rfc3986.Uri.parse? c.htu with
+  | none => .error .htuNotUri
+  | some u => if u.toComponents.path = r.target.toComponents.path then .ok () else .error .htu
+
+def checkClaimsPathOnly : ClaimsChecker := fun p r now log h claims => do
+  checkTyp h
+  let c ← readProofClaims claims
+  checkJti c
+  checkHtm r c
+  checkHtuPathOnly r c
+  checkIat p.window now c
+  checkAth r c
+  checkNonce p.nonce c
+  checkUnseen log (replayKey r c) now
+  return (c, log.record (replayKey r c) (acceptableUntil p.window c) now)
+
+/-- The `htu` a checker accepted, as a value the kernel compares (`Except`
+has no decidable equality). -/
+def acceptedHtu? : Except DPoPError (ProofClaims × ReplayLog) → Option String
+  | .ok (c, _) => some c.htu
+  | .error _ => none
+
+/-- Whether a read `htu` has the witness request's comparison key. -/
+def keyIsRequest₀ : Except DPoPError Rfc3986.Components → Bool
+  | .ok u => decide (htuKey u = htuKey request₀.target.toComponents)
+  | .error _ => false
+
+/-- **§4.3 step 9's Spec**: the real checker accepts a proof only for its own
+target; the path-only one accepts `https://evil.example/token`'s proof for
+`https://as.example/token`. -/
+def htuTargetSpec : Formality.Spec ClaimsChecker where
+  prop := HtuIsTarget
+  impl := checkClaims
+  satisfies := fun _ _ _ _ _ _ _ _ hx => (checkClaims_ok_iff.mp hx).htu
+  counter := checkClaimsPathOnly
+  rejects := fun h => by
+    obtain ⟨⟨c, l⟩, hx⟩ := except_ok_of_toBool
+      (show (checkClaimsPathOnly policy₀ request₀ 1000 {} header₀
+        (claimsWith "https://evil.example/token")).toBool = true by kernel_decide)
+    obtain ⟨u, hu, hk⟩ := h _ _ _ _ _ _ _ _ hx
+    have hr : acceptedHtu? (checkClaimsPathOnly policy₀ request₀ 1000 {} header₀
+        (claimsWith "https://evil.example/token")) = some "https://evil.example/token" := by
+      kernel_decide
+    rw [hx] at hr
+    simp only [acceptedHtu?, Option.some.injEq] at hr
+    rw [hr] at hu
+    have hne : keyIsRequest₀ (readHtu "https://evil.example/token") = false := by kernel_decide
+    rw [hu] at hne
+    simp [keyIsRequest₀, hk] at hne
 
 /-! ## §4.3 step 12: `ath` -/
 

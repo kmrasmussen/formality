@@ -95,13 +95,14 @@
 #              refuses a local Bazel in an agent worktree (`fbz`'s region "fbz
 #              agent guard"), so this engine is a MAIN checkout's.
 #   --service  formality-bazel/bin/fbz-service: ONE `fbz-service mutant`
-#              REQUEST per mutant (protocol 7), on this worktree's content
-#              (HEAD plus the tree `git add -A` would commit). The MUTATION is
-#              in the request — a patch from that content to the mutant — so the
-#              driver NEVER writes the mutated source: a slot applies the patch
-#              to its own checkout, verifies the content it makes is the one the
-#              client named, and runs `fbz build` (a `breaks`/`builds` entry) or
-#              `fbz test` (a `suite:` entry) there. The client's exit is the
+#              REQUEST per mutant, on this worktree's content (HEAD plus the
+#              tree `git add -A` would commit). The driver NEVER writes the
+#              mutated source: the client applies the patch to a scratch index,
+#              names the mutant's tree, and asks an ordinary `fbz build` (a
+#              `breaks`/`builds` entry) or `fbz test` (a `suite:` entry) of that
+#              tree, which any slot serves, a slot pod included (since
+#              2026-11-29; before, a local-only `request.v7`, unservable once
+#              there were no local slots). The client's exit is the
 #              verdict: 0 MUTANT KILLED, 1 MUTANT SURVIVED, 2 REFUSED, 75 NOT
 #              JUDGED (fbz-service's header). A REFUSED or NOT JUDGED is never a
 #              kill, so a service outage cannot look like a property with teeth;

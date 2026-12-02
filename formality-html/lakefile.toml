@@ -1,0 +1,53 @@
+name = "formality-html"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "The stack's HTML renderer: escaping proved, a URL type with no dangerous scheme, a DSL whose names are checked"
+defaultTargets = ["Html", "htmltest"]
+
+# Pure Lean: no FFI, no C, no OpenSSL. So none of the NixOS `cc`/`leanc`
+# friction documented in CLAUDE.md applies here, and this lakefile is
+# deliberately a `.toml` rather than the `.lean` that FFI packages need.
+#
+# The one dependency is the shared test harness + the `Spec` structure. Both
+# are ordinary Lean libraries (unlike `Nix.lean`, which a lakefile can never
+# import), so a path require works normally.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# For `Url.LocalPath` and its browser model (`Html.LocalPath` proves
+# every `Url.path` renders as one). `Url.lean`'s header asked for exactly this:
+# "A real 3986 parser belongs in formality-parse … this module should take its
+# output" — the dependency points from the constructor to the grammar, and
+# formality-url carries it (`Url.Query` is `Parse.Core`).
+[[require]]
+name = "formality-url"
+path = "../formality-url"
+
+# RFC 3986's percent-encoding (`Html.percentEncode` is
+# `Rfc3986.Percent.encodeText`).
+[[require]]
+name = "formality-rfc3986"
+path = "../formality-rfc3986"
+
+[[lean_lib]]
+name = "Html"
+# `Html.Form` is its own root: it imports `Lean` (the `derive_form_for`
+# command), which `Html` alone does not.
+roots = ["Html", "Html.Form"]
+
+# The test executable's root is `Html.Test.Main`, NOT `Test`.
+#
+# Seven packages in this workspace declare a root module literally named
+# `Test`, and on a shared LEAN_PATH one silently shadows another. Keeping
+# everything this package ships under the `Html.` root removes it from that
+# collision set and costs nothing.
+[[lean_exe]]
+name = "htmltest"
+root = "Html.Test.Main"

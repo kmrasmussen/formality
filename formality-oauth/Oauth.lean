@@ -30,6 +30,8 @@ public import Oauth.Rfc.Rfc9449.Specs
 public import Oauth.Rfc.Rfc9449.Resource
 public import Oauth.Rfc.Rfc9449.ResourceSpecs
 public import Oauth.Rfc.Rfc9449.Legacy
+public import Oauth.Rfc.Rfc9449.Proof
+public import Oauth.Rfc.Rfc9449.ProofTheory
 public import Oauth.SenderConstraint.Specs
 public import Oauth.Rfc.Rfc7800
 public import Oauth.Rfc.Rfc9470

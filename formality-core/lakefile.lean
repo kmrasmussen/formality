@@ -46,7 +46,7 @@ the findings and rolls the environment back), so none reaches an interface.
 package «formality-core» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.5.0"
+  version := v!"0.6.1"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "The Formality method: Spec, the Check suite harness, #mints, #forbid_imports and ModuleView; requires only Lean"
@@ -204,6 +204,16 @@ that finds nothing is known to be able to find something. -/
 @[default_target]
 lean_lib Mints where
   globs := #[.andSubmodules `Mints]
+
+/-- Where the compiled program is not the kernel's term: the `@[implemented_by]`
+substitutions a set of modules declares, and which constants reach one
+(transitively, outside the toolchain). The analysis an audit executable and
+`#audit_no_laundering` share. Globbed so the planted control is BUILT:
+`Substitutions.Control` is imported beside every package `fl-audit` judges and
+must be found (finding B2 of the 2026-11-29 proof audit). -/
+@[default_target]
+lean_lib Substitutions where
+  globs := #[.andSubmodules `Substitutions]
 
 /-- A layering rule as a build-time fact: `#forbid_imports R` fails a module
 whose import closure contains anything under root `R`. Package roots use it to

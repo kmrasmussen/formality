@@ -1,7 +1,7 @@
 name = "formality-cose"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.5.0"
+version = "0.6.1"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "COSE keys (RFC 9052/9053) on formality-rfc8949: the COSE_Key, EC2 on P-256, ES256 key admission"
@@ -21,6 +21,7 @@ description = "COSE keys (RFC 9052/9053) on formality-rfc8949: the COSE_Key, EC2
 defaultTargets = ["Cose", "cosetest"]
 
 [leanOptions]
+warningAsError = true
 autoImplicit = false
 
 [[require]]

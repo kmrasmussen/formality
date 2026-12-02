@@ -1,0 +1,233 @@
+name = "ndugueo"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Ndugueo, the web framework's app layer: typed routes, derived JSON codecs and schemas, OpenAPI from the route list"
+# The two elaboration-time gates are DEFAULT targets, because the project's
+# build gate runs plain `lake build` here. Until 2026-09-27 only `ndugueo` was, so `DeadLink`
+# -- "building this file IS running the check" -- was never built by CI at
+# all: a gate that could not fail. Found while adding `UndeclaredRead` beside
+# it.
+# `Ndugueo` (the library, roots `Ndugueo` and `Ndugueo.All`) is a default target,
+# because: `Ndugueo.All`, the plain audit root, is imported by nothing, so
+# only building the library produces it for the census.
+# The native server, its wire suites (`methodtest`, `statustest`,
+# `streamtest`, `streamprobe`) and the two demo executables (`ndugueo`, the
+# notes app; `acceptance`) are `ndugueo-native`'s since 2026-11-11:
+# this package is the app layer, and serving is a host's.
+# `ConfigNegative` since (2026-11-12): it was a lean_lib "because
+# building it IS running it", yet no default target, so no gate built it and
+# its three `#guard_msgs` checked nothing — the project's guard audit refuses that
+# shape now. It still held when first built by the gate.
+# `Acceptance` was a default target from 2026-11-14 to 2026-11-23 (a
+# dependent imports `Acceptance.Server`, and a dependent's build is sandboxed
+# read-only, so the library had to be built here). It is the `examples`
+# package's now (2026-11-22): a demo app is not part of
+# the framework, and this package is release-ready.
+defaultTargets = ["Ndugueo", "NdugueoTesting", "DeadLink", "UndeclaredRead", "UndeclaredSetting", "SafeMethod", "ConfigNegative", "SiteGate", "PagesGate"]
+
+# Verified parsing, one package per standard (the parse split):
+# HTTP semantics (methods, media types, tokens), cookies, the
+# `Authorization` header, query strings and `LocalPath`, `text/event-stream`.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-rfc9110"
+path = "../formality-rfc9110"
+
+[[require]]
+name = "formality-rfc6265"
+path = "../formality-rfc6265"
+
+[[require]]
+name = "formality-auth-headers"
+path = "../formality-auth-headers"
+
+[[require]]
+name = "formality-url"
+path = "../formality-url"
+
+[[require]]
+name = "formality-event-stream"
+path = "../formality-event-stream"
+
+# The stack's JSON value (`Rfc8259.JsonValue`), its total, depth-bounded
+# parser and its printer — no `Lean*` module at run time.
+[[require]]
+name = "formality-rfc8259"
+path = "../formality-rfc8259"
+
+# The codecs over that value (under goal "runtime
+# JSON without `import Lean`"): `Json.Encode` / `Json.Decode`, their round
+# trip (`Json.LawfulCodec`), the meta-only deriving handler, and
+# `@[json_snake_case]`. `ApiType` extends them.
+[[require]]
+name = "formality-json"
+path = "../formality-json"
+
+# JSON Schema 2020-12 over the same value: the schema a type publishes
+# (`Json.Schema.HasSchema`), the proof its encoder keeps to it
+# (`Json.Schema.Conforms`), the total validator a request is checked by, and
+# `@[open_world]`. Replaced the `kmrasmussen/lean4-json-schema` fork, which
+# imported `Lean` at run time.
+[[require]]
+name = "formality-json-schema"
+path = "../formality-json-schema"
+
+# The API-compatibility model (2026-11-19): `Shape`, the checker
+# and its soundness, adapters, the translation from a published schema, a
+# surface entry's `Wire`, the publication rule. It was `Ndugueo.Api.*`;
+# it is below Ndugueo so a library that needs it (the MCP protocol core) does
+# not need the web framework. What stays here is the surface of a ROUTE TABLE
+# (`Ndugueo.Api.Surface`) and its gate.
+[[require]]
+name = "formality-api-compat"
+path = "../formality-api-compat"
+
+# The shared proof-side harness: `Formality.Spec`, a property plus evidence that
+# it excludes the wrong implementations.
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# The HTML layer: `Html.Form`, the description of a form both a page and a
+# route decode from (`Ndugueo.Form`, 2026-10-22). Pure Lean, no FFI.
+[[require]]
+name = "formality-html"
+path = "../formality-html"
+
+# Handlers as programs (2026-11-10; `Ndugueo.Effect`): the generic
+# program type and RFC 9110 §9.2.1 as a property of programs
+# (`Effects.Program`, `Effects.Safety`). Pure Lean.
+[[require]]
+name = "formality-effects"
+path = "../formality-effects"
+
+# The effects document a listing publishes (`Effects.Doc`): `x-formality-effects`
+# is `Doc.toJson`, the same function MCP's `_meta` will use. Pure Lean.
+[[require]]
+name = "formality-effects-doc"
+path = "../formality-effects-doc"
+
+# The crypto primitives as an effect (`Effect.Op.crypto`):
+# the operations, their laws and the specification — `Crypto.Prim.Core` and
+# its closure only, which link no OpenSSL (pinned in formality-crypto's
+# `CryptoAll`). The native host's answer (`Crypto.Prim.Openssl.interp`) is the
+# APP's to supply (`Effect.Caps.crypto`): the framework core names no extern.
+[[require]]
+name = "formality-crypto"
+path = "../formality-crypto"
+
+# The effect signature's database operations are `Orm.Reads` and `Orm.Txn`
+# (`Ndugueo.Effect`). The core imports only formality-orm's PURE modules
+# (`Orm.Reads`, `Orm.Txn`, `Orm.Rows` and what they import — no SQLite). The
+# bridge from a real connection (`Ndugueo.EffectDb`, over `OrmSqlite.Run`), the
+# `Ndugueo.Db` wrapper, the notes demo and `dbtest` are the SQLite package's
+# (split out 2026-11-22): this package has no
+# SQLite binding and no native storage backend require, so nothing here compiles
+# or links C. `Ndugueo.All` pins the import closure (`#forbid_imports`).
+[[require]]
+name = "formality-orm"
+path = "../formality-orm"
+
+# The API core. Nothing in it imports SQLite, and — since the split — the
+# package does not even require it, so an executable built here no longer
+# links `sqlite3.c` (the link step was where the old import-graph-only
+# decoupling stopped: lake links every required package's `extern_lib`).
+[[lean_lib]]
+name = "Ndugueo"
+roots = ["Ndugueo", "Ndugueo.All"]
+
+# The one `RequestTime` mint outside a dispatcher, for in-process tests
+# (2026-11-14; the TLS host's `Tls.Testing` is the
+# precedent). Its own library and top-level module, so nothing in `Ndugueo`
+# imports it; `Ndugueo.All` pins `#mints Ndugueo.RequestTime` to the live
+# reader and this, and every package importing it in a test pins its served
+# roots' run-time closures clear of it. A default target: dependents import it,
+# and a dependent cannot build this package's outputs.
+[[lean_lib]]
+name = "NdugueoTesting"
+
+# The stringly-typed gate. A lean_lib because building it IS running it -- the
+# check happens at elaboration, like the axiom audit in formality-parse.
+[[lean_lib]]
+name = "StringlyTyped"
+srcDir = "test"
+
+[[lean_exe]]
+name = "stringly"
+root = "StringlyTyped"
+srcDir = "test"
+
+# The dead-link gate. A lean_lib because building it IS running it -- the
+# refusals are elaboration errors pinned with `#guard_msgs`.
+[[lean_lib]]
+name = "DeadLink"
+srcDir = "test"
+
+# The undeclared-read gate: reading a header or cookie a route did not declare
+# must not compile. Pinned with `#guard_msgs`, like `DeadLink`.
+[[lean_lib]]
+name = "UndeclaredRead"
+srcDir = "test"
+
+# The settings twin of `UndeclaredRead` (2026-11-10, `Ndugueo.Settings`): a
+# misspelt or undeclared setting, an `Option` reading of a required one, and an
+# instance whose list misses a setting, each pinned as the compile error it is.
+# A default target, so the gate builds it -- as `ConfigNegative` is too, since
+# it had not been checked by any gate since it was written.
+[[lean_lib]]
+name = "UndeclaredSetting"
+srcDir = "test"
+
+# The stdout-buffering measurement behind `Ndugueo.logLine`. A binary rather
+# than a theorem because the fact is about libc, not about any Lean term.
+[[lean_exe]]
+name = "flushtest"
+root = "FlushTest"
+srcDir = "test"
+
+# The site gate (2026-11-13): a site in its own look, mounted by
+# `Ndugueo.mountSite` — the app's route table accepted, an asset's path
+# refused to a page, the Worker's conditions on every route, and what the
+# assets and pages are sent with. A default target: building it IS the check.
+[[lean_lib]]
+name = "SiteGate"
+srcDir = "test"
+
+# The page gate (`Ndugueo.Pages`, `Ndugueo.Spa`): a
+# single-page app's page table and shell, the dispatcher's answer for each
+# page path and for the near misses, and three refused apps (`#guard_msgs`).
+# A default target: building it IS the check.
+[[lean_lib]]
+name = "PagesGate"
+srcDir = "test"
+
+# The safe-method gate (RFC 9110 §9.2.1): a program route on GET, HEAD or
+# OPTIONS whose footprint mutates, or that performs an operation outside its
+# footprint, must not compile. Pinned with `#guard_msgs`, like
+# `UndeclaredRead`; a default target so the refusal is checked by every build.
+[[lean_lib]]
+name = "SafeMethod"
+srcDir = "test"
+
+# The no-defaults gate. A lean_lib because building it IS running it -- the
+# refusals are elaboration errors pinned with `#guard_msgs`, so a `Setting`
+# widened with a defaulting constructor breaks the build here. A default
+# target: until then nothing built it, and nothing broke.
+[[lean_lib]]
+name = "ConfigNegative"
+srcDir = "test"
+
+# The API-compatibility model against the real readers: measured decoder
+# behaviour, model-vs-decoder differential on mutated values, the checker on
+# real type evolutions, canonical round trips, and the surface. See
+# `Ndugueo/Api/`.
+[[lean_exe]]
+name = "apitest"
+root = "ApiCompatTest"
+srcDir = "test"
+

@@ -52,15 +52,15 @@ mutate "H9 the OWS before an obs-fold's CRLF is kept as received (only CRLF and 
 # sizesSpec and unfoldSpec moved to the plain
 # `Rfc9112/KernelChecked.lean` on 2026-11-15: their `rejects`
 # evaluate the counter in the kernel, which needs `Parse.Core`'s hidden bodies.
-mutate "H10 sizesSpec's implementation is the canonical-hex decoder" Rfc9112/KernelChecked.lean \
+mutate "H10 sizesSpec's implementation is the canonical-hex decoder" Rfc9112/KernelChecked/Chunked.lean \
   '  impl := decodeChunked' \
   '  impl := decodeChunkedCanonical' breaks:sizesSpec
-mutate "H11 unfoldSpec's implementation is the reader without the replacement" Rfc9112/KernelChecked.lean \
+mutate "H11 unfoldSpec's implementation is the reader without the replacement" Rfc9112/KernelChecked/ResponseHead.lean \
   '  impl := parseResponseHead' \
   '  impl := fun b => parseResponseHeadAt (Cursor.ofByteArray b)' breaks:unfoldSpec
 # lengthSpec moved to `Rfc9112/KernelChecked.lean` on 2026-11-18 with framingSpec
 # its `rejects` runs `framing`, whose body is hidden.
-mutate "H12 lengthSpec's implementation is the canonical-decimal framing" Rfc9112/KernelChecked.lean \
+mutate "H12 lengthSpec's implementation is the canonical-decimal framing" Rfc9112/KernelChecked/Framing.lean \
   '  impl := framing
   satisfies := framing_readsEveryLength' \
   '  impl := framingCanonical
@@ -85,7 +85,7 @@ mutate "S4 HTTP's DIGIT forgets 9" Rfc9112.lean \
 mutate "M1 a CONNECT's content is framed by its fields (the reader of before: H1 reverted)" Rfc9112.lean \
   '        else if bytesEq rl.method methodConnect && !f.noContent then .error .connectContent' \
   '        else if false then .error .connectContent' breaks:parseRequestHead_connect_noContent
-mutate "M2 connectSpec's implementation is the reader that frames a CONNECT by its fields" Rfc9112/KernelChecked.lean \
+mutate "M2 connectSpec's implementation is the reader that frames a CONNECT by its fields" Rfc9112/KernelChecked/Request.lean \
   '  impl := parseRequestHead
   satisfies := parseRequestHead_connectNoContent' \
   '  impl := parseRequestHeadFramedByFields

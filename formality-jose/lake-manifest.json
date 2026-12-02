@@ -46,7 +46,7 @@
    "name": "«formality-rfc4648»",
    "manifestFile": "lake-manifest.json",
    "inherited": true,
-   "dir": "../formality-parse/../formality-rfc4648",
+   "dir": "../formality-crypto/../formality-rfc4648",
    "copy": false,
    "configFile": "lakefile.toml"}],
  "name": "«formality-jose»",

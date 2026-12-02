@@ -80,7 +80,7 @@ What the endpoint must not preset is narrower — `requiredKeys` at
 configuration time and `sentNames` for one record (the per-request collision rule). -/
 def PendingAuthorization.keys : List String :=
   [ "response_type", "client_id", "redirect_uri", "state", "code_challenge"
-  , "code_challenge_method", "resource", "scope", "authorization_details", "acr_values", "max_age" ]
+  , "code_challenge_method", "resource", "scope", "acr_values", "max_age" ]
 
 /-- **The names every record of this family sends**, whatever its shape: an
 endpoint whose query already names one of them has no conforming request at
@@ -91,17 +91,14 @@ def PendingAuthorization.requiredKeys : List String :=
   , "code_challenge_method", "resource" ]
 
 /-- **The parameter names one record of this shape sends**: `requiredKeys`,
-plus the optional ones this record carries — `scope`, `authorization_details`,
+plus the optional ones this record carries — `scope`,
 `acr_values`, `max_age` — and an extension's owned names. The argument to the
 per-request collision check (`AuthorizationEndpoint.clashWith`). -/
-def PendingAuthorization.sentNames (scopes : List String) (authorizationDetails : Option String)
+def PendingAuthorization.sentNames (scopes : List String)
     (acrValues : List String) (maxAge : Option Nat) (extra : Ext PendingAuthorization.keys) :
     List String :=
   PendingAuthorization.requiredKeys
     ++ (if scopes.isEmpty then [] else ["scope"])
-    ++ (match authorizationDetails with
-        | some _ => ["authorization_details"]
-        | none => [])
     ++ (if acrValues.isEmpty then [] else ["acr_values"])
     ++ (match maxAge with
         | some _ => ["max_age"]
@@ -110,13 +107,13 @@ def PendingAuthorization.sentNames (scopes : List String) (authorizationDetails 
 
 /-- `requiredKeys` is a prefix of what any record sends. -/
 theorem PendingAuthorization.requiredKeys_subset_sentNames (scopes : List String)
-    (authorizationDetails : Option String) (acrValues : List String) (maxAge : Option Nat)
+    (acrValues : List String) (maxAge : Option Nat)
     (extra : Ext PendingAuthorization.keys) {k : String}
     (hk : k ∈ PendingAuthorization.requiredKeys) :
-    k ∈ PendingAuthorization.sentNames scopes authorizationDetails acrValues maxAge extra := by
+    k ∈ PendingAuthorization.sentNames scopes acrValues maxAge extra := by
   unfold PendingAuthorization.sentNames
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-    (List.mem_append_left _ (List.mem_append_left _ hk))))
+    (List.mem_append_left _ hk)))
 
 /-- **One authorization attempt.** -/
 structure PendingAuthorization where
@@ -150,8 +147,6 @@ structure PendingAuthorization where
   `Oauth.ResourceIndicator`), `https` or loopback `http`. Until 2026-11-10 a
   `String` the client never checked (MCP-AUTHORIZATION-MATRIX M5). -/
   resource : ResourceIndicator
-  /-- RFC 9396 `authorization_details`, already rendered JSON. -/
-  authorizationDetails : Option String := none
   /-- RFC 9470 §4 / OIDC Core §3.1.2.1 `acr_values`: the authentication
   context classes a resource server's `insufficient_user_authentication`
   challenge named, passed on unchanged. Absent when empty. -/
@@ -172,7 +167,7 @@ structure PendingAuthorization where
   unconditional; the MCP client gets it from `clashWith` before it builds the
   record. -/
   noClash : ∀ kv ∈ endpoint.params,
-    paramRefusal (PendingAuthorization.sentNames scopes authorizationDetails acrValues maxAge extra)
+    paramRefusal (PendingAuthorization.sentNames scopes acrValues maxAge extra)
       kv.1 = none
 
 /-! ## The authorization request -/
@@ -189,9 +184,6 @@ def PendingAuthorization.baseParams [Crypto.Sha256.Backend] (p : PendingAuthoriz
   , ("code_challenge_method", "S256")
   , ("resource", percentEncode p.resource.toString) ]
   ++ (if p.scopes.isEmpty then [] else [("scope", percentEncode (String.intercalate " " p.scopes))])
-  ++ (match p.authorizationDetails with
-      | some d => [("authorization_details", percentEncode d)]
-      | none => [])
   ++ (if p.acrValues.isEmpty then [] else [("acr_values", percentEncode (String.intercalate " " p.acrValues))])
   ++ (match p.maxAge with
       | some n => [("max_age", percentEncode (toString n))]
@@ -216,13 +208,13 @@ required, plus the optional ones this shape carries — exactly `sentNames`'
 base. -/
 theorem PendingAuthorization.baseParams_names [Crypto.Sha256.Backend] (p : PendingAuthorization) :
     ∀ kv ∈ p.baseParams,
-      kv.1 ∈ PendingAuthorization.sentNames p.scopes p.authorizationDetails p.acrValues
+      kv.1 ∈ PendingAuthorization.sentNames p.scopes p.acrValues
         p.maxAge p.extra := by
   intro kv hkv
   unfold PendingAuthorization.baseParams at hkv
   simp only [List.mem_append] at hkv
   unfold PendingAuthorization.sentNames
-  rcases hkv with ((((hkv | hkv) | hkv) | hkv) | hkv)
+  rcases hkv with (((hkv | hkv) | hkv) | hkv)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hkv
     rcases hkv with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       simp [PendingAuthorization.requiredKeys]
@@ -230,10 +222,6 @@ theorem PendingAuthorization.baseParams_names [Crypto.Sha256.Backend] (p : Pendi
     · simp at hkv
     · next h =>
       simp only [List.mem_singleton] at hkv; subst hkv; simp_all
-  · split at hkv
-    · next h =>
-      simp only [List.mem_singleton] at hkv; subst hkv; simp
-    · simp at hkv
   · split at hkv
     · simp at hkv
     · next h =>
@@ -247,7 +235,7 @@ theorem PendingAuthorization.baseParams_names [Crypto.Sha256.Backend] (p : Pendi
 per-request collision proof rests on. -/
 theorem PendingAuthorization.params_names [Crypto.Sha256.Backend] (p : PendingAuthorization) :
     ∀ kv ∈ p.params,
-      kv.1 ∈ PendingAuthorization.sentNames p.scopes p.authorizationDetails p.acrValues
+      kv.1 ∈ PendingAuthorization.sentNames p.scopes p.acrValues
         p.maxAge p.extra := by
   intro kv hkv
   rw [PendingAuthorization.params, List.mem_append] at hkv
@@ -263,7 +251,7 @@ theorem PendingAuthorization.baseParams_shape [Crypto.Sha256.Backend] (p : Pendi
   intro kv hkv
   unfold PendingAuthorization.baseParams at hkv
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hkv
-  rcases hkv with ((((h | h | h | h | h | h | h) | h) | h) | h) | h
+  rcases hkv with (((h | h | h | h | h | h | h) | h) | h) | h
   · subst h; exact ⟨by simp [keys], Or.inr (Or.inl rfl)⟩
   all_goals first
     | (subst h; exact ⟨by simp [keys], Or.inr (Or.inr ⟨_, rfl⟩)⟩)
@@ -275,6 +263,24 @@ theorem PendingAuthorization.baseParams_shape [Crypto.Sha256.Backend] (p : Pendi
       | (simp at h; done)
       | (simp only [List.mem_singleton] at h; subst h
          exact ⟨by simp [keys], Or.inr (Or.inr ⟨_, rfl⟩)⟩)
+
+/-- **`authorization_details` is not the base's**. RFC 9396
+is an extension on this base, so the name is the extension's to own:
+`Ext.fresh` refuses an extension that spells a base name, and until
+2026-11-29 this record sent it itself, as an `Option String` the base never
+looked into (`[{}]`, an entry with no `type`, went out as it was). Now no
+base pair is named so, and `Rfc9396.Oauth.parameter` is the one place that
+sends it. -/
+theorem PendingAuthorization.authorization_details_not_base :
+    "authorization_details" ∉ PendingAuthorization.keys := by decide
+
+/-- …and, as a statement about the wire: whatever the record, the base's own
+pairs carry no `authorization_details`. -/
+theorem PendingAuthorization.baseParams_no_authorization_details [Crypto.Sha256.Backend]
+    (p : PendingAuthorization) : ∀ kv ∈ p.baseParams, kv.1 ≠ "authorization_details" := by
+  intro kv hkv he
+  exact PendingAuthorization.authorization_details_not_base
+    (he ▸ (p.baseParams_shape kv hkv).1)
 
 /-- **Every name on the wire is the base's or an owned one** — RFC 6749 §8.2:
 "Extension grant types … MUST NOT … define parameters with the same name",
@@ -344,7 +350,7 @@ the endpoint's query contributes no occurrence of `k` — the per-request
 collision proof, `noClash`, says so. -/
 theorem PendingAuthorization.filter_url [Crypto.Sha256.Backend] (p : PendingAuthorization)
     {k : String}
-    (hk : k ∈ PendingAuthorization.sentNames p.scopes p.authorizationDetails p.acrValues
+    (hk : k ∈ PendingAuthorization.sentNames p.scopes p.acrValues
       p.maxAge p.extra) :
     (Url.queryParams p.url).filter (·.1 == k) = p.params.filter (·.1 == k) := by
   rw [p.queryParams_url, List.filter_append]
@@ -360,7 +366,7 @@ theorem PendingAuthorization.filter_url [Crypto.Sha256.Backend] (p : PendingAuth
 theorem PendingAuthorization.baseParams_nodup [Crypto.Sha256.Backend] (p : PendingAuthorization) :
     (p.baseParams.map (·.1)).Nodup := by
   unfold PendingAuthorization.baseParams
-  cases p.authorizationDetails <;> cases p.maxAge <;>
+  cases p.maxAge <;>
     (by_cases h : p.scopes.isEmpty <;> by_cases ha : p.acrValues.isEmpty <;> simp [h, ha])
 
 /-- **No name is on the wire twice** (RFC 6749 §3.1) — the base's own names
@@ -406,8 +412,8 @@ theorem PendingAuthorization.pkce_sent [Crypto.Sha256.Backend] (p : PendingAutho
         = [("code_challenge", percentEncode (challengeOf p.verifier).value)]
     ∧ (Url.queryParams p.url).filter (·.1 == "code_challenge_method")
         = [("code_challenge_method", "S256")] := by
-  rw [p.filter_url (PendingAuthorization.requiredKeys_subset_sentNames _ _ _ _ _ (by decide)),
-    p.filter_url (PendingAuthorization.requiredKeys_subset_sentNames _ _ _ _ _ (by decide))]
+  rw [p.filter_url (PendingAuthorization.requiredKeys_subset_sentNames _ _ _ _ (by decide)),
+    p.filter_url (PendingAuthorization.requiredKeys_subset_sentNames _ _ _ _ (by decide))]
   have e1 : p.extra.render.filter (·.1 == "code_challenge") = [] :=
     p.extra.render_filter_base (k := "code_challenge") (by simp [PendingAuthorization.keys])
   have e2 : p.extra.render.filter (·.1 == "code_challenge_method") = [] :=
@@ -416,7 +422,7 @@ theorem PendingAuthorization.pkce_sent [Crypto.Sha256.Backend] (p : PendingAutho
     List.append_nil, List.append_nil]
   unfold PendingAuthorization.baseParams
   constructor <;>
-  · cases p.authorizationDetails <;> cases p.maxAge <;>
+  · cases p.maxAge <;>
       (by_cases h : p.scopes.isEmpty <;> by_cases ha : p.acrValues.isEmpty <;> simp [h, ha])
 
 /-- **RFC 9470 §4 on the wire**: a record carrying a step-up's `acr_values`

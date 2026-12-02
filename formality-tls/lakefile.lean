@@ -392,10 +392,12 @@ def opensslLinkArgs : Array String :=
 package «formality-tls» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.5.0"
+  version := v!"0.6.1"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "TLS client over OpenSSL FFI: a connection you read and write, peer verification by default, the policy pure Lean"
+  -- Warnings are errors (a released package; Release.Plan.warnsAsError).
+  leanOptions := #[⟨`warningAsError, true⟩]
   moreLinkObjs := #[`@«formality-tls»/opensslLink]
 
 /-- `opensslLinkArgs` as a clang response file, returned as `@<path>` so that

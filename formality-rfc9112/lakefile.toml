@@ -1,7 +1,7 @@
 name = "formality-rfc9112"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.5.0"
+version = "0.6.1"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "RFC 9112 HTTP/1.1 framing on formality-parse: heads, one framing that refuses every ambiguity, chunked, trailers"
@@ -17,8 +17,17 @@ description = "RFC 9112 HTTP/1.1 framing on formality-parse: heads, one framing 
 # import formality-core's proof vocabulary.
 defaultTargets = ["Rfc9112", "rfc9112test"]
 
+# Warnings are errors, so a build can never persist a lint entry. Lean records
+# every linter warning in the module's .olean (`Lean.Linter.lintLogExt`, the
+# entry carries `m.fileName`, the ABSOLUTE source path Lake passed on the
+# command line), so ONE warning makes the .olean — and every importer's cache
+# key — a function of the build directory. A warning-free package has no
+# such entry, so its outputs do not depend on where it was built. (The v0.6.1
+# release check refused this package on exactly that: an unused `h` in
+# `headerBlock_tooMany`'s statement, 2026-12-02.)
 [leanOptions]
 autoImplicit = false
+warningAsError = true
 
 [[require]]
 name = "formality-core"

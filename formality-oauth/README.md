@@ -135,21 +135,21 @@ Pre-1.0. Lean toolchain `v4.35.0`. Licensed under Apache-2.0 (see `LICENSE`).
 
 ## Depending on it
 
-`formality-oauth` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
+`formality-oauth` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.6.1`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-oauth"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.5.0"
+rev = "v0.6.1"
 subDir = "formality-oauth"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-oauth» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-oauth"
+require «formality-oauth» from git "https://github.com/kmrasmussen/formality" @ "v0.6.1" / "formality-oauth"
 ```
 
 It requires `formality-core`, `formality-crypto`, `formality-jose`, `formality-auth-headers`, `formality-url`, `formality-rfc8259`, `formality-json`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

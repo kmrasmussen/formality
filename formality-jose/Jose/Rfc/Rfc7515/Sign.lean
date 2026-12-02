@@ -298,63 +298,99 @@ def SigningKey.sign [Functor M] (k : SigningKey M a) (m : ByteArray) : M (Option
 
 /-- **The JOSE header parameters a producer chooses** (RFC 7515 §4.1). `alg`
 is not among them: it is the signing key's index, written by `members`.
-`typ` (§4.1.9; `JWT`, `at+jwt`) and `kid` (§4.1.4) are the parameters the
-producers of this tree use; one more is a new field, so that no header name
-is ever a string a caller supplies (and none can be written twice). -/
+`typ` (§4.1.9; `JWT`, `at+jwt`, `dpop+jwt`), `kid` (§4.1.4) and `jwk`
+(§4.1.3) are the parameters the producers of this tree use; one more is a
+new field, so that no header name is ever a string a caller supplies (and
+none can be written twice).
+
+**`jwk` is a `PublicJwk`**, the type with no field that can hold private
+material: RFC 9449 §4.2's "It MUST NOT contain a private key" is
+unrepresentable in what we write, not a check on it
+(`Jose.Theory.PublicJwk.passes_own_parser` is the receiving rule agreeing).
+§4.1.3's other requirement — the key "corresponds to the key used to
+digitally sign the JWS" — is NOT carried by this type: a header may name
+any public key. The producer that embeds a key (formality-oauth's DPoP
+proof, `Oauth.DPoP.proofHeader`) builds it from the signer and proves the
+correspondence there. Added 2026-11-29 for DPoP proofs (RFC 9449 §4.2,
+W5); `none` for every token minted before, whose bytes are unchanged
+(`Jose.JwsHeader.text_eq_printD`). -/
 structure JwsHeader where
   typ : Option String := none
   kid : Option String := none
-  deriving Inhabited, @[expose] DecidableEq
+  jwk : Option PublicJwk := none
+  deriving @[expose] DecidableEq
+
+instance : Inhabited JwsHeader := ⟨{}⟩
 
 /-- An optional member: present iff the value is. -/
 @[expose] def JwsHeader.opt (name : String) : Option String → List (String × JsonValue)
   | none => []
   | some v => [(name, .str v)]
 
+/-- The optional `jwk` member: the public key as `PublicJwk.toJsonValue`
+writes it into a JWK Set — one rendering for both. -/
+@[expose] def JwsHeader.optJwk : Option PublicJwk → List (String × JsonValue)
+  | none => []
+  | some j => [("jwk", j.toJsonValue)]
+
 /-- **The protected header's members, for a key of algorithm `a`**: `alg` is
 `a.wire` — the algorithm of the key, never a separate value. In the order
-`alg`, `kid`, `typ`: the names' sorted order, which is the order the
+`alg`, `jwk`, `kid`, `typ`: the names' sorted order, which is the order the
 `Lean.Json` printer wrote them in until 2026-11-11 (`Lean.Json.mkObj` sorts),
-so the bytes of every token are what they were
+so the bytes of every token without a `jwk` are what they were
 (`Jose.JwsHeader.text_eq_printD`; `josetest` compares). -/
 @[expose] def JwsHeader.members (a : Alg) (h : JwsHeader) : List (String × JsonValue) :=
-  ("alg", .str a.wire) :: (JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)
+  ("alg", .str a.wire) :: (JwsHeader.optJwk h.jwk ++ JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)
 
 /-- The protected header as this package's JSON value. -/
 @[expose] def JwsHeader.value (a : Alg) (h : JwsHeader) : JsonValue := .obj (h.members a)
 
-/-- The header's names: `alg`, then `kid` and `typ` if present. -/
+/-- The header's names: `alg`, then `jwk`, `kid` and `typ` if present. -/
 theorem JwsHeader.names_value (a : Alg) (h : JwsHeader) :
-    (h.value a).names = "alg" :: ((h.kid.map fun _ => "kid").toList ++ (h.typ.map fun _ => "typ").toList) := by
-  cases ht : h.typ <;> cases hk : h.kid <;>
-    simp [JwsHeader.value, JwsHeader.members, JwsHeader.opt, Rfc8259.JsonValue.names_obj, ht, hk]
+    (h.value a).names = "alg" :: ((h.jwk.map fun _ => "jwk").toList ++
+      (h.kid.map fun _ => "kid").toList ++ (h.typ.map fun _ => "typ").toList) := by
+  cases ht : h.typ <;> cases hk : h.kid <;> cases hj : h.jwk <;>
+    simp [JwsHeader.value, JwsHeader.members, JwsHeader.opt, JwsHeader.optJwk,
+      Rfc8259.JsonValue.names_obj, ht, hk, hj]
 
 /-- **No header member is written twice** (RFC 7515 §4: names MUST be
 unique — the relying party refuses a header that repeats one,
 `parseJwt_header_distinct`). -/
 theorem JwsHeader.names_nodup (a : Alg) (h : JwsHeader) : (h.value a).names.Nodup := by
   rw [JwsHeader.names_value]
-  cases h.typ <;> cases h.kid <;> simp
+  cases h.typ <;> cases h.kid <;> cases h.jwk <;> simp
+
+/-- A published key's JSON value names each member once and nests nothing:
+its members are strings, under `publicMemberNames` (distinct; the same fact
+as `Jose.Theory.publicMemberNames_nodup`, decided here per key type so this
+module does not import the theory). -/
+theorem PublicJwk.deepDistinct_toJsonValue (j : PublicJwk) : j.toJsonValue.DeepDistinct := by
+  obtain ⟨kid, key⟩ := j
+  cases key <;>
+    simp [PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.publicMembers,
+      VerificationKey.kty, VerificationKey.alg]
 
 /-- **Every object in a header we write names each member once** — the rule
 `readHeader` applies since 2026-11-19 (`DeepDistinct`, I-JSON; see
-`Jose.Json`). Its members are `alg`, `kid` and `typ`, written once each, and
-each value is a string, so there is nothing nested to repeat. -/
+`Jose.Json`). Its members are `alg`, `jwk`, `kid` and `typ`, written once
+each; `alg`, `kid` and `typ` are strings, and `jwk` is a published key,
+whose own members are distinct (`PublicJwk.deepDistinct_toJsonValue`). -/
 theorem JwsHeader.deepDistinct_value (a : Alg) (h : JwsHeader) : (h.value a).DeepDistinct := by
-  obtain ⟨typ, kid⟩ := h
-  cases typ <;> cases kid <;>
-    simp [JwsHeader.value, JwsHeader.members, JwsHeader.opt]
+  obtain ⟨typ, kid, jwk⟩ := h
+  cases typ <;> cases kid <;> cases jwk <;>
+    simp [JwsHeader.value, JwsHeader.members, JwsHeader.opt, JwsHeader.optJwk,
+      PublicJwk.deepDistinct_toJsonValue]
 
 /-- **The relying party's header reader reads what we write**: `alg` is the
 key's algorithm, `kid` and `typ` are the header's, no duplicate (at any
-depth), no `crit`, every value a string. `readHeader` is the function
-`parseJwt` runs on a decoded header. -/
+depth), no `crit`, every value but `jwk` a string. `readHeader` is the
+function `parseJwt` runs on a decoded header. -/
 theorem JwsHeader.readHeader_value (a : Alg) (h : JwsHeader) :
     readHeader (h.value a) = .ok { alg := a.wire, kid := h.kid, typ := h.typ, raw := h.value a } := by
-  obtain ⟨typ, kid⟩ := h
-  have hd : (JwsHeader.value a ⟨typ, kid⟩).DeepDistinct := JwsHeader.deepDistinct_value a _
-  cases typ <;> cases kid <;>
-    simp [readHeader, JwsHeader.value, JwsHeader.members, JwsHeader.opt,
+  have hd : (h.value a).DeepDistinct := JwsHeader.deepDistinct_value a h
+  obtain ⟨typ, kid, jwk⟩ := h
+  cases typ <;> cases kid <;> cases jwk <;>
+    simp_all [readHeader, JwsHeader.value, JwsHeader.members, JwsHeader.opt, JwsHeader.optJwk,
       Rfc8259.JsonValue.names_obj, JsonValue.lookup, JsonValue.lookup.go,
       JsonValue.asString?, readKid, bind, Except.bind, pure, Except.pure]
 
@@ -379,10 +415,11 @@ member-list reader, with a conversion back). -/
 theorem JwsHeader.print_isSome (a : Alg) (h : JwsHeader) :
     (Rfc8259.JsonValue.print (h.value a)).isSome := by
   apply Rfc8259.JsonValue.print_isSome_of_depth_le
-  obtain ⟨typ, kid⟩ := h
-  cases typ <;> cases kid <;>
-    simp [JwsHeader.value, JwsHeader.members, JwsHeader.opt, Rfc8259.JsonValue.depth,
-      Rfc8259.JsonValue.depthMembers, Rfc8259.defaultMaxDepth]
+  obtain ⟨typ, kid, jwk⟩ := h
+  cases typ <;> cases kid <;> (cases jwk; rotate_left; rename_i j; obtain ⟨jkid, key⟩ := j; cases key) <;>
+    simp [JwsHeader.value, JwsHeader.members, JwsHeader.opt, JwsHeader.optJwk,
+      PublicJwk.toJsonValue, PublicJwk.members, VerificationKey.publicMembers,
+      Rfc8259.JsonValue.depth, Rfc8259.JsonValue.depthMembers, Rfc8259.defaultMaxDepth]
 
 /-- **The protected header's text** (RFC 7515 §5.1 step 1): `value`, printed. -/
 @[expose] def JwsHeader.text (a : Alg) (h : JwsHeader) : String :=
@@ -792,6 +829,24 @@ emptiness (the payload case is the byte reader's, `JwtClaims.ofPayload?`). -/
   | .refused a => .refused a
   | .empty => .empty
 
+/-- **A JWS that is exactly `header` over `c`, signed by `k`** — a `Jws k`
+with where it came from. A producer whose theorems are about the header and
+claims it chose (a DPoP proof's: `Oauth.DPoP.Proof`) holds this, so "the
+token I sent is the one I built" is the type, not a re-check. -/
+abbrev JwsOf (k : SigningKey M a) (header : JwsHeader) (c : JwtClaims) :=
+  { j : Jws k // j.header = header ∧ j.claims = c }
+
+/-- **The builder, keeping provenance**: `signClaimsBy`'s one body, returning
+the `JwsOf` the header and claims name. `signClaimsBy` is this, forgotten. -/
+def signClaimsOfBy [Monad M] (k : SigningKey M a) (header : JwsHeader) (c : JwtClaims) :
+    M (Except ClaimsSignError (JwsOf k header c)) := do
+  match ← k.sign (signingInput a header c.toPayload) with
+  | none => pure (.error (.refused a))
+  | some signature =>
+    if hs : 0 < signature.bytes.size then
+      pure (.ok ⟨{ header, claims := c, signature, signature_nonempty := hs }, rfl, rfl⟩)
+    else pure (.error .empty)
+
 /-- **Sign a JWS over a typed claims set** (RFC 7515 §5.1) — the builder when
 the caller holds its claims as a `JwtClaims`. The header's `alg` is `k`'s
 index, the signing input is over `c.toPayload` (the claims set's own text,
@@ -806,12 +861,7 @@ natively `IO` (or `Id`, RS256 being deterministic), on a Worker the crypto
 effect's. -/
 def signClaimsBy [Monad M] (k : SigningKey M a) (header : JwsHeader) (c : JwtClaims) :
     M (Except ClaimsSignError (Jws k)) := do
-  match ← k.sign (signingInput a header c.toPayload) with
-  | none => pure (.error (.refused a))
-  | some signature =>
-    if hs : 0 < signature.bytes.size then
-      pure (.ok { header, claims := c, signature, signature_nonempty := hs })
-    else pure (.error .empty)
+  return (← signClaimsOfBy k header c).map Subtype.val
 
 /-- **`signClaimsBy` in `IO`, its refusal thrown** — the native form. -/
 def signClaims (k : SigningKey IO a) (header : JwsHeader) (c : JwtClaims) : IO (Jws k) := do

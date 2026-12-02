@@ -882,6 +882,7 @@ structure PublicJwk where
   the `Crypto.RsaPublic` that `SigningKey.load` returned, or `.es256` of a
   `Crypto.Es256.SigningKey`'s `publicKey` (`Jose.SigningKey.publicJwk`). -/
   key : VerificationKey
+  deriving @[expose] DecidableEq
 
 /-- The member names a published key of algorithm `a` carries, in order. A
 constant per algorithm: the serializer cannot emit a name not in its list. -/

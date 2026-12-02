@@ -53,12 +53,13 @@ mutate "J7 a published key's alg member is a string, and says none" Jose/Rfc/Rfc
   '  [ ("kty", k.key.kty), ("use", "sig"), ("alg", "none")' breaks
 
 # RFC 7515 §5.1 / RFC 8725 §3.1, the producer's side: a JWS's header names the
+# Re-targeted 2026-12-02 (DPoP): the header also carries the optional `jwk` member (`JwsHeader.optJwk`); J8 and J33 follow.
 # algorithm of the key that signs it (`Jose.Rfc.Rfc7515.Sign`, 2026-11-10,
 # branch agent-alg-indexed-signer). J8 is today's shape before it: `alg` from
 # a constant, whatever key signs.
 mutate "J8 the header's alg is a constant (RS256), not the signing key's index" Jose/Rfc/Rfc7515/Sign.lean \
-  '  ("alg", .str a.wire) :: (JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)' \
-  '  ("alg", .str Alg.rs256.wire) :: (JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)' breaks
+  '  ("alg", .str a.wire) :: (JwsHeader.optJwk h.jwk ++ JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)' \
+  '  ("alg", .str Alg.rs256.wire) :: (JwsHeader.optJwk h.jwk ++ JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)' breaks
 mutate "J9 the signing input is built from a constant-alg header while the token carries the key's" Jose/Rfc/Rfc7515/Sign.lean \
   '  (segments a h payload).toUTF8' \
   '  (segments .rs256 h payload).toUTF8' breaks
@@ -152,7 +153,7 @@ mutate "J23 a segment is padded base64url (RFC 7515 §2: BASE64URL omits the = p
 # Since 2026-11-23 the payload is a `JwtClaims` the builder is handed, and the
 # byte entry point reads the bytes into one: there is no check left to skip.
 retire "J24 signCompact signs without checking the payload is a claims set" \
-  "made unrepresentable 2026-11-23: the payload is not checked in a builder any more. signCompactBy reads the bytes into the claims set they are (`JwtClaims.ofPayload?`) before anything is signed, and the typed builder `signClaimsBy` takes that value — its refusal type `ClaimsSignError` has no payload constructor, and `Jws` holds the `JwtClaims` rather than bytes plus a predicate. What is proved instead is the reader's exactness (`JwtClaims.ofPayload?_isSome_iff`, both directions over every byte string); J61 and J62 break the readers, J63 the byte-preserving payload writer"
+  "made unrepresentable 2026-11-23: the payload is not checked in a builder any more. signCompactBy reads the bytes into the claims set they are (\`JwtClaims.ofPayload?\`) before anything is signed, and the typed builder \`signClaimsBy\` takes that value — its refusal type \`ClaimsSignError\` has no payload constructor, and \`Jws\` holds the \`JwtClaims\` rather than bytes plus a predicate. What is proved instead is the reader's exactness (\`JwtClaims.ofPayload?_isSome_iff\`, both directions over every byte string); J61 and J62 break the readers, J63 the byte-preserving payload writer"
 
 # 2026-11-23: the typed claims payload. J61 is the plausible
 # laxer reader — "an object with no claim is no claims set" is the shape a
@@ -207,8 +208,8 @@ mutate "J32 the JWK Set document names its array jwks, not keys (RFC 7517 §5)" 
   '  .obj [("keys", .arr (s.keys.map PublicJwk.toJsonValue))]' \
   '  .obj [("jwks", .arr (s.keys.map PublicJwk.toJsonValue))]' breaks
 mutate "J33 the header's members out of sorted order (every token's bytes change)" Jose/Rfc/Rfc7515/Sign.lean \
-  '  ("alg", .str a.wire) :: (JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)' \
-  '  ("alg", .str a.wire) :: (JwsHeader.opt "typ" h.typ ++ JwsHeader.opt "kid" h.kid)' breaks
+  '  ("alg", .str a.wire) :: (JwsHeader.optJwk h.jwk ++ JwsHeader.opt "kid" h.kid ++ JwsHeader.opt "typ" h.typ)' \
+  '  ("alg", .str a.wire) :: (JwsHeader.optJwk h.jwk ++ JwsHeader.opt "typ" h.typ ++ JwsHeader.opt "kid" h.kid)' breaks
 mutate "J37 the canonical form prints the members in the order received (RFC 7638 §4's JSON.stringify)" Jose/Rfc/Rfc7638/Core.lean \
   '  | none => .ok (printObject (required.map fun n => (n, (members.lookup n).getD "")))' \
   '  | none => .ok (printObject members)' breaks:canonicalJson_ok_iff

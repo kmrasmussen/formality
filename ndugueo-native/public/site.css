@@ -1,0 +1,9 @@
+body {
+    font-family: system-ui, sans-serif;
+    max-width: 34rem;
+    margin: 4rem auto;
+    padding: 0 1rem;
+}
+h1 {
+    color: #2f6feb;
+}

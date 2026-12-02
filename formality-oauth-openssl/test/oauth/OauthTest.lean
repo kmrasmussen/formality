@@ -760,7 +760,7 @@ def runResourceClientTests (c : Counters) : IO Unit := do
   -- A bare endpoint has no query, so it clashes with nothing: the per-request
   -- proof (`noClash`) is discharged from the URL the reader kept.
   have hnc : ∀ kv ∈ ep.params,
-      paramRefusal (PendingAuthorization.sentNames ["files:read"] none [] none
+      paramRefusal (PendingAuthorization.sentNames ["files:read"] [] none
         (Ext.none PendingAuthorization.keys)) kv.1 = none := by
     rw [AuthorizationEndpoint.params,
       AuthorizationEndpoint.parse_url (AuthorizationEndpoint.ofString?_eq_some.mp h)]

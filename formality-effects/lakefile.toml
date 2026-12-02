@@ -1,0 +1,46 @@
+name = "formality-effects"
+# SPDX-FileCopyrightText: 2026 The Formality Project authors
+# SPDX-License-Identifier: Apache-2.0
+version = "0.6.1"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+description = "Typed effect disciplines: capability-indexed IO, and programs as data under a footprint with a pure interpreter"
+# `EffectsExample` is a default target ON PURPOSE: it holds the `#guard_msgs`
+# compile-failure assertions, which are the point of the package. Without it
+# here, `lake build` would never elaborate them.
+defaultTargets = ["Effects", "EffectsExample", "effectstest", "steptest"]
+
+# `Check`, the shared test harness: this package's suites report their counts
+# to the CI gate as a typed `Check.Outcome` (`Check.report`/`reportCounts`), not a log line.
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "formality-core"
+path = "../formality-core"
+
+# CBOR (RFC 8949), the encoding an operation and its answer cross a host
+# boundary in (`Effects.Codec`, `Effects.Boundary`). A library that imports
+# nothing but Lean core, so the boundary stays Lean-free at run time.
+[[require]]
+name = "formality-rfc8949"
+path = "../formality-rfc8949"
+
+[[lean_lib]]
+name = "Effects"
+
+[[lean_lib]]
+name = "EffectsExample"
+
+[[lean_exe]]
+name = "effectstest"
+root = "EffectsTest"
+srcDir = "test"
+
+# The program-as-data boundary (`Effects.Step`, `.Codec`, `.Boundary`,
+# `.Slots`, `.Declared`), compiled. Its own executable, so that the gate's
+# slim check covers exactly the closure a Worker module would link.
+[[lean_exe]]
+name = "steptest"
+root = "StepTest"
+srcDir = "test"

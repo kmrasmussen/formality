@@ -213,6 +213,51 @@ theorem parseResponseHead_wire {d1 d2 d3 : UInt8} (h1 : isDigit d1 = true)
   rw [hun, hwire] at this
   exact this
 
+/-- **rfc9110-5.4-2: a response head with more than `maxHeaders` field lines is
+refused whole**, with `.tooManyHeaders` — the option to discard or truncate
+the excess is declined. For an HTTP/1.1 status line and **any** field lines of
+the grammar's shape (`NameTok`, `ValueOk`) numbering more than `maxHeaders`,
+whatever follows the empty line. The converse of `parseResponseHead_wire`
+(which returns every field of a head within the bound, whole): together, no
+field line is ever discarded or cut short. -/
+theorem parseResponseHead_too_many {d1 d2 d3 : UInt8} (h1 : isDigit d1 = true)
+    (h2 : isDigit d2 = true) (h3 : isDigit d3 = true) (reason : ByteArray)
+    (hr : ∀ b ∈ reason.data.toList, isReasonByte b = true)
+    (fs : List (ByteArray × ByteArray)) (hfs : ∀ f ∈ fs, NameTok f.1 ∧ ValueOk f.2)
+    (hlen : maxHeaders < fs.length) (body : ByteArray) :
+    parseResponseHead (statusLineBytes d1 d2 d3 reason ++ (fieldsBytes fs ++ crlfB) ++ body)
+      = .error .tooManyHeaders := by
+  let gs : List (ByteArray × Unfold.FoldedValue) := fs.map fun g => (g.1, ⟨g.2, []⟩)
+  have hun : Unfold.unfoldFields gs = fs := by
+    simp only [gs, Unfold.unfoldFields, List.map_map]
+    conv => rhs; rw [← List.map_id fs]
+    apply List.map_congr_left
+    intro g _
+    simp [Unfold.FoldedValue.unfolded, Unfold.foldsUnfolded]
+  have hwire : Unfold.foldedFieldsBytes gs = fieldsBytes fs := foldedFieldsBytes_plain fs
+  have hw := Unfold.unfoldObsFold_wire _ (statusLinePre_no_cr h1 h2 h3 hr) gs
+    (fun g hg => by
+      simp only [gs, List.mem_map] at hg
+      obtain ⟨g', hg', rfl⟩ := hg
+      exact ⟨(hfs g' hg').1, (hfs g' hg').2, by simp, by simp⟩) body
+  rw [← statusLineBytes_eq, hun, hwire] at hw
+  rw [parseResponseHead_eq, hw]
+  let sl := statusLineBytes d1 d2 d3 reason
+  let rest := fieldsBytes fs ++ crlfB
+  have hrender : sl ++ rest ++ body = sl ++ (rest ++ body) := ByteArray.append_assoc
+  let c0 := Cursor.ofByteArray (sl ++ rest ++ body)
+  have hs0 : Sees c0 (sl ++ (rest ++ body)) := by rw [← hrender]; exact sees_self _
+  have hle0 : c0.pos + (sl ++ (rest ++ body)).size ≤ c0.input.size := by
+    simp only [c0, Cursor.pos_ofByteArray, Cursor.input_ofByteArray]; rw [hrender]; omega
+  have hle1 : c0.pos + sl.size ≤ c0.input.size := by
+    simp only [ByteArray.size_append] at hle0; omega
+  have hsl := statusLine_runs h1 h2 h3 reason hr c0 (sees_prefix hs0) hle1
+  have hs1 := sees_prefix (sees_suffix hs0 hle0)
+  have hle2 : (advCur c0 sl.size hle1).pos + rest.size ≤ (advCur c0 sl.size hle1).input.size := by
+    simp only [advCur_pos, advCur_input, ByteArray.size_append] at hle0 ⊢; omega
+  exact parseResponseHeadAt_headerBlock_error hsl
+    (headerBlock_tooMany fs hfs maxHeaders #[] _ hlen hs1 hle2)
+
 /-- **rfc9112-2.2-9: whitespace after the status line is still refused.** A
 head whose first field line begins with SP or HTAB is an error, whatever
 follows: the status line's CRLF is never an obs-fold's

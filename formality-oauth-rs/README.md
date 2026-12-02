@@ -28,21 +28,21 @@ the theorem or pin it breaks.
 
 ## Depending on it
 
-`formality-oauth-rs` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
+`formality-oauth-rs` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.6.1`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-oauth-rs"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.5.0"
+rev = "v0.6.1"
 subDir = "formality-oauth-rs"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-oauth-rs» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-oauth-rs"
+require «formality-oauth-rs» from git "https://github.com/kmrasmussen/formality" @ "v0.6.1" / "formality-oauth-rs"
 ```
 
 It requires `formality-core`, `formality-oauth`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

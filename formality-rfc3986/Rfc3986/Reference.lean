@@ -328,6 +328,20 @@ def Uri.withoutFragment (u : Uri) : AbsoluteUri :=
 theorem Uri.withoutFragment_components (u : Uri) :
     u.withoutFragment.toComponents = { u.toComponents with fragment := none } := (rfl)
 
+/-- **The absolute URI with its query removed** — scheme, authority and path,
+nothing else. An absolute URI has no fragment, so this is the URI "without
+query and fragment parts" that RFC 9449 §4.2 defines a DPoP proof's "htu" to
+be. Valid by construction: dropping a component never leaves the grammar
+(an absent query is in `OptLang` trivially, and the path rule reads only
+whether a scheme and an authority are present). -/
+@[expose] def AbsoluteUri.withoutQuery (u : AbsoluteUri) : AbsoluteUri :=
+  ⟨⟨⟨{ u.toComponents with query := none },
+    ⟨u.valid.scheme, u.valid.authority, u.valid.path, trivial, u.valid.fragment⟩⟩, u.scheme_isSome⟩,
+    u.fragment_none⟩
+
+theorem AbsoluteUri.withoutQuery_components (u : AbsoluteUri) :
+    u.withoutQuery.toComponents = { u.toComponents with query := none } := (rfl)
+
 namespace RelativeRef
 
 instance : DecidableEq RelativeRef := fun a b =>

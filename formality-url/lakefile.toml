@@ -1,7 +1,7 @@
 name = "formality-url"
 # SPDX-FileCopyrightText: 2026 The Formality Project authors
 # SPDX-License-Identifier: Apache-2.0
-version = "0.5.0"
+version = "0.6.1"
 license = "Apache-2.0"
 licenseFiles = ["LICENSE", "NOTICE"]
 description = "URL input a web server must not misread: a decode-once query codec, origin-keeping references, LocalPath, loopback"
@@ -22,6 +22,7 @@ description = "URL input a web server must not misread: a decode-once query code
 defaultTargets = ["Url", "urltest"]
 
 [leanOptions]
+warningAsError = true
 autoImplicit = false
 
 [[require]]

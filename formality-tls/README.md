@@ -73,21 +73,21 @@ An executable that imports this package links the OpenSSL it was built against: 
 
 ## Depending on it
 
-`formality-tls` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.5.0`
+`formality-tls` is released in the Formality mirror, https://github.com/kmrasmussen/formality, at tag `v0.6.1`
 (Lean toolchain `leanprover/lean4:v4.35.0`). In a `lakefile.toml`:
 
 ```toml
 [[require]]
 name = "formality-tls"
 git = "https://github.com/kmrasmussen/formality"
-rev = "v0.5.0"
+rev = "v0.6.1"
 subDir = "formality-tls"
 ```
 
 or in a `lakefile.lean`:
 
 ```lean
-require «formality-tls» from git "https://github.com/kmrasmussen/formality" @ "v0.5.0" / "formality-tls"
+require «formality-tls» from git "https://github.com/kmrasmussen/formality" @ "v0.6.1" / "formality-tls"
 ```
 
 It requires `formality-core`, `formality-rfc3986`, which Lake takes from the same repository at the same tag: inside the mirror they are `path` dependencies, so every package at a tag is built against exactly the packages released with it. Requiring several packages from the mirror, give every `require` the same

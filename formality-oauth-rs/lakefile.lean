@@ -32,12 +32,12 @@ require «formality-oauth» from ".." / "formality-oauth"
 package «formality-oauth-rs» where
   -- SPDX-FileCopyrightText: 2026 The Formality Project authors
   -- SPDX-License-Identifier: Apache-2.0
-  version := v!"0.5.0"
+  version := v!"0.6.1"
   license := "Apache-2.0"
   licenseFiles := #["LICENSE", "NOTICE"]
   description := "The OAuth resource-server role, pure: RFC 9728 metadata, RFC 6750 bearer rules, RFC 9068/7662 judges"
   keywords := #["oauth", "resource-server", "bearer", "rfc6750", "rfc9068", "rfc9728"]
-  leanOptions := #[⟨`autoImplicit, false⟩]
+  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`warningAsError, true⟩]
 
 /-- The role's rules, one library. `OauthRs` imports every module;
 `OauthRs.All` is the gate's census root and the home of the closure pins,
